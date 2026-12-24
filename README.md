@@ -19,13 +19,17 @@ ZCode 手机端客户端，Flutter 工程，**当前只做 Android**（iOS 暂�
 | `flutter analyze` | 通过，0 issue |
 | `flutter test` | 通过，3 个测试 |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
+| `flutter build apk --debug` | 通过，产物 `build/app/outputs/flutter-apk/app-debug.apk`（包名 `com.zcode.mobile`，minSdk 24 / targetSdk 36） |
 
-未验证：APK 构建。当前开发环境没有 Android SDK / JDK（`flutter doctor` 报 `Unable to locate Android SDK`），因此未执行 `flutter build apk`，也不声称构建成功。
+未验证：真机/模拟器运行。构建机无 KVM，未安装 emulator 与 AVD。
 
 ## 环境要求
 
 - Flutter **3.50.4**（stable，Dart 3.14.4）。Material 组件自 Flutter 3.47 起由官方 `material_ui` 包提供，低于该版本无法解析依赖。
-- 跑真机/模拟器还需 Android SDK（含 platform-tools）与 JDK 17+。
+- JDK 17（构建实测 Temurin 17.0.21.1）。
+- Android SDK：cmdline-tools、platform-tools、`platforms;android-36`、`build-tools;36.1.0`（AGP 还会按需取 `build-tools;36.0.0`），并已接受 licenses。
+- 跑真机还需连接设备；模拟器需 KVM 支持。
+
 
 安装 Flutter（官方 stable 包）：
 
