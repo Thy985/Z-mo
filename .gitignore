@@ -46,3 +46,10 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# M0 自检素材：由 tool/m0_assets.py 生成（Termux proot 为 GPL 二进制，rootfs 约 70MB，不入库）
+/android/app/src/main/jniLibs/
+/android/app/src/main/assets/rootfs-*.bin
+
+# 本地交付产物
+/dist/

@@ -27,6 +27,29 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // M0 自检只针对 arm64 真机；同时让 PRoot 走 arm64 的 jniLibs
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // proot 等 Termux 可执行文件以 lib*.so 随包，必须解压到 nativeLibraryDir 才能执行
+            useLegacyPackaging = true
+            keepDebugSymbols += listOf(
+                "**/libproot.so",
+                "**/libproot-loader.so",
+                "**/libtalloc.so",
+                "**/libandroid-shmem.so",
+            )
+        }
+    }
+
+    androidResources {
+        // rootfs 已是 gzip 流，别让 aapt 再压一遍
+        noCompress += listOf("bin")
     }
 
     buildTypes {

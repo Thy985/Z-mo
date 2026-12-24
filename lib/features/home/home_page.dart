@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/config/app_config.dart';
 import '../../engine/engine_bridge.dart';
+import '../selfcheck/selfcheck_page.dart';
 
 /// 占位首页：只呈现项目定位与引擎接入状态，不含产品功能。
 class HomePage extends StatelessWidget {
@@ -31,6 +32,14 @@ class HomePage extends StatelessWidget {
               ),
               const SizedBox(height: 24),
               _EngineStatusBadge(engineBridge: engineBridge),
+              const SizedBox(height: 32),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (BuildContext context) => const SelfCheckPage()),
+                ),
+                icon: const Icon(Icons.health_and_safety_outlined),
+                label: const Text('M0 真机自检（G1/G2）'),
+              ),
             ],
           ),
         ),
