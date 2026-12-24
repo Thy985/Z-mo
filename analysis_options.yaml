@@ -1,0 +1,14 @@
+# 静态分析与格式化规则：flutter_lints 基线 + 严格类型模式，保证新增代码不靠隐式转换过关。
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+  exclude:
+    - build/**
+    - android/**
+
+formatter:
+  page_width: 100

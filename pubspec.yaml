@@ -1,0 +1,21 @@
+name: zcode_mobile
+description: "ZCode 手机端：Android 优先的 AI 编程工作台客户端。"
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Flutter 3.47+ 起 Material 组件从 SDK 迁到官方 material_ui 包。
+  material_ui: ^1.14.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
