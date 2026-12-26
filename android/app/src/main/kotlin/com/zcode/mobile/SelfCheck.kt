@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.system.Os
 import android.util.Log
+import com.zcode.mobile.engine.EnginePaths
 import com.zcode.mobile.engine.Rootfs
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -34,8 +35,6 @@ class SelfCheck(private val context: Context, private val channel: MethodChannel
         private const val TAG = "ZmoSelfCheck"
         private const val EXPECTED_NODE = "v22.16.0"
         private const val TIMEOUT_SECONDS = 300L
-        /** 运行时安装后 Node 随 release 分发，rootfs 只保留系统本身。 */
-        private const val SERVER_DIR = "zcode-server"
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -264,7 +263,7 @@ class SelfCheck(private val context: Context, private val channel: MethodChannel
 
     /** G2 用的是"已安装运行时"里的 Node：rootfs 只提供系统，Node 随 release 分发。 */
     private fun installedRuntimeNode(): File? {
-        val current = File(context.filesDir, "$SERVER_DIR/current.json")
+        val current = File(EnginePaths.serverRoot(context), "current.json")
         if (!current.isFile) return null
         return try {
             val releaseDir = JSONObject(current.readText()).optString("releaseDir")

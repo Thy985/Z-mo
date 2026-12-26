@@ -64,7 +64,7 @@ class EngineController(private val context: Context) {
     @Volatile
     private var launcher: EngineLauncher? = null
 
-    private val root: File get() = File(context.filesDir, "zcode-server")
+    private val root: File get() = EnginePaths.serverRoot(context)
 
     @Volatile
     private var channel: MethodChannel? = null

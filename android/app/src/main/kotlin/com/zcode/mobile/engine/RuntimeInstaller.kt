@@ -31,12 +31,11 @@ internal class RuntimeInstaller(
 ) {
     companion object {
         private const val TAG = "ZmoEngine"
-        private const val SERVER_DIR = "zcode-server"
         /** releases 里除 current 外最多保留的旧版本数：1 表示当前 + 上一份，共两份。 */
         private const val KEEP_ROLLBACK = 1
     }
 
-    private val root = File(context.filesDir, SERVER_DIR)
+    private val root = EnginePaths.serverRoot(context)
     private val releases = File(root, "releases")
     private val currentFile = File(root, "current.json")
     private val installFile = File(root, "install.json")
@@ -232,18 +231,48 @@ internal class RuntimeInstaller(
 
     /**
      * Server CLI 在执行 Core 前会校验 install.json：缺这个 marker 或 canonicalServerRoot 对不上就拒绝启动。
-     * marker 由我们写入（官方 install 命令同样写这份文件），路径取 realpath 以保证与 Core 内解析一致。
+     *
+     * 口径必须与启动参数严格一致（官方 `validateServerInstallOwnership` 是 `ownership.canonicalServerRoot
+     * !== realpath(serverRoot)` 的字符串比较）：这里写入的必须是**传进 `--server-root` 的同一个字符串**，
+     * 也就是 `root.absolutePath`。不能写 `root.canonicalPath`——宿主上 `/data/user/0/...` 会被解析成
+     * `/data/data/...`，而 PRoot guest 里只有我们 bind 进去的那条路径，realpath 原样返回
+     * `/data/user/0/...`，两边字符串不等就直接拒绝启动（真机 DBR-W00 实测）。
      */
     private fun ensureOwnershipMarker() {
-        if (installFile.isFile) return
+        val serverRoot = root.absolutePath
+        val recorded = readOwnershipRoot()
+        if (recorded == serverRoot) return
+        if (recorded != null) {
+            val sameDirectory = try {
+                File(recorded).canonicalPath == root.canonicalPath
+            } catch (e: Exception) {
+                false
+            }
+            if (!sameDirectory) {
+                throw IllegalStateException(
+                    "install.json 指向另一个 server root（记录 $recorded，本次 $serverRoot）",
+                )
+            }
+            log("[install] install.json 的 root 口径与启动参数不一致（记录 $recorded），按 $serverRoot 重写")
+        }
         val json = JSONObject()
             .put("product", "zcode-server")
             .put("schemaVersion", 1)
-            .put("canonicalServerRoot", root.canonicalPath)
+            .put("canonicalServerRoot", serverRoot)
             .put("installationId", UUID.randomUUID().toString())
             .put("installedAt", System.currentTimeMillis())
         installFile.writeText("${json.toString(2)}\n")
-        log("[install] 写入 install.json（server root=${root.canonicalPath}）")
+        log("[install] 写入 install.json（server root=$serverRoot）")
+    }
+
+    private fun readOwnershipRoot(): String? {
+        if (!installFile.isFile) return null
+        return try {
+            JSONObject(installFile.readText()).optString("canonicalServerRoot").takeIf { it.isNotEmpty() }
+        } catch (e: Exception) {
+            Log.w(TAG, "install.json 不可解析，按缺失处理: ${e.message}")
+            null
+        }
     }
 
     /** 只保留 current 与最近一份旧版本；其余 release 目录删除，保证可回滚但不无限增长。 */
