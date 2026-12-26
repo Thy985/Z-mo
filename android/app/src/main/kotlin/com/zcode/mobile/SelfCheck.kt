@@ -227,6 +227,8 @@ class SelfCheck(private val context: Context, private val channel: MethodChannel
             "ANDROID_ROOT" to (System.getenv("ANDROID_ROOT") ?: "/system"),
             "ANDROID_DATA" to (System.getenv("ANDROID_DATA") ?: "/data"),
             "PROOT_LOADER" to jni("libproot-loader.so").absolutePath,
+            // proot 自身依赖 nativeLibraryDir 里的 libtalloc.so，直接 exec 时需显式给出搜索路径
+            "LD_LIBRARY_PATH" to context.applicationInfo.nativeLibraryDir,
             "PROOT_TMP_DIR" to tmp.absolutePath,
             "PROOT_L2S_DIR" to l2s.absolutePath,
             "PROOT_NO_SECCOMP" to "1",
@@ -333,11 +335,13 @@ internal object TarGz {
                 when (type) {
                     'L' -> { // GNU 长文件名
                         pendingName = readBlock(gz, size.toInt())?.toString(Charsets.UTF_8)?.trimEnd('\u0000')
+                        skipPadding(gz, size)
                         entries++
                         continue
                     }
                     'x', 'g', 'K' -> { // pax / 长链接名：内容与 rootfs 运行无关
                         skip(gz, size)
+                        skipPadding(gz, size)
                         continue
                     }
                 }
@@ -357,12 +361,21 @@ internal object TarGz {
                         }
                     }
                     '0', '\u0000' -> {
-                        target.parentFile?.mkdirs()
-                        target.outputStream().use { out -> copyLimited(gz, out, size) }
-                        applyMode(target, mode)
+                        // 目标就是 rootfs 目录本身时只能是归档里的 "." 条目，不能当文件写
+                        if (target != dest) {
+                            target.parentFile?.mkdirs()
+                            target.outputStream().use { out -> copyLimited(gz, out, size) }
+                            applyMode(target, mode)
+                        } else {
+                            skip(gz, size)
+                        }
+                        skipPadding(gz, size)
                         bytes += size
                     }
-                    else -> skip(gz, size) // 设备节点/管道等 rootfs 用不到的条目
+                    else -> {
+                        skip(gz, size) // 设备节点/管道等 rootfs 用不到的条目
+                        skipPadding(gz, size)
+                    }
                 }
                 entries++
                 if (entries % 500 == 0L) progress(entries, bytes)
@@ -415,6 +428,12 @@ internal object TarGz {
             if (n < 0) throw IOException("truncated tar payload")
             left -= n
         }
+    }
+
+    /** tar 每条数据段补齐到 512 字节，漏跳会让后续头部错位。 */
+    private fun skipPadding(input: InputStream, size: Long) {
+        val pad = (512 - size % 512) % 512
+        if (pad > 0) skip(input, pad)
     }
 
     private fun copyLimited(input: InputStream, out: OutputStream, size: Long) {
