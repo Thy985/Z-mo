@@ -1,4 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 本机引擎（Server Core）在 127.0.0.1 上监听 HTTP/WebSocket。即使只绑回环地址，
+         Android 也要求 INTERNET 权限才能创建 AF_INET socket，缺失时 bind 会直接 EACCES。
+         Flutter 模板只把这条写在 debug/profile manifest 里，release 包必须在这里声明。 -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="ZCode"
         android:name="${applicationName}"

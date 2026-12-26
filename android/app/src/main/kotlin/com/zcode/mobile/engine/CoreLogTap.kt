@@ -91,6 +91,46 @@ try {
 
   installTee("stdout");
   installTee("stderr");
+
+  // 监听诊断：node 的 listen EACCES/EADDRINUSE 栈里只有地址没有端口，这里把请求的 host:port
+  // 与最终绑定的地址都记下来；同时识别 <1024 的特权端口（Android 应用绑不了，必然 EACCES）。
+  // 注意只加 "listening" 监听，不接管 "error"，不改变原进程的失败语义。
+  try {
+    var net = require("net");
+    var originalListen = net.Server.prototype.listen;
+    net.Server.prototype.listen = function () {
+      var args = Array.prototype.slice.call(arguments);
+      var host = "?";
+      var port = "?";
+      if (typeof args[0] === "number") {
+        port = args[0];
+        host = typeof args[1] === "string" ? args[1] : "default";
+      } else if (args[0] && typeof args[0] === "object") {
+        port = typeof args[0].port === "number" ? args[0].port : "?";
+        host = args[0].host || "default";
+      } else {
+        append("[tap] listen unix=" + String(args[0]));
+      }
+      var forced = Number(process.env.ZMO_FORCE_PORT);
+      if (forced > 0 && (port === 0 || port === "?")) {
+        append("[tap] force port " + forced + " (requested " + port + ")");
+        if (typeof args[0] === "number") { args[0] = forced; } else if (args[0] && typeof args[0] === "object") { args[0].port = forced; }
+        port = forced;
+      }
+      if (typeof port === "number" && port > 0 && port < 1024) {
+        append("[tap] WARN privileged port host=" + host + " port=" + port + " (Android 应用无法绑定 <1024，将 EACCES)");
+      } else {
+        append("[tap] listen host=" + host + " port=" + port);
+      }
+      var self = this;
+      self.once("listening", function () {
+        try { append("[tap] listening " + JSON.stringify(self.address())); } catch (e) { /* 忽略 */ }
+      });
+      return originalListen.apply(self, args);
+    };
+  } catch (e) {
+    append("[tap] net patch failed " + String(e));
+  }
   process.on("uncaughtException", function (error) {
     append("[tap] uncaughtException " + (error && error.stack ? error.stack : String(error)));
     process.exitCode = 1;
