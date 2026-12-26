@@ -4,7 +4,9 @@ import android.content.Context
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** L0 健康结果：status.json 里 state=ready 且端口有效。 */
 internal data class EngineHealth(val port: Int, val pid: Int, val version: String)
@@ -19,6 +21,10 @@ internal data class EngineHealth(val port: Int, val pid: Int, val version: Strin
  * - `serve --prepare-credentials` 让 CLI 先准备凭据密钥文件，否则 Core 启动即报
  *   "Remote credential storage unavailable"（宿主实测结论）；
  * - `ZCODE_SERVER_SKIP_SERVICE_REGISTRATION=1`：手机端没有 systemd/launchd，只能走前台 supervisor。
+ *
+ * 诊断：Core 的 stdio 被官方 supervisor 设成 ignore，崩溃时看不到原因。这里通过
+ * `NODE_OPTIONS=--require <core-tap.cjs>` 在 supervisor/core 两个进程内做 stdout/stderr 落盘 +
+ * 环境审计，再由本类的 tail 线程实时转进 logcat（tag ZmoEngine）。
  */
 internal class EngineLauncher(
     private val context: Context,
@@ -30,11 +36,15 @@ internal class EngineLauncher(
     companion object {
         private const val TAG = "ZmoEngine"
         private const val POLL_INTERVAL_MS = 400L
-        private const val TAIL_LINES = 40
+        private const val TAIL_INTERVAL_MS = 300L
+        private const val TAIL_LINES = 200
+        private const val LOG_EVENT_LIMIT = 2000
     }
 
     private var process: Process? = null
     private val tail = ArrayDeque<String>()
+    private val tailing = AtomicBoolean(true)
+    private val forwarded = java.util.concurrent.atomic.AtomicInteger(0)
 
     val isRunning: Boolean get() = process?.isAlive == true
 
@@ -44,11 +54,20 @@ internal class EngineLauncher(
         val statusFile = File(runDir, "status.json")
         val baselineUpdatedAt = readStatus(statusFile)?.optLong("updatedAt") ?: 0L
 
-        val argv = buildArgv()
+        val coreLog = CoreLogTap.prepare(root)
+        log("[start] Core 日志: ${coreLog.absolutePath}")
+
+        val argv = buildArgv(coreLog)
         log("[start] ${argv.joinToString(" ")}")
+        log(
+            "[start] 审计: prepare-credentials=${if (argv.contains("--prepare-credentials")) "yes" else "NO"} " +
+                "skip-service-registration=yes serverRoot=${root.absolutePath} " +
+                "rootfs=${rootfs.absolutePath} release=${release.releaseId}",
+        )
+
         val builder = ProcessBuilder(argv).directory(context.filesDir).redirectErrorStream(true)
         builder.environment().clear()
-        builder.environment().putAll(buildEnv())
+        builder.environment().putAll(buildEnv(coreLog))
         val process = builder.start()
         this.process = process
         log("[start] proot 已启动")
@@ -56,6 +75,10 @@ internal class EngineLauncher(
         val reader = Thread({ pump(process) }, "zmo-engine-log")
         reader.isDaemon = true
         reader.start()
+
+        val tailThread = Thread({ tailCoreLog(coreLog) }, "zmo-core-tail")
+        tailThread.isDaemon = true
+        tailThread.start()
 
         val startedAt = System.currentTimeMillis()
         while (System.currentTimeMillis() - startedAt < timeoutMillis) {
@@ -75,29 +98,56 @@ internal class EngineLauncher(
                 }
                 if (state == "crash-loop-stopped" || state == "stopped" || state == "crashed") {
                     throw IllegalStateException(
-                        "引擎未能就绪: state=$state ${status.optString("lastExitReason")}${tailSuffix()}",
+                        "引擎未能就绪: state=$state ${status.optString("lastExitReason")}${diagSuffix()}",
                     )
                 }
             }
             if (!process.isAlive) {
                 throw IllegalStateException(
-                    "引擎进程退出（code=${process.exitValue()}）${tailSuffix()}",
+                    "引擎进程退出（code=${process.exitValue()}）${diagSuffix()}",
                 )
             }
             Thread.sleep(POLL_INTERVAL_MS)
         }
-        throw IllegalStateException("等待 L0 健康超时 ${timeoutMillis / 1000}s${tailSuffix()}")
+        throw IllegalStateException("等待 L0 健康超时 ${timeoutMillis / 1000}s${diagSuffix()}")
     }
 
     fun stop() {
+        tailing.set(false)
         val process = process ?: return
         log("[stop] 结束引擎进程")
         process.destroy()
         if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly()
     }
 
+    /**
+     * 把 run/ 下的诊断文件复制到外部应用目录（`/sdcard/Android/data/<pkg>/files/zmo-diag`），
+     * 非 debuggable 包也能用 `adb pull` 拿到；返回目录路径，失败返回 null。
+     */
+    fun exportDiagnostics(): String? {
+        val external = context.getExternalFilesDir(null) ?: return null
+        val dir = File(external, "zmo-diag").apply { mkdirs() }
+        val sources = listOf(
+            File(root, "run/${CoreLogTap.LOG_NAME}") to "core.log",
+            File(root, "run/status.json") to "status.json",
+            File(root, "current.json") to "current.json",
+            File(root, "install.json") to "install.json",
+        )
+        var copied = 0
+        for ((source, name) in sources) {
+            if (!source.isFile) continue
+            try {
+                source.copyTo(File(dir, name), overwrite = true)
+                copied++
+            } catch (e: Exception) {
+                Log.w(TAG, "导出 $name 失败: ${e.message}")
+            }
+        }
+        return if (copied > 0) dir.absolutePath else null
+    }
+
     /** proot 自身的运行环境：它需要 nativeLibraryDir 里的 loader 与 libtalloc。 */
-    private fun buildEnv(): Map<String, String> {
+    private fun buildEnv(coreLog: File): Map<String, String> {
         val nativeDir = context.applicationInfo.nativeLibraryDir
         val tmp = File(context.filesDir, "tmp").apply { mkdirs() }
         val link2Symlink = File(context.filesDir, "l2s").apply { mkdirs() }
@@ -111,12 +161,14 @@ internal class EngineLauncher(
             "PROOT_TMP_DIR" to tmp.absolutePath,
             "PROOT_L2S_DIR" to link2Symlink.absolutePath,
             "PROOT_NO_SECCOMP" to "1",
+            "ZMO_CORE_LOG" to coreLog.absolutePath,
         )
     }
 
-    private fun buildArgv(): List<String> {
+    private fun buildArgv(coreLog: File): List<String> {
         val nativeDir = context.applicationInfo.nativeLibraryDir
         val filesDir = context.filesDir.absolutePath
+        val shim = File(File(root, "run"), CoreLogTap.SHIM_NAME).absolutePath
         return listOf(
             File(nativeDir, "libproot.so").absolutePath,
             "--kill-on-exit",
@@ -144,6 +196,9 @@ internal class EngineLauncher(
             "ZCODE_DATA_BASE_DIR=${root.absolutePath}",
             "ZCODE_SERVER_ROOT=${root.absolutePath}",
             "ZCODE_SERVER_SKIP_SERVICE_REGISTRATION=1",
+            "ZMO_CORE_LOG=${coreLog.absolutePath}",
+            // Core 的 stdio 被 supervisor 设成 ignore，只能从进程内预载脚本落盘
+            "NODE_OPTIONS=--require $shim",
             release.nodeBinary.absolutePath,
             release.cliEntry.absolutePath,
             "serve",
@@ -170,10 +225,44 @@ internal class EngineLauncher(
         }
     }
 
-    private fun tailSuffix(): String {
+    /** 跟随 core.log：supervisor / core 两个进程写的 stderr/stdout 都从这里进 logcat。 */
+    private fun tailCoreLog(file: File) {
+        var position = 0L
+        while (tailing.get()) {
+            try {
+                if (file.isFile && file.length() > position) {
+                    RandomAccessFile(file, "r").use { handle ->
+                        handle.seek(position)
+                        while (true) {
+                            val raw = handle.readLine() ?: break
+                            position = handle.filePointer
+                            val line = String(raw.toByteArray(Charsets.ISO_8859_1), Charsets.UTF_8)
+                            if (line.isBlank()) continue
+                            Log.i(TAG, "[core] $line")
+                            if (forwarded.getAndIncrement() < LOG_EVENT_LIMIT) log("[core] $line")
+                        }
+                    }
+                }
+                Thread.sleep(TAIL_INTERVAL_MS)
+            } catch (e: InterruptedException) {
+                return
+            } catch (e: Throwable) {
+                Log.w(TAG, "跟随 core.log 失败: ${e.message}")
+                Thread.sleep(TAIL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun diagSuffix(): String {
+        val exported = exportDiagnostics()
         val lines = synchronized(tail) { tail.toList() }
-        if (lines.isEmpty()) return ""
-        return "；最后输出: " + lines.takeLast(8).joinToString(" | ")
+        val hint = if (exported != null) {
+            "；诊断已导出: $exported（adb pull 该目录，core.log 含 Core stderr/异常栈）"
+        } else {
+            "；诊断导出失败，改看 logcat tag $TAG 的 [core] 行"
+        }
+        if (lines.isEmpty()) return hint
+        return hint + "；proot 最后输出: " + lines.takeLast(6).joinToString(" | ")
     }
 
     private fun readStatus(file: File): JSONObject? {
