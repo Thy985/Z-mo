@@ -1,14 +1,47 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/config/app_config.dart';
 import '../../engine/engine_bridge.dart';
+import '../../engine/platform_engine_bridge.dart';
 import '../selfcheck/selfcheck_page.dart';
 
-/// 占位首页：只呈现项目定位与引擎接入状态，不含产品功能。
-class HomePage extends StatelessWidget {
-  const HomePage({super.key, this.engineBridge = const PlaceholderEngineBridge()});
+/// 首页：展示本机引擎的真实安装/启动状态，并提供自检入口。
+///
+/// 状态由 [EngineBridge] 推送，页面不在本地猜测进度：未安装 → 安装中 → 启动中 → 就绪 / 失败。
+class HomePage extends StatefulWidget {
+  const HomePage({super.key, this.engineBridge});
 
-  final EngineBridge engineBridge;
+  /// 测试注入点；缺省使用平台实现。
+  final EngineBridge? engineBridge;
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  late final EngineBridge _engine = widget.engineBridge ?? defaultEngineBridge;
+  late EngineStatus _status = _engine.status;
+  StreamSubscription<EngineStatus>? _subscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _subscription = _engine.statusStream.listen((EngineStatus status) {
+      if (mounted) setState(() => _status = status);
+    });
+    // 首启即开始安装；已就绪时原生侧会重播当前状态，不会重复拉起。
+    unawaited(_engine.start());
+  }
+
+  @override
+  void dispose() {
+    _subscription?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _start() => _engine.start();
 
   @override
   Widget build(BuildContext context) {
@@ -16,7 +49,7 @@ class HomePage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text(AppConfig.appName)),
       body: Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -31,8 +64,8 @@ class HomePage extends StatelessWidget {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 24),
-              _EngineStatusBadge(engineBridge: engineBridge),
-              const SizedBox(height: 32),
+              _EngineStatusCard(status: _status, onRetry: _start),
+              const SizedBox(height: 24),
               OutlinedButton.icon(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (BuildContext context) => const SelfCheckPage()),
@@ -48,24 +81,83 @@ class HomePage extends StatelessWidget {
   }
 }
 
-/// 展示桥接层回报的引擎状态，避免首页直接依赖平台通道。
-class _EngineStatusBadge extends StatelessWidget {
-  const _EngineStatusBadge({required this.engineBridge});
+/// 引擎状态卡：一行状态、一行说明（失败时是原因），必要时给一个重试按钮。
+class _EngineStatusCard extends StatelessWidget {
+  const _EngineStatusCard({required this.status, required this.onRetry});
 
-  final EngineBridge engineBridge;
+  final EngineStatus status;
+  final Future<void> Function() onRetry;
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<bool>(
-      future: engineBridge.isAvailable(),
-      builder: (BuildContext context, AsyncSnapshot<bool> snapshot) {
-        final String label = switch (snapshot.data) {
-          null => '正在检测引擎…',
-          true => '引擎已就绪',
-          false => '引擎未接入（占位）',
-        };
-        return Chip(label: Text(label));
-      },
+    final ThemeData theme = Theme.of(context);
+    final bool busy =
+        status.state == EngineState.installing || status.state == EngineState.starting;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (busy) ...<Widget>[
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                  const SizedBox(width: 8),
+                ] else
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Icon(_icon, size: 18, color: _color(theme)),
+                  ),
+                Text(_label, style: theme.textTheme.titleSmall),
+              ],
+            ),
+            if (status.detail.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 8),
+              Text(status.detail, style: theme.textTheme.bodySmall, textAlign: TextAlign.center),
+            ],
+            if (status.releaseId != null) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                'release: ${status.releaseId}',
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            if (status.state == EngineState.failed) ...<Widget>[
+              const SizedBox(height: 12),
+              FilledButton(onPressed: onRetry, child: const Text('重试')),
+            ],
+          ],
+        ),
+      ),
     );
   }
+
+  String get _label => switch (status.state) {
+    EngineState.notInstalled => '引擎未安装',
+    EngineState.installing => '正在安装运行时…',
+    EngineState.starting => '引擎启动中…',
+    EngineState.ready => '引擎已就绪',
+    EngineState.failed => '引擎启动失败',
+  };
+
+  IconData get _icon => switch (status.state) {
+    EngineState.notInstalled => Icons.inventory_2_outlined,
+    EngineState.installing => Icons.downloading_outlined,
+    EngineState.starting => Icons.play_circle_outline,
+    EngineState.ready => Icons.check_circle_outline,
+    EngineState.failed => Icons.error_outline,
+  };
+
+  Color? _color(ThemeData theme) => switch (status.state) {
+    EngineState.ready => Colors.green,
+    EngineState.failed => theme.colorScheme.error,
+    _ => theme.hintColor,
+  };
 }

@@ -10,18 +10,34 @@ ZCode 手机端客户端，Flutter 工程，**当前只做 Android**（iOS 暂�
 
 ## 当前状态
 
-骨架阶段，只有一个占位首页，**不含任何产品功能**（会话、模型接入、引擎启动、设置等均未实现）。
+M0 第一批（运行时安装与启动）已实现，还没有会话、模型接入、账号与 RPC 客户端。
+
+- **E1 运行时安装**：官方 `zcode-server-cli` 的 linux-arm64 运行时（Node 22.16.0 + `server-cli.js` / `server-core.js` + 生产依赖闭包）与 Ubuntu rootfs 打进 APK assets（Stored 不压缩），首启解压到 `filesDir/zcode-server/releases/<releaseId>`；三层校验（归档 sha256 → `releaseId=版本-target-sha12` → 目录树哈希），`current.json` 原子切换，只保留两份 release。
+- **E2 启动与 L0 健康**：PRoot（`libproot.so` 从 `nativeLibraryDir` 执行）内跑 `node runtime/server-cli.js serve --prepare-credentials`，等到 `run/status.json` 报 `state=ready` 且端口有效；完整输出进 logcat（tag `ZmoEngine`）。
+- **首页**接真实状态：未安装 / 安装中 / 启动中 / 就绪（含端口与 releaseId）/ 失败（含原因与重试）。
 
 已验证：
 
 | 命令 | 结果 |
 |---|---|
 | `flutter analyze` | 通过，0 issue |
-| `flutter test` | 通过，3 个测试 |
+| `flutter test` | 通过，6 个测试 |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
-| `flutter build apk --debug` | 通过，产物 `build/app/outputs/flutter-apk/app-debug.apk`（包名 `com.zcode.mobile`，minSdk 24 / targetSdk 36） |
+| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m0-e1e2-arm64-release.apk`（88.2 MB，minSdk 24 / targetSdk 36） |
+| APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致 |
 
-未验证：真机/模拟器运行。构建机无 KVM，未安装 emulator 与 AVD。
+未验证：本批尚未在真机上跑过安装与启动（构建环境无连接设备）。已在本机宿主用同一份 release 目录 + 同构 `current.json`（仅把 `runtime/node` 换成本机 x64 Node）验证 `serve` 能到 `ready` 并写出 `status.json`。
+
+### 重新生成 APK 内的运行时与 rootfs
+
+```bash
+# 1) 官方源码树（含 pnpm install 与 tsup 构建产物 dist/）里组装 server 运行时
+node tool/m0_stage_runtime.mjs --repo-root <官方zcode源码> --out <暂存目录> \
+  --node-bin <node-v22.16.0-linux-arm64/bin/node>   # 依赖 tsx
+
+# 2) proot → jniLibs，rootfs 与运行时归档 → assets（含 zmo-assets.json 校验清单）
+python3 tool/m0_assets.py <缓存目录含 proot.deb 等> android/app/src/main --runtime-stage <暂存目录>
+```
 
 ## 环境要求
 

@@ -1,0 +1,211 @@
+package com.zcode.mobile.engine
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * 本机引擎状态机：未安装 → 安装中 → 启动中 → 就绪 / 失败。
+ *
+ * 所有重活都在单线程 executor 上跑；状态与日志通过 MethodChannel 事件回给 Flutter，
+ * 同时写 logcat（tag: ZmoEngine），真机排查以 logcat 为准。
+ */
+class EngineController(private val context: Context) {
+    companion object {
+        const val CHANNEL = "zmo/engine"
+        private const val TAG = "ZmoEngine"
+        /** 日志回传上限：解压进度行很多，UI 不需要全量，logcat 仍保留全部。 */
+        private const val LOG_EVENT_LIMIT = 600
+
+        /**
+         * 控制器按进程唯一：Activity 因旋转等配置变化重建时 Flutter 引擎会重新注册通道，
+         * 但已经在跑的 proot supervisor 不能因为换了控制器再被拉起一次（会锁冲突）。
+         */
+        @Volatile
+        private var shared: EngineController? = null
+
+        fun obtain(context: Context): EngineController =
+            shared ?: synchronized(this) {
+                shared ?: EngineController(context.applicationContext).also { shared = it }
+            }
+    }
+
+    private data class Snapshot(
+        val state: String,
+        val detail: String,
+        val port: Int? = null,
+        val releaseId: String? = null,
+    ) {
+        fun toMap(): Map<String, Any?> = mapOf(
+            "state" to state,
+            "detail" to detail,
+            "port" to port,
+            "releaseId" to releaseId,
+        )
+    }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "zmo-engine").apply { isDaemon = true }
+    }
+    private val busy = AtomicBoolean(false)
+    private val logEvents = AtomicInteger(0)
+
+    @Volatile
+    private var snapshot = Snapshot("not_installed", "运行时未安装")
+
+    @Volatile
+    private var launcher: EngineLauncher? = null
+
+    private val root: File get() = File(context.filesDir, "zcode-server")
+
+    @Volatile
+    private var channel: MethodChannel? = null
+
+    /** Flutter 引擎重建后重新绑定通道；状态与进程都保留。 */
+    fun bind(channel: MethodChannel) {
+        this.channel = channel
+        channel.setMethodCallHandler(::handle)
+    }
+
+    fun handle(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "start" -> {
+                result.success(true)
+                start()
+            }
+            "status" -> result.success(snapshot.toMap())
+            "stop" -> {
+                stop()
+                result.success(true)
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    /** 幂等启动：进行中重复调用只重播当前状态，真正的失败由状态事件告知。 */
+    fun start() {
+        val running = launcher
+        if (running != null && running.isRunning && snapshot.state == "ready") {
+            publish(snapshot)
+            return
+        }
+        if (!busy.compareAndSet(false, true)) {
+            log("info", "已在进行中，重播当前状态")
+            publish(snapshot)
+            return
+        }
+        publish(Snapshot("installing", "读取内置运行时清单…"))
+        worker.execute {
+            try {
+                execute()
+            } catch (e: Throwable) {
+                val detail = e.message ?: e.javaClass.simpleName
+                log("fail", "引擎启动失败: ${e.javaClass.simpleName}: $detail")
+                publish(Snapshot("failed", detail))
+            } finally {
+                busy.set(false)
+            }
+        }
+    }
+
+    fun stop() {
+        val current = launcher
+        launcher = null
+        if (current == null) {
+            publish(Snapshot("not_installed", "引擎未在运行"))
+            return
+        }
+        // 结束进程要等 proot 退出，不能占着主线程（Activity 退出时也会走到这里）。
+        worker.execute {
+            current.stop()
+            publish(Snapshot("not_installed", "引擎已停止"))
+        }
+    }
+
+    private fun execute() {
+        val manifest = AssetsManifest.load(context)
+        log(
+            "info",
+            "运行时清单: version=${manifest.version} target=${manifest.target} " +
+                "node=${manifest.nodeVersion} releaseId=${manifest.releaseId}",
+        )
+        publish(Snapshot("installing", "校验并安装运行时 ${manifest.releaseId}"))
+        val release = RuntimeInstaller(context, manifest, { line -> log("info", line) }).install()
+
+        val rootfs = Rootfs.ensure(context, manifest.rootfs.sha256, { line -> log("info", line) })
+
+        publish(
+            Snapshot(
+                "starting",
+                "启动 Server CLI（${if (release.reused) "复用已安装运行时" else "首次安装完成"}）",
+                releaseId = release.releaseId,
+            ),
+        )
+        val launcher = EngineLauncher(context, root, rootfs, release, { line ->
+            log("info", line)
+        })
+        this.launcher = launcher
+        val health = launcher.start()
+        publish(
+            Snapshot(
+                "ready",
+                "127.0.0.1:${health.port} · v${health.version}",
+                port = health.port,
+                releaseId = release.releaseId,
+            ),
+        )
+        log("info", "===== 引擎就绪: port=${health.port} pid=${health.pid} =====")
+        watch(launcher)
+    }
+
+    /** L0 之后就绪态不再是终态：进程死了要如实翻成失败，而不是继续显示"就绪"。 */
+    private fun watch(launcher: EngineLauncher) {
+        Thread {
+            while (this.launcher === launcher) {
+                Thread.sleep(3_000)
+                if (this.launcher !== launcher) return@Thread
+                if (!launcher.isRunning) {
+                    log("fail", "引擎进程已退出，状态回落到失败")
+                    if (this.launcher === launcher) this.launcher = null
+                    publish(Snapshot("failed", "引擎进程已退出（详见 logcat: $TAG）"))
+                    return@Thread
+                }
+            }
+        }.apply {
+            name = "zmo-engine-watch"
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun publish(next: Snapshot) {
+        snapshot = next
+        log("info", "状态 → ${next.state}（${next.detail}）")
+        main.post {
+            channel?.invokeMethod(
+                "state",
+                mapOf(
+                    "state" to next.state,
+                    "detail" to next.detail,
+                    "port" to next.port,
+                    "releaseId" to next.releaseId,
+                ),
+            )
+        }
+    }
+
+    private fun log(level: String, text: String) {
+        if (level == "fail") Log.e(TAG, text) else Log.i(TAG, text)
+        if (logEvents.get() >= LOG_EVENT_LIMIT) return
+        logEvents.incrementAndGet()
+        main.post { channel?.invokeMethod("log", mapOf("level" to level, "text" to text)) }
+    }
+}

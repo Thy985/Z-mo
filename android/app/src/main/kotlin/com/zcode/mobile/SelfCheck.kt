@@ -6,8 +6,10 @@ import android.os.Handler
 import android.os.Looper
 import android.system.Os
 import android.util.Log
+import com.zcode.mobile.engine.Rootfs
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.IOException
@@ -30,12 +32,10 @@ class SelfCheck(private val context: Context, private val channel: MethodChannel
     companion object {
         const val CHANNEL = "zmo/selfcheck"
         private const val TAG = "ZmoSelfCheck"
-        private const val ROOTFS_ASSET = "rootfs-arm64.tar.gz.bin"
-        private const val ROOTFS_DIR = "rootfs"
-        private const val MARKER = ".zmo-rootfs-ok"
-        private const val NODE = "/opt/zcode/node/bin/node"
         private const val EXPECTED_NODE = "v22.16.0"
         private const val TIMEOUT_SECONDS = 300L
+        /** 运行时安装后 Node 随 release 分发，rootfs 只保留系统本身。 */
+        private const val SERVER_DIR = "zcode-server"
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -169,23 +169,23 @@ class SelfCheck(private val context: Context, private val channel: MethodChannel
     private fun gate2(): Boolean {
         phase("G2", "running", "准备 rootfs")
         val rootfs = try {
-            ensureRootfs()
+            Rootfs.ensure(context, null) { log("info", it) }
         } catch (e: Throwable) {
             log("fail", "[G2] rootfs 准备失败: ${e.javaClass.simpleName}: ${e.message}")
             phase("G2", "fail", "rootfs 准备失败")
             return false
         }
 
-        val node = File(rootfs, NODE.removePrefix("/"))
-        if (!node.isFile) {
-            log("fail", "[G2] rootfs 内缺少 $NODE")
-            phase("G2", "fail", "rootfs 缺少 node")
+        val node = installedRuntimeNode()
+        if (node == null) {
+            log("fail", "[G2] 未找到 Node：Node 随运行时 release 分发，请先在首页完成运行时安装")
+            phase("G2", "fail", "缺少运行时 Node")
             return false
         }
-        log("info", "[G2] rootfs=${rootfs.absolutePath} node=${node.length()}B")
+        log("info", "[G2] rootfs=${rootfs.absolutePath} node=${node.absolutePath} (${node.length()}B)")
 
         val env = prootEnv(rootfs)
-        val argv = prootArgv(rootfs, listOf(NODE, "--version"))
+        val argv = prootArgv(rootfs, listOf(node.absolutePath, "--version"))
         log("info", "[G2] 启动: ${argv.joinToString(" ")}")
 
         val version = runCapture(argv, env, TIMEOUT_SECONDS)
@@ -201,7 +201,7 @@ class SelfCheck(private val context: Context, private val channel: MethodChannel
 
         val script = "console.log('zmo-g2', process.version, process.arch, '6*7=' + (6 * 7))"
         val js = runCapture(
-            prootArgv(rootfs, listOf(NODE, "-e", script)),
+            prootArgv(rootfs, listOf(node.absolutePath, "-e", script)),
             env,
             TIMEOUT_SECONDS,
         )
@@ -251,38 +251,29 @@ class SelfCheck(private val context: Context, private val channel: MethodChannel
         add("/proc")
         add("-b")
         add("/sys")
+        // 运行时 release 在 filesDir 下，同路径 bind 后 guest 内可直接执行
+        add("-b")
+        add(context.filesDir.absolutePath)
         add("/usr/bin/env")
         add("-i")
         add("HOME=/root")
-        add("PATH=/opt/zcode/node/bin:/usr/local/bin:/usr/bin:/bin")
+        add("PATH=/usr/local/bin:/usr/bin:/bin")
         add("TERM=dumb")
         addAll(command)
     }
 
-    private fun ensureRootfs(): File {
-        val rootfs = File(context.filesDir, ROOTFS_DIR)
-        val marker = File(rootfs, MARKER)
-        val node = File(rootfs, NODE.removePrefix("/"))
-        if (marker.isFile && node.isFile) {
-            log("info", "[G2] 复用已解压 rootfs（marker 存在）")
-            return rootfs
+    /** G2 用的是"已安装运行时"里的 Node：rootfs 只提供系统，Node 随 release 分发。 */
+    private fun installedRuntimeNode(): File? {
+        val current = File(context.filesDir, "$SERVER_DIR/current.json")
+        if (!current.isFile) return null
+        return try {
+            val releaseDir = JSONObject(current.readText()).optString("releaseDir")
+            if (releaseDir.isEmpty()) return null
+            File(releaseDir, "runtime/node").takeIf { it.isFile }
+        } catch (e: Exception) {
+            log("fail", "[G2] current.json 不可解析: ${e.message}")
+            null
         }
-        marker.delete()
-        // 上次中途失败可能留下半套 rootfs（符号链接重复创建会直接抛错），重来前清空
-        if (rootfs.exists()) rootfs.deleteRecursively()
-        rootfs.mkdirs()
-        log("info", "[G2] 解压 assets/$ROOTFS_ASSET → ${rootfs.absolutePath}")
-        val started = System.currentTimeMillis()
-        context.assets.open(ROOTFS_ASSET).use { asset ->
-            TarGz.extract(asset, rootfs) { entries, bytes ->
-                if (entries % 500L == 0L) log("info", "[G2] 解压中: $entries 项 / ${bytes / 1024 / 1024} MiB")
-            }
-        }
-        if (!node.isFile) throw IllegalStateException("解压后仍缺少 $NODE")
-        node.setExecutable(true, false)
-        marker.writeText("node=${node.length()} entries=${rootfs.listFiles()?.size ?: 0}\n")
-        log("ok", "[G2] rootfs 就绪，用时 ${(System.currentTimeMillis() - started) / 1000}s")
-        return rootfs
     }
 
     // ---- 子进程 ----
@@ -316,9 +307,9 @@ class SelfCheck(private val context: Context, private val channel: MethodChannel
     }
 }
 
-/** 极简 tar.gz 解包：只覆盖 rootfs 里出现的类型，失败即抛，不做静默兜底。 */
+/** 极简 tar.gz 解包：只覆盖 rootfs 里出现的类型，失败即抛，不做静默兜底。返回解出的条目数。 */
 internal object TarGz {
-    fun extract(raw: InputStream, dest: File, progress: (Long, Long) -> Unit) {
+    fun extract(raw: InputStream, dest: File, progress: (Long, Long) -> Unit): Long {
         if (!dest.isDirectory && !dest.mkdirs()) throw IOException("cannot create ${dest.absolutePath}")
         var entries = 0L
         var bytes = 0L
@@ -382,12 +373,12 @@ internal object TarGz {
             }
         }
         progress(entries, bytes)
+        return entries
     }
 
+    /** 权限位必须与归档完全一致：运行时目录树哈希把 file mode 算进了摘要。 */
     private fun applyMode(file: File, mode: Int) {
-        file.setReadable(true, false)
-        file.setWritable(mode and 0b010000000 != 0, false)
-        file.setExecutable(mode and 0b001001001 != 0, false)
+        Os.chmod(file.absolutePath, mode and 0x1FF)
     }
 
     private fun safeResolve(root: File, name: String): File {

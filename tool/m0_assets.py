@@ -1,14 +1,23 @@
 #!/usr/bin/env python3
-"""M0 自检 APK 素材准备：Termux proot → jniLibs，Ubuntu base + Node 22.16.0 → rootfs.tar.gz。
+"""M0 素材准备：Termux proot → jniLibs，Ubuntu base rootfs 与官方运行时 release → APK assets。
 
-用法: python3 tool/m0_assets.py <cache-dir> <out-dir>
-  cache-dir 需含 proot.deb / libtalloc.deb / shmem.deb / ubuntu-base-arm64.tar.gz / node.tar.xz
+用法: python3 tool/m0_assets.py <cache-dir> <out-dir> [--runtime-stage <dir>]
+  cache-dir       需含 proot.deb / libtalloc.deb / shmem.deb / ubuntu-base-arm64.tar.gz
+  out-dir         Android 资源目录（android/app/src/main），产物写到 jniLibs/ 与 assets/
+  --runtime-stage tool/m0_stage_runtime.mjs 的输出目录（含 zmo-runtime-arm64.tgz.bin 与
+                  runtime-asset.json）；省略时只准备 rootfs 与 jniLibs
+
 产物:
   <out-dir>/jniLibs/arm64-v8a/lib{proot,proot-loader,talloc,android-shmem}.so
-  <out-dir>/assets/rootfs-arm64.tar.gz.bin
+  <out-dir>/assets/rootfs-arm64.tar.gz.bin      纯 Ubuntu base（Node 随运行时 release 分发）
+  <out-dir>/assets/zmo-runtime-arm64.tgz.bin    官方 server-cli linux-arm64 release 归档
+  <out-dir>/assets/zmo-assets.json              三层校验清单（归档 sha256 / releaseId / 树哈希）
 """
+import hashlib
 import io
+import json
 import os
+import shutil
 import sys
 import tarfile
 import gzip
@@ -17,6 +26,10 @@ PROOT_MEMBER = {
     "bin/proot": "libproot.so",
     "libexec/proot/loader": "libproot-loader.so",
 }
+
+ROOTFS_ASSET = "rootfs-arm64.tar.gz.bin"
+RUNTIME_ASSET = "zmo-runtime-arm64.tgz.bin"
+MANIFEST_ASSET = "zmo-assets.json"
 
 
 def ar_members(path):
@@ -100,22 +113,15 @@ def build_jnilibs(cache, out_dir):
 
 
 def build_rootfs(cache, out_dir):
+    """纯 Ubuntu base rootfs：Node 由运行时 release 自带，rootfs 不再重复携带。"""
     assets = os.path.join(out_dir, "assets")
     os.makedirs(assets, exist_ok=True)
     # 注意：aapt2 会把 .tar.gz 资产自行解压并改名为 .tar，故用 .bin 后缀原样保留 gzip 流
-    target = os.path.join(assets, "rootfs-arm64.tar.gz.bin")
-
-    # 先把 Node 解到内存无关的临时目录，再与 ubuntu base 一起顺序写进同一个 tar.gz
-    node_prefix = "node-v22.16.0-linux-arm64/"
-    with tarfile.open(os.path.join(cache, "node.tar.xz"), "r:xz") as node_tar:
-        node_bin = node_tar.extractfile(node_prefix + "bin/node").read()
-        node_license = node_tar.extractfile(node_prefix + "LICENSE").read()
+    target = os.path.join(assets, ROOTFS_ASSET)
 
     extra = [
-        ("opt/zcode/node/bin/node", node_bin, 0o755),
-        ("opt/zcode/node/LICENSE", node_license, 0o644),
         ("etc/resolv.conf", b"nameserver 8.8.8.8\n", 0o644),
-        ("root/.profile", b"export PATH=/opt/zcode/node/bin:$PATH\n", 0o644),
+        ("root/.profile", b"export PATH=/usr/local/bin:/usr/bin:/bin\n", 0o644),
     ]
 
     with gzip.open(target, "wb", compresslevel=6) as gz:
@@ -134,15 +140,70 @@ def build_rootfs(cache, out_dir):
     return target
 
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_manifest(assets, rootfs_path, runtime_stage):
+    runtime_json = os.path.join(runtime_stage, "runtime-asset.json")
+    with open(runtime_json, encoding="utf-8") as fh:
+        runtime = json.load(fh)
+    asset_name = RUNTIME_ASSET
+    asset_source = os.path.join(runtime_stage, "zmo-runtime-arm64.tgz.bin")
+    shutil.copyfile(asset_source, os.path.join(assets, asset_name))
+    if sha256_file(os.path.join(assets, asset_name)) != runtime["archiveSha256"]:
+        raise SystemExit("runtime asset copy does not match staged sha256")
+    release_id = runtime["releaseId"]
+    manifest = {
+        "schemaVersion": 1,
+        "version": runtime["version"],
+        "target": runtime["target"],
+        "nodeVersion": runtime["nodeVersion"],
+        "releaseId": release_id,
+        "runtime": {
+            "asset": asset_name,
+            "sha256": runtime["archiveSha256"],
+            "sizeBytes": runtime["archiveSizeBytes"],
+            "treeSha256": runtime["treeSha256"],
+            "treeBytes": runtime["treeBytes"],
+            "fileCount": runtime["fileCount"],
+        },
+        "rootfs": {
+            "asset": ROOTFS_ASSET,
+            "sha256": sha256_file(rootfs_path),
+            "sizeBytes": os.path.getsize(rootfs_path),
+        },
+    }
+    target = os.path.join(assets, MANIFEST_ASSET)
+    with open(target, "w", encoding="utf-8") as fh:
+        json.dump(manifest, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    return manifest
+
+
 def main():
-    if len(sys.argv) != 3:
+    argv = sys.argv[1:]
+    runtime_stage = None
+    if "--runtime-stage" in argv:
+        index = argv.index("--runtime-stage")
+        runtime_stage = argv[index + 1]
+        del argv[index:index + 2]
+    if len(argv) != 2:
         raise SystemExit(__doc__)
-    cache, out = sys.argv[1], sys.argv[2]
+    cache, out = argv
     jni = build_jnilibs(cache, out)
     rootfs = build_rootfs(cache, out)
     for name in sorted(os.listdir(jni)):
         print(f"{os.path.getsize(os.path.join(jni, name)):>10}  {name}")
     print(f"{os.path.getsize(rootfs):>10}  {rootfs}")
+    if runtime_stage:
+        manifest = write_manifest(os.path.join(out, "assets"), rootfs, runtime_stage)
+        print(f"releaseId={manifest['releaseId']} runtime={manifest['runtime']['sizeBytes']}B "
+              f"rootfs={manifest['rootfs']['sizeBytes']}B")
 
 
 if __name__ == "__main__":
