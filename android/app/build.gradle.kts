@@ -69,6 +69,8 @@ kotlin {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // JVM 单测需要真实 org.json（android.jar 里的是 not-mocked 桩）。
+    testImplementation("org.json:json:20240303")
 }
 
 flutter {

@@ -14,6 +14,11 @@ class AuthStatus {
     this.exitCode,
     this.elapsedMs = 0,
     this.accountLabel,
+    this.signedIn = false,
+    this.accountError = '',
+    this.defaultModelId,
+    this.providerId,
+    this.accountActive = false,
   });
 
   final AuthState state;
@@ -21,8 +26,23 @@ class AuthStatus {
   final int? exitCode;
   final int elapsedMs;
 
-  /// 从 credentials.json 的 user_info 读到的邮箱/名称；读不到为 null。
+  /// 从 credentials.json 的 user_info 读到的名称/邮箱；读不到为 null。
   final String? accountLabel;
+
+  /// 已落盘凭据是否构成登录态（有 oauth token / user_info）。
+  final bool signedIn;
+
+  /// 凭据存在但读不出来时的原因；与「未登录」区分，不能误判。
+  final String accountError;
+
+  /// `provider_config.json` 的 `defaultModelSelection.modelId`。
+  final String? defaultModelId;
+
+  /// `provider_config.json` 的 `defaultModelSelection.providerId`。
+  final String? providerId;
+
+  /// 当前默认选择是否指向账号 Provider（`account:*` / `zhipu-account`）。
+  final bool accountActive;
 
   static const AuthStatus idle = AuthStatus(state: AuthState.idle);
 
@@ -33,15 +53,27 @@ class AuthStatus {
     _ => AuthState.idle,
   };
 
-  factory AuthStatus.fromMap(Map<Object?, Object?> map) => AuthStatus(
-    state: _parseState(map['state']),
-    message: map['message']?.toString() ?? '',
-    exitCode: map['exitCode'] is int ? map['exitCode']! as int : null,
-    elapsedMs: map['elapsedMs'] is int ? map['elapsedMs']! as int : 0,
-    accountLabel: (map['accountLabel']?.toString().isNotEmpty ?? false)
-        ? map['accountLabel']!.toString()
-        : null,
-  );
+  static String? _text(Object? value) {
+    final String text = value?.toString().trim() ?? '';
+    return text.isEmpty ? null : text;
+  }
+
+  factory AuthStatus.fromMap(Map<Object?, Object?> map) {
+    final String? label = _text(map['accountLabel']);
+    return AuthStatus(
+      state: _parseState(map['state']),
+      message: map['message']?.toString() ?? '',
+      exitCode: map['exitCode'] is int ? map['exitCode']! as int : null,
+      elapsedMs: map['elapsedMs'] is int ? map['elapsedMs']! as int : 0,
+      accountLabel: label,
+      // 旧原生只回 accountLabel：按有身份推断已登录，避免升级瞬间误判未登录。
+      signedIn: map['signedIn'] == true || (map['signedIn'] == null && label != null),
+      accountError: map['accountError']?.toString() ?? '',
+      defaultModelId: _text(map['defaultModelId']),
+      providerId: _text(map['providerId']),
+      accountActive: map['accountActive'] == true,
+    );
+  }
 }
 
 /// 页面依赖的登录后端边界（测试可替换）。

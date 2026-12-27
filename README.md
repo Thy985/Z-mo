@@ -26,8 +26,8 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 | 命令 | 结果 |
 |---|---|
 | `flutter analyze` | 通过，0 issue |
-| `flutter test` | 通过，80 个测试（设备检查/首启门禁、BYOK、账号登录 URL 解析/脱敏/提取顺序/状态机/启动即失败/超时/备份恢复、后台登录不立即重启/回到前台补重启/前台立即重启/重启失败重试、引擎 stopped 状态映射） |
-| `./gradlew :app:testDebugUnitTest` | 通过，9 个原生单测（proot env key 集合、引擎/登录 env 一致性、argv 形状、授权 URL 实体还原与结构指纹） |
+| `flutter test` | 通过，93 个测试（设备检查/首启门禁、BYOK、账号登录 URL 解析/脱敏/提取顺序/状态机/启动即失败/超时/备份恢复、后台登录不立即重启/回到前台补重启/前台立即重启/重启失败重试、账号展示口径（凭据存在/缺失/解析失败、账号默认优先于 BYOK、首页与模型卡一致）、引擎 stopped 状态映射） |
+| `./gradlew :app:testDebugUnitTest` | 通过，18 个原生单测（proot env key 集合、引擎/登录 env 一致性、argv 形状、授权 URL 实体还原与结构指纹、credentials v2 密文解密与 user_info 解析、provider_config 账号 Provider 判定） |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
 | `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-account-auth-r6-arm64-release.apk`（115,542,011 B，sha256 `8c45c7ca…c5ff4b`，minSdk 24 / targetSdk 36，releaseId `4.2.0-linux-arm64-ddbada1ae795`） |
 | rootfs 可执行文件校验 | `tool/m0_assets.py --userland` 输出「补入 0 项」（base 已自带），并断言 `usr/bin/{bash,sh,env,ls,cat,echo,sed,grep,find,tar,mkdir,rm,cp,mv,ln,chmod,date,sleep}` 全在归档内；rootfs sha256 未变（29,050,592 B），设备上不会重复解压 |
@@ -137,6 +137,7 @@ adb logcat -c && adb logcat -s ZmoEngine
 - 等授权链接最多 60s：进程提前退出（如 CLI 起不来）或超时会立刻把账号卡切到失败并显示脱敏原因，不会停在「等待浏览器授权…」；「取消」结束登录进程、恢复登录前配置并回到未登录。
 - 登录前把 `provider_config.json` 备份成同目录 `provider_config.json.zmo-backup`：失败/取消恢复（原来没有就删掉新文件），成功保留官方写入并提示默认模型已切换；BYOK 仍可切回。备份/恢复可重入。
 - 成功后自动 stop→start 引擎并等 ready；应用不在前台时只记「待重启」并保留旧引擎，回到前台（resumed）后再补做重启并刷新账号/默认模型。重启失败（含 Android 12+ 后台 FGS 被拒）时账号卡显示原因与「重启引擎」按钮，引擎状态停在 `stopped`；若账号没有可用模型（没有 Coding Plan），会如实提示「未检测到默认模型」。
+- 账号态与默认模型来自已落盘文件：原生只读 `<serverRoot>/.zcode/v2/credentials.json` 的 `oauth:*:user_info`（兼容官方 `enc:v2:env` 密文，key = sha256 同目录 `credential-secret` 原文）与 `provider_config.json` 的 `defaultModelSelection`。账号卡显示「已登录：<身份> · 默认 <模型>」；无凭据才显示未登录，凭据存在但读不出来单独显示「账号状态读取失败：…」，不误判。首页模型行账号优先（`账号：<身份> / <默认模型>`），未登录才退回 BYOK；模型配置卡在账号生效时显示「当前使用：ZCode 账号（<providerId>）」与账号默认模型，不再给 BYOK 模型挂「默认模型」标签。
 - 脱敏：stdout 行在 Dart 侧统一打码（JWT / Bearer / access_token / code / 32 位以上 hex），日志与 UI 不出现 token 或授权码。
 - 提取与脱敏的顺序：先 `extractAuthorizeUrl(原文缓冲)` 拿到完整 URL（交给实体还原与 `openBrowser`），再用 `redactSecrets(行)` 生成只用于日志/UI 的展示副本。反过来先脱敏会把 32 位 hex state 换成 `<token>`，而 `extractAuthorizeUrl` 为防日志注入排除 `<`/`>`，URL 会停在 `state=`、丢掉 `response_type=code`（真机 422 的根因）；单测同时锁定正例与这个反例。
 - 退出登录的完整清理（清 `oauth:*` 与 `zcodejwttoken`）本轮未做，留 TODO。

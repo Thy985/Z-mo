@@ -97,23 +97,61 @@ void main() {
   testWidgets('登录后首页模型行显示账号与账号默认模型', (WidgetTester tester) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       auth,
-      (MethodCall call) async => <String, Object?>{'state': 'idle', 'accountLabel': '星辰远征客'},
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+      },
     );
+    // BYOK 默认与账号默认冲突：首页必须显示账号口径。
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       byok,
       (MethodCall call) async => <String, Object?>{
         'configured': true,
-        'hasKey': false,
+        'hasKey': true,
         'externalImport': false,
-        'providerId': 'zai-individual-coding-plan',
-        'defaultModelId': 'account:zai-individual-coding-plan/GLM-5.4',
-        'modelIds': <String>[],
+        'providerId': 'byok-developer-amd-com-cn',
+        'providerName': 'developer.amd.com.cn',
+        'defaultModelId': 'Hy4.1-flash',
+        'modelIds': <String>['Hy4.1-flash', 'Qwen3.8-Flash-Next'],
       },
     );
     await tester.pumpWidget(ZCodeApp(engineBridge: _FakeEngineBridge(EngineStatus.initial)));
     await tester.pumpAndSettle();
 
-    expect(find.text('模型：账号：星辰远征客 / account:zai-individual-coding-plan/GLM-5.4'), findsOneWidget);
+    expect(find.text('模型：账号：星辰远征客 / GLM-5.4'), findsOneWidget);
+    expect(find.textContaining('developer.amd.com.cn'), findsNothing);
+  });
+
+  testWidgets('账号凭据读取失败时不退回 BYOK 误导', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': false,
+        'accountError': '凭据解析失败：IllegalArgumentException',
+      },
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{
+        'configured': true,
+        'hasKey': true,
+        'externalImport': false,
+        'providerId': 'byok-developer-amd-com-cn',
+        'providerName': 'developer.amd.com.cn',
+        'defaultModelId': 'Hy4.1-flash',
+        'modelIds': <String>['Hy4.1-flash'],
+      },
+    );
+    await tester.pumpWidget(ZCodeApp(engineBridge: _FakeEngineBridge(EngineStatus.initial)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('模型：账号状态读取失败'), findsOneWidget);
+    expect(find.textContaining('developer.amd.com.cn'), findsNothing);
   });
 
   testWidgets('引擎停止后展示"引擎已停止"并保留启动入口', (WidgetTester tester) async {

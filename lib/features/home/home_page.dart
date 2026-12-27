@@ -9,6 +9,7 @@ import '../conversation/conversation_probe_page.dart';
 import '../onboarding/device_check_channel.dart';
 import '../onboarding/device_check_page.dart';
 import '../selfcheck/selfcheck_page.dart';
+import '../settings/account_display.dart';
 import '../settings/auth_channel.dart';
 import '../settings/byok_channel.dart';
 import '../settings/model_settings_page.dart';
@@ -70,22 +71,17 @@ class _HomePageState extends State<HomePage> {
   bool get _canStart =>
       _status.state == EngineState.notInstalled || _status.state == EngineState.stopped;
 
-  /// 首页只展示摘要：优先账号（含账号默认模型），其次 BYOK 的 provider + 默认模型；都没有则显示未配置。
+  /// 首页只展示摘要：账号优先（身份 + 账号默认模型），未登录才退回 BYOK。
   Future<void> _loadModelSummary() async {
     try {
-      final String? account = await _accountLabel();
+      final AuthStatus? auth = await _accountStatus();
       if (!mounted) return;
-      if (account != null && account.isNotEmpty) {
-        // 先显示账号身份，再补账号默认模型：读配置失败也不影响账号行。
-        setState(() => _modelSummary = '账号：$account');
-        final ByokStatus? saved = await _readSavedStatus();
-        if (!mounted) return;
-        final String? model =
-            saved?.defaultModelId ??
-            (saved != null && saved.modelIds.isNotEmpty ? saved.modelIds.first : null);
-        if (model != null) {
-          setState(() => _modelSummary = '账号：$account / $model');
-        }
+      final AccountDisplay account = auth == null
+          ? const AccountDisplay(signedIn: false)
+          : AccountDisplay.from(auth);
+      if (account.signedIn || account.readFailed) {
+        // 凭据存在但读不出来时明确报错，不能退回 BYOK 误导成「账号未登录」。
+        setState(() => _modelSummary = account.homeSummary);
         return;
       }
       final ByokStatus? saved = await _readSavedStatus();
@@ -114,11 +110,10 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  /// 账号通道可能不存在（桌面/测试），失败就当未登录。
-  Future<String?> _accountLabel() async {
+  /// 账号通道可能不存在（桌面/测试），失败就当没有账号状态。
+  Future<AuthStatus?> _accountStatus() async {
     try {
-      final AuthStatus status = await (widget.authBackend ?? AuthChannel()).status();
-      return status.accountLabel;
+      return await (widget.authBackend ?? AuthChannel()).status();
     } on Object {
       return null;
     }

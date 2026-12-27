@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../engine/engine_bridge.dart';
 import '../../engine/platform_engine_bridge.dart';
+import 'account_display.dart';
 import 'account_login_controller.dart';
 import 'auth_channel.dart';
 import 'byok_channel.dart';
@@ -93,20 +94,21 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
       final AuthStatus status = await _authBackend.status();
       final String path = await _authBackend.providerConfigPath();
       if (path.isEmpty) throw StateError('未拿到 provider_config.json 路径');
-      // 已登录时顺带读一次账号默认模型，重开设置页也能看到账号身份 + 模型。
-      String? model;
-      if (status.accountLabel != null) {
+      // 账号默认模型：优先原生读 provider_config；读不到再退回 BYOK 摘要（只读，不写）。
+      String? model = status.defaultModelId;
+      if (model == null && status.signedIn) {
         try {
           model = (await _byok.status()).defaultModelId;
         } on Object {
           model = null;
         }
       }
+      final AccountDisplay display = AccountDisplay.from(status, fallbackModelId: model);
       final AccountLoginController controller = AccountLoginController(
         backend: _authBackend,
         backup: ProviderConfigBackup(configFile: File(path)),
         restartEngine: _restartEngine,
-        readDefaultModelId: () async => (await _byok.status()).defaultModelId,
+        readDefaultModelId: _readDefaultModelId,
         openBrowser: _authBackend.openBrowser,
         isAppInForeground: _isAppInForeground,
       );
@@ -119,8 +121,11 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
             _accountSnapshot.phase == AccountPhase.success ||
             _accountSnapshot.phase == AccountPhase.restartPending;
         setState(() => _accountSnapshot = next);
-        // 登录成功（含回到前台补重启）后刷新配置摘要：账号默认模型来自 provider_config。
-        if (settled && !wasSettled) unawaited(_loadStatus());
+        // 登录成功（含回到前台补重启）后刷新账号身份与配置摘要。
+        if (settled && !wasSettled) {
+          unawaited(_refreshAuthStatus());
+          unawaited(_loadStatus());
+        }
       });
       controller.attach();
       if (!mounted) {
@@ -130,14 +135,20 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
       setState(() {
         _authStatus = status;
         _account = controller;
-        final String? label = status.accountLabel;
-        if (label != null) {
+        if (display.signedIn) {
           _accountSnapshot = AccountSnapshot(
             phase: AccountPhase.success,
-            message: model == null ? '已登录（$label）' : '已登录（$label），默认模型 $model',
-            accountLabel: label,
+            message: display.cardMessage,
+            accountLabel: display.label,
+          );
+        } else if (display.readFailed) {
+          // 凭据存在但读不出来：显示失败原因，不能当成未登录。
+          _accountSnapshot = AccountSnapshot(
+            phase: AccountPhase.failed,
+            message: display.cardMessage,
           );
         }
+        if (display.accountActive) _defaultModel = null;
       });
     } on Object catch (error) {
       if (mounted) {
@@ -148,6 +159,35 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
           ),
         );
       }
+    }
+  }
+
+  /// 重启后读默认模型：优先原生读 provider_config 的 defaultModelSelection，再退回 BYOK。
+  Future<String?> _readDefaultModelId() async {
+    try {
+      final AuthStatus status = await _authBackend.status();
+      if ((status.defaultModelId ?? '').isNotEmpty) return status.defaultModelId;
+    } on Object {
+      // 原生通道不可用时继续走 BYOK 摘要。
+    }
+    try {
+      return (await _byok.status()).defaultModelId;
+    } on Object {
+      return null;
+    }
+  }
+
+  /// 登录成功后刷新账号身份/默认模型；失败保留上一次可用的状态。
+  Future<void> _refreshAuthStatus() async {
+    try {
+      final AuthStatus status = await _authBackend.status();
+      if (!mounted) return;
+      setState(() {
+        _authStatus = status;
+        if (status.accountActive) _defaultModel = null;
+      });
+    } on Object {
+      // 保留上一次可用的账号状态。
     }
   }
 
@@ -207,7 +247,8 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
           }
           if (_models.isEmpty) _models.addAll(prefill.models);
           _protocol = prefill.protocol;
-          _defaultModel = prefill.defaultModelId;
+          // 账号生效时不能把 BYOK 的第一个模型标成默认（默认以 provider_config 为准）。
+          _defaultModel = _authStatus.accountActive ? null : prefill.defaultModelId;
         }
       });
     } on Object catch (error) {
@@ -358,6 +399,10 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final String? authUrl = _accountSnapshot.authorizeUrl;
+    final AccountDisplay account = AccountDisplay.from(
+      _authStatus,
+      fallbackModelId: _status.defaultModelId,
+    );
     final Future<void> Function()? openAuthUrl = authUrl == null
         ? null
         : () => _authBackend.openBrowser(authUrl);
@@ -376,7 +421,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
               onOpenUrl: openAuthUrl,
             ),
             const SizedBox(height: 16),
-            _StatusCard(status: _status, engine: _engineStatus),
+            _StatusCard(status: _status, engine: _engineStatus, account: account),
             const SizedBox(height: 20),
             TextField(
               controller: _baseUrl,
@@ -645,15 +690,26 @@ class _AccountCard extends StatelessWidget {
 }
 
 class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.status, required this.engine});
+  const _StatusCard({required this.status, required this.engine, required this.account});
 
   final ByokStatus status;
   final EngineViewStatus engine;
+  final AccountDisplay account;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    // 账号生效时以账号 Provider 与 provider_config 的默认模型为准，BYOK 只作备选列表。
+    final bool accountActive = account.accountActive;
     final String models = status.modelIds.isEmpty ? '—' : status.modelIds.join('、');
+    final String? effectiveModel = accountActive ? account.defaultModelId : status.defaultModelId;
+    final String provider = accountActive
+        ? '当前使用：ZCode 账号${account.providerId == null ? '' : '（${account.providerId}）'}'
+        : '供应商：${status.providerName ?? '—'}';
+    final String title = accountActive
+        ? '模型配置：ZCode 账号生效'
+        : (status.configured ? '模型配置：已配置' : '模型配置：未配置');
+    final bool configured = accountActive || status.configured;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -663,22 +719,19 @@ class _StatusCard extends StatelessWidget {
             Row(
               children: <Widget>[
                 Icon(
-                  status.configured ? Icons.check_circle_outline : Icons.info_outline,
+                  configured ? Icons.check_circle_outline : Icons.info_outline,
                   size: 18,
-                  color: status.configured ? Colors.green : theme.hintColor,
+                  color: configured ? Colors.green : theme.hintColor,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  status.configured ? '模型配置：已配置' : '模型配置：未配置',
-                  style: theme.textTheme.titleSmall,
-                ),
+                Text(title, style: theme.textTheme.titleSmall),
               ],
             ),
             const SizedBox(height: 6),
-            Text('供应商：${status.providerName ?? '—'}', style: theme.textTheme.bodySmall),
-            Text('模型：$models', style: theme.textTheme.bodySmall),
-            if (status.defaultModelId != null)
-              Text('默认：${status.defaultModelId}', style: theme.textTheme.bodySmall),
+            Text(provider, style: theme.textTheme.bodySmall),
+            Text('${accountActive ? 'BYOK 模型' : '模型'}：$models', style: theme.textTheme.bodySmall),
+            if (effectiveModel != null)
+              Text('默认：$effectiveModel', style: theme.textTheme.bodySmall),
             const SizedBox(height: 6),
             Text(
               engine.busy ? '${engine.label}…' : engine.label,

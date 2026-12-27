@@ -175,35 +175,47 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
         }
     }
 
-    private fun status(): Map<String, Any?> = mapOf(
-        "state" to when (state) {
-            State.IDLE -> "idle"
-            State.RUNNING -> "running"
-            State.SUCCESS -> "success"
-            State.FAILED -> "failed"
-        },
-        "message" to lastMessage,
-        "exitCode" to exitCode,
-        "elapsedMs" to if (startedAt == 0L) 0L else System.currentTimeMillis() - startedAt,
-        "accountLabel" to accountLabel(),
-        "credentialsExists" to credentialsFile().isFile,
-    )
-
-    /** 从 credentials.json 的 user_info 读邮箱/名称；读不到就返回 null（UI 显示「已登录」）。 */
-    private fun accountLabel(): String? {
-        val file = credentialsFile()
-        if (!file.isFile) return null
-        return runCatching {
-            val record = JSONObject(file.readText())
-            val raw = record.optString("oauth:zai:user_info").ifEmpty {
-                record.optString("oauth:bigmodel:user_info")
+    private fun status(): Map<String, Any?> {
+        val credentials = credentialsFile()
+        val identity = if (credentials.isFile) {
+            runCatching {
+                AccountProfile.identity(credentials.readText(), credentialSecret())
+            }.getOrElse {
+                AccountProfile.Identity(null, false, "读取凭据失败：${it.javaClass.simpleName}")
             }
-            if (raw.isEmpty()) return@runCatching null
-            val user = JSONObject(raw)
-            listOf("email", "name", "username", "displayName")
-                .mapNotNull { key -> user.optString(key).takeIf { it.isNotBlank() } }
-                .firstOrNull()
-        }.getOrNull()
+        } else {
+            AccountProfile.Identity(null, false, "")
+        }
+        val selection = runCatching {
+            AccountProfile.providerSelection(
+                providerConfigFile().takeIf { it.isFile }?.readText(Charsets.UTF_8),
+            )
+        }.getOrElse { AccountProfile.ProviderSelection(null, null, false) }
+        return mapOf(
+            "state" to when (state) {
+                State.IDLE -> "idle"
+                State.RUNNING -> "running"
+                State.SUCCESS -> "success"
+                State.FAILED -> "failed"
+            },
+            "message" to lastMessage,
+            "exitCode" to exitCode,
+            "elapsedMs" to if (startedAt == 0L) 0L else System.currentTimeMillis() - startedAt,
+            "accountLabel" to identity.label,
+            "signedIn" to identity.signedIn,
+            "accountError" to identity.error,
+            "credentialsExists" to credentials.isFile,
+            "defaultModelId" to selection.defaultModelId,
+            "providerId" to selection.providerId,
+            "accountActive" to selection.accountActive,
+        )
+    }
+
+    /** 官方凭据容器的同目录私有密钥；读不到时账号身份只能标记为未知，不能当未登录。 */
+    private fun credentialSecret(): String? {
+        val file = File(File(EnginePaths.serverRoot(context), ".zcode/v2"), "credential-secret")
+        if (!file.isFile) return null
+        return runCatching { file.readText() }.getOrNull()
     }
 
     private fun openBrowser(url: String): Boolean {

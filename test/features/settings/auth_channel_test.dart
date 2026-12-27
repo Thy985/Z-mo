@@ -102,4 +102,59 @@ void main() {
     expect(shown.single, isNot(contains(state)));
     expect(shown.single, contains('&state=<token>&response_type=code'));
   });
+
+  test('status 解析账号身份、默认模型与账号 Provider', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _channel,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+        'credentialsExists': true,
+      },
+    );
+
+    final AuthStatus status = await AuthChannel(channel: _channel).status();
+
+    expect(status.signedIn, isTrue);
+    expect(status.accountLabel, '星辰远征客');
+    expect(status.defaultModelId, 'GLM-5.4');
+    expect(status.providerId, 'account:zai-start-plan');
+    expect(status.accountActive, isTrue);
+    expect(status.accountError, isEmpty);
+  });
+
+  test('status 区分凭据缺失与读取失败', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _channel,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': false,
+        'accountError': '凭据解析失败：IllegalArgumentException',
+      },
+    );
+
+    final AuthStatus status = await AuthChannel(channel: _channel).status();
+
+    expect(status.signedIn, isFalse);
+    expect(status.accountError, '凭据解析失败：IllegalArgumentException');
+  });
+
+  test('旧原生只回 accountLabel：按已登录推断', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _channel,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'accountLabel': 'dev@example.com',
+      },
+    );
+
+    final AuthStatus status = await AuthChannel(channel: _channel).status();
+
+    expect(status.signedIn, isTrue);
+    expect(status.accountLabel, 'dev@example.com');
+  });
 }
