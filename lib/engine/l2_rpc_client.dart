@@ -213,7 +213,9 @@ class L2RpcClient {
     final Object? projects = tree['projects'];
     if (projects is List) {
       for (final Object? item in projects) {
-        if (item is! Map || item['deleted'] == true || item['legacySingleRoot'] == true) continue;
+        if (item is! Map || item['deleted'] == true || item['legacySingleRoot'] == true) {
+          continue;
+        }
         final Object? roots = item['roots'];
         if (roots is! List || roots.length != 1) continue;
         final Object? root = roots.first;

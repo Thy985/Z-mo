@@ -207,7 +207,11 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
     }
 
     private fun openBrowser(url: String): Boolean {
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        // 只打结构指纹（参数名/长度/分隔符计数/redirect 形态），不打任何参数值或 token。
+        val inspection = AuthorizeUrl.inspect(url)
+        val fixed = AuthorizeUrl.normalize(url)
+        Log.i(TAG, "[login] authorize-url ${inspection.summary()} fixed=${fixed != url}")
+        val uri = runCatching { Uri.parse(fixed) }.getOrNull() ?: return false
         val scheme = uri.scheme?.lowercase()
         if (scheme != "http" && scheme != "https") return false
         return runCatching {

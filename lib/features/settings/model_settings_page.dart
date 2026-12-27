@@ -154,7 +154,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
         if (!_prefilled && status.configured) {
           _prefilled = true;
           if (_baseUrl.text.isEmpty) _baseUrl.text = prefill.baseUrl;
-          if (_providerName.text.isEmpty) _providerName.text = prefill.providerName;
+          if (_providerName.text.isEmpty) {
+            _providerName.text = prefill.providerName;
+          }
           if (_models.isEmpty) _models.addAll(prefill.models);
           _protocol = prefill.protocol;
           _defaultModel = prefill.defaultModelId;

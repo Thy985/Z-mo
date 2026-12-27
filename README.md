@@ -27,9 +27,9 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 |---|---|
 | `flutter analyze` | 通过，0 issue |
 | `flutter test` | 通过，68 个测试（设备检查/首启门禁、BYOK、账号登录 URL 解析/脱敏/状态机/启动即失败/超时/备份恢复） |
-| `./gradlew :app:testDebugUnitTest` | 通过，3 个原生单测（proot env key 集合、引擎/登录 env 一致性、argv 形状且不含 `/usr/bin/env`） |
+| `./gradlew :app:testDebugUnitTest` | 通过，9 个原生单测（proot env key 集合、引擎/登录 env 一致性、argv 形状、授权 URL 实体还原与结构指纹） |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
-| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-account-auth-r4-arm64-release.apk`（115,538,615 B，sha256 `20664deb…ed9221`，minSdk 24 / targetSdk 36，releaseId `4.2.0-linux-arm64-ddbada1ae795`） |
+| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-account-auth-r5-arm64-release.apk`（115,541,911 B，sha256 `39776be2…fd58e1`，minSdk 24 / targetSdk 36，releaseId `4.2.0-linux-arm64-ddbada1ae795`） |
 | rootfs 可执行文件校验 | `tool/m0_assets.py --userland` 输出「补入 0 项」（base 已自带），并断言 `usr/bin/{bash,sh,env,ls,cat,echo,sed,grep,find,tar,mkdir,rm,cp,mv,ln,chmod,date,sleep}` 全在归档内；rootfs sha256 未变（29,050,592 B），设备上不会重复解压 |
 | Manifest 校验（aapt2） | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `POST_NOTIFICATIONS` 已声明；`EngineService` 为 `specialUse`(0x40000000)、`stopWithTask=false`、带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` |
 | APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致（`192600d4…`, 8745 文件） |
@@ -129,6 +129,8 @@ adb logcat -c && adb logcat -s ZmoEngine
 - 登录走的仍是官方实现：原生 `zmo/auth` 在 proot 里跑 `runtime/zcode.cjs login zai --no-browser`，stdout 回传给 Flutter 解析 `authorize_url`，再用 Custom Tabs / 系统浏览器打开；device flow 由 CLI 自己轮询，不做自研 OAuth。
 - 运行时随包带 CLI 的内置 provider 配置 `runtime/provider/zcode-builtin.json`（官方源 `config/provider/zcode-builtin.json`）：CLI 的 `login`/`app-server` 按入口目录解析该文件，缺失会报「无法定位 CLI ZCode Built-in Provider Config」。staging 缺文件直接失败，复制后校验 sha256；`m0_assets.py` 还会解归档复核该文件存在且 sha256 与清单一致。
 - 登录进程不经过 `/usr/bin/env`（rootfs 里没有它）：proot 内直接执行运行时 `node` 绝对路径 + `zcode.cjs login zai --no-browser`。proot 的环境与参数由 `ProotSpec` 统一构造，引擎与登录共用同一份（`PROOT_LOADER`/`PROOT_TMP_DIR`/`PROOT_L2S_DIR`/`PROOT_NO_SECCOMP`/`ANDROID_ROOT`/`ANDROID_DATA`、`-r rootfs`、`-w /`、`-b filesDir` 同路径 bind），启动时只打印 `[login] env=` 的 key 列表便于和引擎 `[start] env=` 对照。
+- 授权链接的实体还原：官方 CLI 打印 URL 时不做 HTML 转义（`login-command.ts` 直接 `target.write`），但服务端返回的 `authorize_url` 可能带 `&amp;`，会让 chat.z.ai 报 422 `missing query.response_type`。打开浏览器前统一把 `&amp;`/`&#38;`/`&#x26;` 还原成 `&`（参数值不变），并打一条结构指纹日志 `[login] authorize-url params=… len=… amp=… ampEntity=… pct26=… redirect=…`（只有参数名与计数，没有参数值）。
+- `redirect_uri` 形态只看 scheme/host 类型（回环 / http / 自定义 scheme），日志里不出现值；官方 CLI 的登录靠轮询完成，不监听本地回调端口，因此不需要深链。
 - 等授权链接最多 60s：进程提前退出（如 CLI 起不来）或超时会立刻把账号卡切到失败并显示脱敏原因，不会停在「等待浏览器授权…」；「取消」结束登录进程、恢复登录前配置并回到未登录。
 - 登录前把 `provider_config.json` 备份成同目录 `provider_config.json.zmo-backup`：失败/取消恢复（原来没有就删掉新文件），成功保留官方写入并提示默认模型已切换；BYOK 仍可切回。备份/恢复可重入。
 - 成功后自动 stop→start 引擎并等 ready；若账号没有可用模型（没有 Coding Plan），会如实提示「未检测到默认模型」。
