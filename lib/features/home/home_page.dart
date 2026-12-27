@@ -66,6 +66,19 @@ class _HomePageState extends State<HomePage> {
               ),
               const SizedBox(height: 24),
               _EngineStatusCard(status: _status, onRetry: _start),
+              if (_status.state != EngineState.notInstalled) ...<Widget>[
+                const SizedBox(height: 4),
+                Text(
+                  '已由前台服务托管：切后台、锁屏、划掉最近任务都不会中断',
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
+                  textAlign: TextAlign.center,
+                ),
+                TextButton.icon(
+                  onPressed: _engine.stop,
+                  icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                  label: const Text('停止引擎'),
+                ),
+              ],
               const SizedBox(height: 24),
               FilledButton.icon(
                 onPressed: _status.state == EngineState.ready

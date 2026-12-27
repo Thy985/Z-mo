@@ -77,9 +77,10 @@ class EngineController(private val context: Context) {
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            // 生命周期统一交给前台服务：Activity 只触发，不直接拉起/结束引擎。
             "start" -> {
+                EngineService.start(context)
                 result.success(true)
-                start()
             }
             "status" -> result.success(snapshot.toMap())
             "connection" -> {
@@ -90,7 +91,7 @@ class EngineController(private val context: Context) {
                 }
             }
             "stop" -> {
-                stop()
+                EngineService.requestStop(context)
                 result.success(true)
             }
             else -> result.notImplemented()
@@ -115,8 +116,8 @@ class EngineController(private val context: Context) {
         )
     }
 
-    /** 幂等启动：进行中重复调用只重播当前状态，真正的失败由状态事件告知。 */
-    fun start() {
+    /** 幂等启动：进行中重复调用只重播当前状态，真正的失败由状态事件告知。由前台服务调用。 */
+    fun startEngine() {
         val running = launcher
         if (running != null && running.isRunning && snapshot.state == "ready") {
             publish(snapshot)
@@ -141,7 +142,8 @@ class EngineController(private val context: Context) {
         }
     }
 
-    fun stop() {
+    /** 结束引擎进程；stopForeground/stopSelf 由服务在调用后立即处理。 */
+    fun stopEngine() {
         val current = launcher
         launcher = null
         if (current == null) {
@@ -214,6 +216,8 @@ class EngineController(private val context: Context) {
     private fun publish(next: Snapshot) {
         snapshot = next
         log("info", "状态 → ${next.state}（${next.detail}）")
+        // 通知文案跟着状态走：服务前台常驻，用户在任何界面都能看到引擎是否就绪。
+        EngineService.updateNotification(context, next.state, next.detail)
         main.post {
             channel?.invokeMethod(
                 "state",

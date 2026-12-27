@@ -15,6 +15,7 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 - **E1 运行时安装**：官方 `zcode-server-cli` 的 linux-arm64 运行时（Node 22.16.0 + `server-cli.js` / `server-core.js` + 生产依赖闭包）与 Ubuntu rootfs 打进 APK assets（Stored 不压缩），首启解压到 `filesDir/zcode-server/releases/<releaseId>`；三层校验（归档 sha256 → `releaseId=版本-target-sha12` → 目录树哈希），`current.json` 原子切换，只保留两份 release。
 - **E2 启动与 L0 健康**：PRoot（`libproot.so` 从 `nativeLibraryDir` 执行）内跑 `node runtime/server-cli.js serve --prepare-credentials`，等到 `run/status.json` 报 `state=ready` 且端口有效；完整输出进 logcat（tag `ZmoEngine`）。
 - **E4 Agent bundle 与 L2 RPC**：`apps/zcode-cli` 构建出的 `zcode.cjs`（含 `bundled-skills/dynamic-workflows`、`licenses/agent`）按官方 stage 约定进 `runtime/`，manifest `entrypoints.agent` 指向它、`m0.agentStaged=true`；Core 用随包 Node 自动拉起 `zcode.cjs app-server --stdio`。Dart 侧新增 `lib/engine/l2_rpc_client.dart`：直连 `ws://127.0.0.1:<port>/ws?token=`，实现 `helloConversationV4` → `initializeConversationV4` → `subscribeConversationV4` / `sendConversationCommandV4`（`createSession` / `sendText` / `stop`），并解析 `v4/conversation/frame`（`complete` 与 base64+crc32 的 `fragment`）。
+- **E5 前台服务保活**：引擎生命周期改由 `EngineService`（`specialUse` 前台服务）托管，通知渠道 `IMPORTANCE_LOW` + 「停止引擎」按钮；`startForegroundService` 启动、`START_STICKY` 恢复、`stopWithTask=false` + 不响应 `onTaskRemoved`，因此切后台、锁屏、划掉最近任务都不会结束引擎。Activity 只绑定 `zmo/engine` 通道并从服务取状态，`start`/`stop` 都转给服务；控制器仍是进程内单例，重复调用幂等，不会拉起第二个 supervisor。Android 13+ 在 `MainActivity` 运行时申请 `POST_NOTIFICATIONS`。
 - **首页**接真实状态：未安装 / 安装中 / 启动中 / 就绪（含端口与 releaseId）/ 失败（含原因与重试）；就绪后可进入「会话验证（E4）」最小页面（输入框 + 消息流 + 协议日志）。
 
 已验证：
@@ -24,7 +25,8 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 | `flutter analyze` | 通过，0 issue |
 | `flutter test` | 通过，6 个测试 |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
-| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m0-e4-arm64-release.apk`（115.4 MB，minSdk 24 / targetSdk 36） |
+| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m0-e5-fgs-arm64-release.apk`（115.4 MB，minSdk 24 / targetSdk 36） |
+| Manifest 校验（aapt2） | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `POST_NOTIFICATIONS` 已声明；`EngineService` 为 `specialUse`(0x40000000)、`stopWithTask=false`、带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` |
 | APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致（`192600d4…`, 8745 文件） |
 | L2 协议宿主替身验证 | 同一份 release + 同构 `current.json`（`runtime/node` 换成本机 x64 Node）跑 `serve` 到 ready 后，用官方 `@zcode/rpc` 序列化复刻手机端调用：`createSession accepted` → `subscribe snapshot` → `sendText` 收到 `row.appended` / `state.updated` 帧 → `stop accepted` |
 
@@ -67,12 +69,14 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 ### 真机验证步骤
 
 ```bash
-adb install -r dist/zcode-m0-e4-arm64-release.apk
+adb install -r dist/zcode-m0-e5-fgs-arm64-release.apk
 # 可选：投递模型凭据（不配也能验证到 createSession 的拒绝 ACK）
 adb shell mkdir -p /sdcard/Android/data/com.zcode.mobile/files/zmo-provider
 adb push provider_config.json /sdcard/Android/data/com.zcode.mobile/files/zmo-provider/
 adb logcat -c && adb logcat -s ZmoEngine
 # 打开应用 → 等首页显示「就绪」→ 进入「会话验证（E4）」→ 创建会话 → 看到 snapshot 帧
+# 保活验证：Home/返回桌面/锁屏 30s 后回到应用，状态仍是「就绪」；adb shell dumpsys activity services com.zcode.mobile 可看到 EngineService 在前台
+# 划掉最近任务后重新打开应用，应直接显示「就绪」（进程未重启）；通知里的「停止引擎」或首页按钮可真正结束引擎
 ```
 
 ### 重新生成 APK 内的运行时与 rootfs

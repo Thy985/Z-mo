@@ -3,6 +3,12 @@
          Android 也要求 INTERNET 权限才能创建 AF_INET socket，缺失时 bind 会直接 EACCES。
          Flutter 模板只把这条写在 debug/profile manifest 里，release 包必须在这里声明。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 前台服务保活：引擎在切后台/锁屏/划掉最近任务后继续提供本机 HTTP/WS 服务。
+         targetSdk 34+ 必须声明具体类型，这里的 specialUse 附 subtype 说明用途。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <!-- Android 13+ 前台服务通知的运行时权限（拒绝只影响通知可见性，不影响引擎）。 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="ZCode"
         android:name="${applicationName}"
@@ -29,6 +35,17 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- 引擎前台服务：startForeground 走 specialUse 类型；stopWithTask=false 保证划掉
+             最近任务不结束服务，系统回收后按 START_STICKY 重建。 -->
+        <service
+            android:name=".engine.EngineService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="本机 Agent 引擎：在 PRoot 环境内运行 ZCode Server Core，需在用户切后台/锁屏后持续提供 127.0.0.1 的 HTTP 与 WebSocket 服务，并保持会话不中断" />
+        </service>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

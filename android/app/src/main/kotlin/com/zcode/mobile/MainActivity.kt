@@ -1,12 +1,25 @@
 package com.zcode.mobile
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
 import com.zcode.mobile.engine.EngineController
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
+/**
+ * Flutter 壳层：只负责绑定通道与申请通知权限。
+ *
+ * 引擎生命周期由 `EngineService`（前台服务）托管：Activity 销毁（包括划掉最近任务）不再结束引擎，
+ * 控制器是进程内单例，重新打开应用时会通过 `status` 重播当前状态。
+ */
 class MainActivity : FlutterActivity() {
-    private var engine: EngineController? = null
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestNotificationPermission()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -16,15 +29,21 @@ class MainActivity : FlutterActivity() {
         val selfCheck = SelfCheck(applicationContext, selfCheckChannel)
         selfCheckChannel.setMethodCallHandler(selfCheck::handle)
 
-        // 引擎控制器跨 Activity 重建复用，避免重复拉起 proot supervisor。
-        val engine = EngineController.obtain(applicationContext)
-        engine.bind(MethodChannel(messenger, EngineController.CHANNEL))
-        this.engine = engine
+        // 引擎控制器跨 Activity 重建复用；start/stop 都经由前台服务，避免重复拉起 proot supervisor。
+        EngineController.obtain(applicationContext)
+            .bind(MethodChannel(messenger, EngineController.CHANNEL))
     }
 
-    override fun onDestroy() {
-        // 只有真正退出（不是旋转等配置变化）才结束引擎进程。
-        if (isFinishing) engine?.stop()
-        super.onDestroy()
+    /** Android 13+ 前台服务通知必须走运行时权限；拒绝也不影响引擎运行，只是通知不可见。 */
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            return
+        }
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
+    }
+
+    private companion object {
+        const val REQUEST_NOTIFICATIONS = 0x5A02
     }
 }
