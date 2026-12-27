@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """M0 素材准备：Termux proot → jniLibs，Ubuntu base rootfs 与官方运行时 release → APK assets。
 
-用法: python3 tool/m0_assets.py <cache-dir> <out-dir> [--runtime-stage <dir>]
+用法: python3 tool/m0_assets.py <cache-dir> <out-dir> [--runtime-stage <dir>] [--userland <dir>]
   cache-dir       需含 proot.deb / libtalloc.deb / shmem.deb / ubuntu-base-arm64.tar.gz
   out-dir         Android 资源目录（android/app/src/main），产物写到 jniLibs/ 与 assets/
   --runtime-stage tool/m0_stage_runtime.mjs 的输出目录（含 zmo-runtime-arm64.tgz.bin 与
                   runtime-asset.json）；省略时只准备 rootfs 与 jniLibs
+  --userland      bash/coreutils 等 noble arm64 deb 目录（缺省 <cache-dir>/userland）；
+                  只补 rootfs 里缺失的 /bin、/usr/bin、/lib、/usr/lib 成员，已有路径跳过
 
 产物:
   <out-dir>/jniLibs/arm64-v8a/lib{proot,proot-loader,talloc,android-shmem}.so
-  <out-dir>/assets/rootfs-arm64.tar.gz.bin      纯 Ubuntu base（Node 随运行时 release 分发）
+  <out-dir>/assets/rootfs-arm64.tar.gz.bin      Ubuntu base + 最小 userland（Node 随运行时 release 分发）
   <out-dir>/assets/zmo-runtime-arm64.tgz.bin    官方 server-cli linux-arm64 release 归档
   <out-dir>/assets/zmo-assets.json              三层校验清单（归档 sha256 / releaseId / 树哈希）
 """
@@ -30,6 +32,29 @@ PROOT_MEMBER = {
 ROOTFS_ASSET = "rootfs-arm64.tar.gz.bin"
 RUNTIME_ASSET = "zmo-runtime-arm64.tgz.bin"
 MANIFEST_ASSET = "zmo-assets.json"
+
+# Agent 的 Bash/Read 工具要在 guest 里跑通，至少要这些可执行文件；缺任何一个直接构建失败。
+USERLAND_PREFIXES = ("usr/bin/", "usr/sbin/", "bin/", "sbin/", "usr/lib/", "lib/")
+USERLAND_REQUIRED = (
+    "usr/bin/bash",
+    "usr/bin/sh",
+    "usr/bin/env",
+    "usr/bin/ls",
+    "usr/bin/cat",
+    "usr/bin/echo",
+    "usr/bin/sed",
+    "usr/bin/grep",
+    "usr/bin/find",
+    "usr/bin/tar",
+    "usr/bin/mkdir",
+    "usr/bin/rm",
+    "usr/bin/cp",
+    "usr/bin/mv",
+    "usr/bin/ln",
+    "usr/bin/chmod",
+    "usr/bin/date",
+    "usr/bin/sleep",
+)
 
 
 def ar_members(path):
@@ -112,8 +137,61 @@ def build_jnilibs(cache, out_dir):
     return jni
 
 
-def build_rootfs(cache, out_dir):
-    """纯 Ubuntu base rootfs：Node 由运行时 release 自带，rootfs 不再重复携带。"""
+def userland_debs(userland):
+    if not userland or not os.path.isdir(userland):
+        return []
+    return sorted(os.path.join(userland, name) for name in os.listdir(userland) if name.endswith(".deb"))
+
+
+def overlay_userland(out, userland, written):
+    """把 deb 里 rootfs 缺失的 userland 成员补进归档，返回 (新增路径列表, 新增字节数)。
+
+    Ubuntu base 自带 Essential 包（bash/coreutils/grep/sed/findutils/tar），所以这里按
+    “缺什么补什么”合并：已存在的路径一律跳过，避免同一份二进制在归档里出现两次、白白撑大 rootfs。
+    符号链接与硬链接原样保留（Kotlin 侧解包会重放 symlink / 按源文件复制硬链接）。
+    """
+    added, total = [], 0
+    for deb in userland_debs(userland):
+        with deb_tar(deb) as tar:
+            for member in tar:
+                rel = member.name.removeprefix("./").rstrip("/")
+                if not rel.startswith(USERLAND_PREFIXES):
+                    continue
+                if member.isdir():
+                    written.add(rel)
+                    continue
+                if rel in written:
+                    continue
+                info = tarfile.TarInfo(rel)
+                info.mtime = 1767225600
+                info.uid = info.gid = 0
+                info.uname = info.gname = "root"
+                if member.issym():
+                    info.type = tarfile.SYMTYPE
+                    info.linkname = member.linkname
+                    info.mode = 0o777
+                    out.addfile(info)
+                    added.append(f"{rel} -> {member.linkname}")
+                elif member.islnk():
+                    info.type = tarfile.LNKTYPE
+                    info.linkname = member.linkname.removeprefix("./")
+                    info.mode = member.mode
+                    out.addfile(info)
+                    added.append(f"{rel} => {info.linkname}")
+                elif member.isfile():
+                    info.size = member.size
+                    info.mode = member.mode
+                    out.addfile(info, tar.extractfile(member))
+                    total += member.size
+                    added.append(rel)
+                else:
+                    continue
+                written.add(rel)
+    return added, total
+
+
+def build_rootfs(cache, out_dir, userland=None):
+    """Ubuntu base rootfs：Node 由运行时 release 自带，再按需叠加最小 userland（bash/coreutils 等）。"""
     assets = os.path.join(out_dir, "assets")
     os.makedirs(assets, exist_ok=True)
     # 注意：aapt2 会把 .tar.gz 资产自行解压并改名为 .tar，故用 .bin 后缀原样保留 gzip 流
@@ -124,11 +202,13 @@ def build_rootfs(cache, out_dir):
         ("root/.profile", b"export PATH=/usr/local/bin:/usr/bin:/bin\n", 0o644),
     ]
 
+    written = set()
     with gzip.open(target, "wb", compresslevel=6) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as out:
             with tarfile.open(os.path.join(cache, "ubuntu-base-arm64.tar.gz"), "r:gz") as base:
                 for member in base:
                     out.addfile(member, base.extractfile(member) if member.isfile() else None)
+                    written.add(member.name.removeprefix("./").rstrip("/"))
             for name, payload, mode in extra:
                 info = tarfile.TarInfo(name)
                 info.size = len(payload)
@@ -137,7 +217,19 @@ def build_rootfs(cache, out_dir):
                 info.uid = info.gid = 0
                 info.uname = info.gname = "root"
                 out.addfile(info, io.BytesIO(payload))
+                written.add(name)
+            if not userland_debs(userland):
+                print("userland: 未找到 deb 目录，直接使用 Ubuntu base（base 自带 bash/coreutils）")
+            added, total = overlay_userland(out, userland, written)
+            print(
+                f"userland: 补入 {len(added)} 项 / {total} 字节"
+                + ("" if not added else f"，例如 {', '.join(added[:6])}")
+            )
+    missing = [name for name in USERLAND_REQUIRED if name not in written]
+    if missing:
+        raise SystemExit(f"rootfs 缺少必需可执行文件: {', '.join(missing)}")
     return target
+
 
 
 def sha256_file(path):
@@ -193,11 +285,16 @@ def main():
         index = argv.index("--runtime-stage")
         runtime_stage = argv[index + 1]
         del argv[index:index + 2]
+    userland = None
+    if "--userland" in argv:
+        index = argv.index("--userland")
+        userland = argv[index + 1]
+        del argv[index:index + 2]
     if len(argv) != 2:
         raise SystemExit(__doc__)
     cache, out = argv
     jni = build_jnilibs(cache, out)
-    rootfs = build_rootfs(cache, out)
+    rootfs = build_rootfs(cache, out, userland or os.path.join(cache, "userland"))
     for name in sorted(os.listdir(jni)):
         print(f"{os.path.getsize(os.path.join(jni, name)):>10}  {name}")
     print(f"{os.path.getsize(rootfs):>10}  {rootfs}")

@@ -16,6 +16,7 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 - **E2 启动与 L0 健康**：PRoot（`libproot.so` 从 `nativeLibraryDir` 执行）内跑 `node runtime/server-cli.js serve --prepare-credentials`，等到 `run/status.json` 报 `state=ready` 且端口有效；完整输出进 logcat（tag `ZmoEngine`）。
 - **E4 Agent bundle 与 L2 RPC**：`apps/zcode-cli` 构建出的 `zcode.cjs`（含 `bundled-skills/dynamic-workflows`、`licenses/agent`）按官方 stage 约定进 `runtime/`，manifest `entrypoints.agent` 指向它、`m0.agentStaged=true`；Core 用随包 Node 自动拉起 `zcode.cjs app-server --stdio`。Dart 侧新增 `lib/engine/l2_rpc_client.dart`：直连 `ws://127.0.0.1:<port>/ws?token=`，实现 `helloConversationV4` → `initializeConversationV4` → `subscribeConversationV4` / `sendConversationCommandV4`（`createSession` / `sendText` / `stop`），并解析 `v4/conversation/frame`（`complete` 与 base64+crc32 的 `fragment`）。
 - **E5 前台服务保活**：引擎生命周期改由 `EngineService`（`specialUse` 前台服务）托管，通知渠道 `IMPORTANCE_LOW` + 「停止引擎」按钮；`startForegroundService` 启动、`START_STICKY` 恢复、`stopWithTask=false` + 不响应 `onTaskRemoved`，因此切后台、锁屏、划掉最近任务都不会结束引擎。Activity 只绑定 `zmo/engine` 通道并从服务取状态，`start`/`stop` 都转给服务；控制器仍是进程内单例，重复调用幂等，不会拉起第二个 supervisor。Android 13+ 在 `MainActivity` 运行时申请 `POST_NOTIFICATIONS`。停止时 `EngineLauncher` 按 `/proc/<pid>/stat` 的 PPID 关系自底向上结束整棵进程树（SIGTERM → 兜底 SIGKILL/按 cmdline 清理），再用 TCP 探测确认端口真正释放；`EngineController` 用 `stopRequested` + `busy` 互斥，停止未完成时再次启动会排队，不会撞旧实例。
+- **E6 工具链路收口**：会话创建显式携带 `payload.cwd=<默认工作区>`，引擎启动时用 `EnginePaths.ensureWorkspace` 建好目录并写一份最小 `README.md`（不覆盖已有内容），Read/Bash 不再落到空的项目子目录；首页在 `not_installed` 状态补「启动引擎」按钮，停止后不必冷启应用即可恢复；启动审计记录 guest 里 `bash/sh/ls/cat/echo` 的实际存在情况。
 - **首页**接真实状态：未安装 / 安装中 / 启动中 / 就绪（含端口与 releaseId）/ 失败（含原因与重试）；就绪后可进入「会话验证（E4）」最小页面（输入框 + 消息流 + 协议日志）。
 
 已验证：
@@ -25,7 +26,8 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 | `flutter analyze` | 通过，0 issue |
 | `flutter test` | 通过，6 个测试 |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
-| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m0-e5-fgs-arm64-release.apk`（115.4 MB，minSdk 24 / targetSdk 36） |
+| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m0-e6-tools-arm64-release.apk`（115,378,803 B，sha256 `f3b6b231…ee14ce`，minSdk 24 / targetSdk 36） |
+| rootfs 可执行文件校验 | `tool/m0_assets.py --userland` 输出「补入 0 项」（base 已自带），并断言 `usr/bin/{bash,sh,env,ls,cat,echo,sed,grep,find,tar,mkdir,rm,cp,mv,ln,chmod,date,sleep}` 全在归档内；rootfs sha256 未变（29,050,592 B），设备上不会重复解压 |
 | Manifest 校验（aapt2） | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `POST_NOTIFICATIONS` 已声明；`EngineService` 为 `specialUse`(0x40000000)、`stopWithTask=false`、带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` |
 | APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致（`192600d4…`, 8745 文件） |
 | L2 协议宿主替身验证 | 同一份 release + 同构 `current.json`（`runtime/node` 换成本机 x64 Node）跑 `serve` 到 ready 后，用官方 `@zcode/rpc` 序列化复刻手机端调用：`createSession accepted` → `subscribe snapshot` → `sendText` 收到 `row.appended` / `state.updated` 帧 → `stop accepted` |
@@ -69,7 +71,7 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 ### 真机验证步骤
 
 ```bash
-adb install -r dist/zcode-m0-e5-fgs-arm64-release.apk
+adb install -r dist/zcode-m0-e6-tools-arm64-release.apk
 # 可选：投递模型凭据（不配也能验证到 createSession 的拒绝 ACK）
 adb shell mkdir -p /sdcard/Android/data/com.zcode.mobile/files/zmo-provider
 adb push provider_config.json /sdcard/Android/data/com.zcode.mobile/files/zmo-provider/
@@ -77,12 +79,24 @@ adb logcat -c && adb logcat -s ZmoEngine
 # 打开应用 → 等首页显示「就绪」→ 进入「会话验证（E4）」→ 创建会话 → 看到 snapshot 帧
 # 保活验证：Home/返回桌面/锁屏 30s 后回到应用，状态仍是「就绪」；adb shell dumpsys activity services com.zcode.mobile 可看到 EngineService 在前台
 # 划掉最近任务后重新打开应用，应直接显示「就绪」（进程未重启）；通知里的「停止引擎」或首页按钮可真正结束引擎
+# 停止→启动：首页点「停止引擎」，状态回到「引擎未安装」后点「启动引擎」，
+#   不用杀应用、不用冷启就能重新到「就绪」；logcat 里应有新的 [start] 审计与 guestBins=5/5
+# 工具链路：进入「会话验证（E4）」→ 创建会话 → 发送 `Read README.md and run echo ok`
+#   期望 Read 命中默认工作区的 README.md（不再报 File does not exist），Bash 输出 ok 并带回正文
 ```
 
 > **EMUI / HarmonyOS 限制**：在华为机型上从最近任务划掉应用会直接杀掉整个进程（含前台服务），
 > 这是厂商策略，代码层无法绕过。建议在系统「应用启动管理」里把本应用设为手动管理并允许后台活动，
 > 同时给最近任务加锁（下拉卡片点锁图标）、必要时在电池设置里关闭对本应用的省电优化；
 > 未做白名单时，划卡后引擎需要重新安装/启动（状态会回到安装流程），属于预期行为。
+
+### 默认工作区与工具可执行文件
+
+- 默认会话工作区是 `<dataBaseDir>/.zcode/workspace/default`（官方 `getConversationWorkspaceDir()` 同款）。引擎启动时若目录为空，会写入一份最小 `README.md`；`createSession` 显式带 `payload.cwd=workspacePath`，避免会话落到 `<default>/<projectId>` 这种空子目录。
+- 真机上 Read 报 `File does not exist`、Bash 报 `spawn /usr/bin/bash ENOENT` 是同一个根因：Node 的 `spawn` 对「可执行文件不存在」和「cwd 不存在」都抛 ENOENT，cwd 指向未创建的项目子目录时就表现为找不到 bash。
+- rootfs 是 Ubuntu base，本身已带 bash/coreutils。`tool/m0_assets.py` 现在会校验 `usr/bin/{bash,sh,env,ls,cat,echo,sed,grep,find,tar,mkdir,rm,cp,mv,ln,chmod,date,sleep}` 是否在归档里，缺失则从 `--userland`（缺省 `<cache>/userland`）里的 noble arm64 deb 补齐，仍然缺就构建失败。当前 base 这些文件全都有，补入 0 项，rootfs 体积不变。
+- `git` 未打进 rootfs：它需要 libcurl/libexpat/perl 一整套依赖闭包，体积与维护成本都不低，而 M0 的工具链路验证（Read/Bash/echo）用不到，暂不纳入。
+- **工具行状态语义**：Bash 起不来时，工具结果里是 `status=spawn_error` + stderr 文案，但会话流的 row 仍投影成 `status=success`（官方 `bash-output.ts` 只把执行结果映射到工具结果，row 层按「工具已执行」投影，`spawn_error` 只进 telemetry）。这是官方行为，手机端未改写；判断工具成败看工具结果正文与 stderr，不要只看 row 的 status。
 
 ### 重新生成 APK 内的运行时与 rootfs
 
@@ -107,7 +121,9 @@ node --import tsx tool/m0_stage_runtime.mjs --repo-root <官方zcode源码> --ou
   --node-bin <node-v22.16.0-linux-arm64/bin/node>
 
 # 2) proot → jniLibs，rootfs 与运行时归档 → assets（含 zmo-assets.json 校验清单）
-python3 tool/m0_assets.py <缓存目录含 proot.deb 等> android/app/src/main --runtime-stage <暂存目录>
+#    --userland 指向 bash/coreutils 的 arm64 deb 目录（缺省 <缓存目录>/userland），只补 rootfs 缺失项
+python3 tool/m0_assets.py <缓存目录含 proot.deb 等> android/app/src/main --runtime-stage <暂存目录> \
+  --userland <缓存目录>/userland
 ```
 
 `zcode.cjs` 变化会改变归档 sha256，`releaseId`、`zmo-assets.json` 与三层校验期望值随之重建；设备上已装的旧 release 会按保留策略自然淘汰。

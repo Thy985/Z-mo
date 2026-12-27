@@ -56,8 +56,8 @@ internal class EngineLauncher(
 
     fun start(timeoutMillis: Long = 240_000L): EngineHealth {
         if (isRunning) throw IllegalStateException("引擎已在运行")
-        // Agent 以默认会话工作目录为 cwd；先建好，避免首次 createSession 因 cwd 不存在失败。
-        EnginePaths.workspaceDir(context).mkdirs()
+        // Agent 以默认会话工作目录为 cwd；先建好并放一个 README，避免首次 Read 工具无文件可读。
+        EnginePaths.ensureWorkspace(context)
         val runDir = File(root, "run").apply { mkdirs() }
         val statusFile = File(runDir, "status.json")
         val baselineUpdatedAt = readStatus(statusFile)?.optLong("updatedAt") ?: 0L
@@ -69,10 +69,16 @@ internal class EngineLauncher(
 
         val argv = buildArgv(coreLog)
         log("[start] ${argv.joinToString(" ")}")
+        // Bash 工具会用 guest 里的 /usr/bin/bash 起 shell：先把实际解压结果记进日志，
+        // 下次出现 spawn ENOENT 时能直接区分「文件缺失」和「spawn 的 cwd 不存在」。
+        val guestBins = listOf("usr/bin/bash", "usr/bin/sh", "usr/bin/ls", "usr/bin/cat", "usr/bin/echo")
+        val missingBins = guestBins.filterNot { File(rootfs, it).exists() }
+        val binAudit = "guestBins=${guestBins.size - missingBins.size}/${guestBins.size}" +
+            (if (missingBins.isEmpty()) "" else " 缺失=${missingBins.joinToString(",")}")
         log(
             "[start] 审计: prepare-credentials=${if (argv.contains("--prepare-credentials")) "yes" else "NO"} " +
                 "skip-service-registration=yes serverRoot=${root.absolutePath} " +
-                "rootfs=${rootfs.absolutePath} release=${release.releaseId}",
+                "rootfs=${rootfs.absolutePath} release=${release.releaseId} $binAudit",
         )
 
         val builder = ProcessBuilder(argv).directory(context.filesDir).redirectErrorStream(true)

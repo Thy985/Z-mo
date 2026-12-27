@@ -127,7 +127,11 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
         workspacePath: connection.workspacePath,
         workspaceIdentity: projectId,
         projectId: projectId,
-        envelope: client.createSessionEnvelope(sessionId: sessionId, workspaceId: projectId),
+        envelope: client.createSessionEnvelope(
+          sessionId: sessionId,
+          workspaceId: projectId,
+          cwd: connection.workspacePath,
+        ),
       );
       _appendLog('createSession ACK: ${_ackSummary(ack)}');
       final Map<String, Object?> subscribe = await client.subscribeConversation(

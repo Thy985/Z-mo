@@ -66,6 +66,14 @@ class _HomePageState extends State<HomePage> {
               ),
               const SizedBox(height: 24),
               _EngineStatusCard(status: _status, onRetry: _start),
+              if (_status.state == EngineState.notInstalled) ...<Widget>[
+                const SizedBox(height: 4),
+                TextButton.icon(
+                  onPressed: _engine.start,
+                  icon: const Icon(Icons.play_circle_outline, size: 18),
+                  label: const Text('启动引擎'),
+                ),
+              ],
               if (_status.state != EngineState.notInstalled) ...<Widget>[
                 const SizedBox(height: 4),
                 Text(

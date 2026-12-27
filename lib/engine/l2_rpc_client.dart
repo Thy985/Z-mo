@@ -238,13 +238,20 @@ class L2RpcClient {
   Map<String, Object?> createSessionEnvelope({
     required String sessionId,
     required String workspaceId,
+    String? cwd,
   }) {
     return <String, Object?>{
       'commandId': _newId('cmd'),
       'clientId': clientId,
       'sessionId': null,
       'type': 'createSession',
-      'payload': <String, Object?>{'workspaceId': workspaceId, 'sessionId': sessionId},
+      'payload': <String, Object?>{
+        'workspaceId': workspaceId,
+        'sessionId': sessionId,
+        // 远端显式指定 cwd（官方 session-mgmt 支持 payload.cwd）：默认工作区里已有 README.md，
+        // 避免会话落到空的项目子目录导致 Read 工具无文件可命中。
+        'cwd': ?cwd,
+      },
       'issuedAt': DateTime.now().millisecondsSinceEpoch,
     };
   }
