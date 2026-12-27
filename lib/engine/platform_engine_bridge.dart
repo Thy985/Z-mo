@@ -115,7 +115,9 @@ class EngineConnectionClient {
   final MethodChannel _channel;
 
   Future<EngineConnection> fetch() async {
-    final Map<Object?, Object?>? raw = await _channel.invokeMapMethod<Object?, Object?>('connection');
+    final Map<Object?, Object?>? raw = await _channel.invokeMapMethod<Object?, Object?>(
+      'connection',
+    );
     if (raw == null) throw StateError('原生侧没有返回连接信息');
     return EngineConnection(
       host: '${raw['host'] ?? '127.0.0.1'}',

@@ -71,8 +71,7 @@ class _HomePageState extends State<HomePage> {
                 onPressed: _status.state == EngineState.ready
                     ? () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (BuildContext context) =>
-                              ConversationProbePage(status: _status),
+                          builder: (BuildContext context) => ConversationProbePage(status: _status),
                         ),
                       )
                     : null,

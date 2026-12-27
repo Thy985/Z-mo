@@ -214,7 +214,9 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
           if (item is Map) _applyDelta(Map<String, Object?>.from(item));
         }
       }
-      _appendLog('deltas: ${deltas is List ? deltas.length : 0} seq=${frame.fromSeq}..${frame.toSeq}');
+      _appendLog(
+        'deltas: ${deltas is List ? deltas.length : 0} seq=${frame.fromSeq}..${frame.toSeq}',
+      );
     } else {
       _appendLog('frame: ${frame.payload}');
     }
@@ -241,7 +243,9 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
         final Object? patch = delta['patch'];
         if (patch is Map) {
           final Object? control = patch['control'];
-          if (control is Map) _appendLog('state: phase=${control['phase']} canStop=${control['canStop']}');
+          if (control is Map) {
+            _appendLog('state: phase=${control['phase']} canStop=${control['canStop']}');
+          }
           final Object? lastError = control is Map ? control['lastError'] : null;
           if (lastError is Map) _appendLog('引擎错误: ${lastError['code']} ${lastError['message']}');
         }

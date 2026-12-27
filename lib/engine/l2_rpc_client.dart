@@ -161,10 +161,10 @@ class L2RpcClient {
   }) async {
     final int id = _nextRequestId++;
     _events[id] = _onWireCandidate;
-    _sendRequest(<Object?>[102, id, kAgentChannel, 'onDynamicConversationFrame'], <String, Object?>{
-      'workspacePath': workspacePath,
-      'workspaceIdentity': workspaceIdentity,
-    });
+    _sendRequest(
+      <Object?>[102, id, kAgentChannel, 'onDynamicConversationFrame'],
+      <String, Object?>{'workspacePath': workspacePath, 'workspaceIdentity': workspaceIdentity},
+    );
     _log('已订阅 v4/conversation/frame');
   }
 
@@ -173,11 +173,9 @@ class L2RpcClient {
   /// 没有项目时 createSession 会被 Host 以 `project.remote-project-required` 拒绝——这是官方
   /// `assertRemoteProjectRoots` 的限制，不是手机端特例。
   Future<String> ensureProject(String workspacePath) async {
-    final Map<String, Object?> tree = await _call(
-      'readTree',
-      <Object?>[<String, Object?>{}],
-      channelName: kProjectChannel,
-    );
+    final Map<String, Object?> tree = await _call('readTree', <Object?>[
+      <String, Object?>{},
+    ], channelName: kProjectChannel);
     final Object? projects = tree['projects'];
     if (projects is List) {
       for (final Object? item in projects) {
@@ -189,17 +187,13 @@ class L2RpcClient {
         if (rootPath == workspacePath) return '${item['id']}';
       }
     }
-    final Map<String, Object?> saved = await _call(
-      'saveProject',
-      <Object?>[
-        <String, Object?>{
-          'name': 'Mobile',
-          'roots': <String>[workspacePath],
-          'primaryRoot': workspacePath,
-        },
-      ],
-      channelName: kProjectChannel,
-    );
+    final Map<String, Object?> saved = await _call('saveProject', <Object?>[
+      <String, Object?>{
+        'name': 'Mobile',
+        'roots': <String>[workspacePath],
+        'primaryRoot': workspacePath,
+      },
+    ], channelName: kProjectChannel);
     final Object? project = saved['project'];
     final String? id = project is Map ? project['id']?.toString() : saved['id']?.toString();
     if (id == null || id.isEmpty) throw L2RpcException('rpc', 'saveProject 未返回 projectId');
@@ -214,18 +208,14 @@ class L2RpcClient {
     required String projectId,
     required String sessionId,
   }) {
-    return _call(
-      'subscribeConversationV4',
-      <Object?>[
-        <String, Object?>{
-          'workspacePath': workspacePath,
-          'workspaceIdentity': workspaceIdentity,
-          'projectId': projectId,
-          'sessionId': sessionId,
-        },
-      ],
-      timeout: const Duration(seconds: 120),
-    );
+    return _call('subscribeConversationV4', <Object?>[
+      <String, Object?>{
+        'workspacePath': workspacePath,
+        'workspaceIdentity': workspaceIdentity,
+        'projectId': projectId,
+        'sessionId': sessionId,
+      },
+    ], timeout: const Duration(seconds: 120));
   }
 
   /// v4 命令统一入口（createSession / sendText / stop）。
@@ -235,18 +225,14 @@ class L2RpcClient {
     required String projectId,
     required Map<String, Object?> envelope,
   }) {
-    return _call(
-      'sendConversationCommandV4',
-      <Object?>[
-        <String, Object?>{
-          'workspacePath': workspacePath,
-          'workspaceIdentity': workspaceIdentity,
-          'projectId': projectId,
-          'envelope': envelope,
-        },
-      ],
-      timeout: const Duration(seconds: 120),
-    );
+    return _call('sendConversationCommandV4', <Object?>[
+      <String, Object?>{
+        'workspacePath': workspacePath,
+        'workspaceIdentity': workspaceIdentity,
+        'projectId': projectId,
+        'envelope': envelope,
+      },
+    ], timeout: const Duration(seconds: 120));
   }
 
   Map<String, Object?> createSessionEnvelope({
@@ -358,8 +344,9 @@ class L2RpcClient {
 
   void _drain() {
     while (_buffer.length - _offset >= 13) {
-      final ByteData header =
-          ByteData.sublistView(Uint8List.sublistView(_buffer, _offset, _offset + 13));
+      final ByteData header = ByteData.sublistView(
+        Uint8List.sublistView(_buffer, _offset, _offset + 13),
+      );
       final int type = header.getUint8(0);
       final int length = header.getUint32(9);
       final int total = 13 + length;
@@ -389,16 +376,19 @@ class L2RpcClient {
           return;
         case 202: // PromiseError
           final Object? data = _readValue(reader);
-          final Map<String, Object?> error =
-              data is Map ? Map<String, Object?>.from(data) : <String, Object?>{'message': '$data'};
-          _pending.remove(header[1] as int)?.completeError(
-            L2RpcException(
-              'rpc',
-              '${error['message'] ?? 'RPC 失败'}',
-              name: error['name'] as String?,
-              code: error['code']?.toString(),
-            ),
-          );
+          final Map<String, Object?> error = data is Map
+              ? Map<String, Object?>.from(data)
+              : <String, Object?>{'message': '$data'};
+          _pending
+              .remove(header[1] as int)
+              ?.completeError(
+                L2RpcException(
+                  'rpc',
+                  '${error['message'] ?? 'RPC 失败'}',
+                  name: error['name'] as String?,
+                  code: error['code']?.toString(),
+                ),
+              );
           return;
         case 203: // PromiseErrorObj
           final Object? data = _readValue(reader);
@@ -410,8 +400,9 @@ class L2RpcClient {
           return;
         case 205: // EventError
           final Object? data = _readValue(reader);
-          final Map<String, Object?> error =
-              data is Map ? Map<String, Object?>.from(data) : <String, Object?>{'message': '$data'};
+          final Map<String, Object?> error = data is Map
+              ? Map<String, Object?>.from(data)
+              : <String, Object?>{'message': '$data'};
           _log('事件订阅失败: ${error['message']}');
           return;
       }
@@ -444,8 +435,7 @@ class L2RpcClient {
     final int fragmentIndex = (wire['fragmentIndex'] as num?)?.toInt() ?? -1;
     final int fragmentCount = (wire['fragmentCount'] as num?)?.toInt() ?? 0;
     final Object? checksum = wire['checksum'];
-    final String expected =
-        checksum is Map ? '${checksum['value']}'.toLowerCase() : '';
+    final String expected = checksum is Map ? '${checksum['value']}'.toLowerCase() : '';
     if (fragmentIndex < 0 || fragmentCount <= 0) return;
     final _FrameAssembly assembly = _assemblies.putIfAbsent(
       logicalFrameId,
