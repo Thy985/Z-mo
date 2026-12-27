@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-Go 2.3.3 · UI 与全流程地图</title>
+<style>
+:root{
+  --bg:#F2F4F8; --panel:#FFFFFF; --panel-2:#F7F9FC; --line:#DCE0E8; --line-2:#C9CFD9;
+  --ink:#1E232E; --ink-2:#4F5562; --ink-3:#646974;
+  --accent:#4B67B4; --accent-soft:#DEE8FF; --accent-ink:#213262;
+  --ok:#337250; --ok-bg:#D9F0E1;
+  --warn:#936123; --warn-bg:#F9E9CE;
+  --danger:#A54743; --danger-bg:#FFE2E0;
+  --info:#2971A7; --info-bg:#DBECFC;
+  --shadow:0 8px 24px rgba(11,21,45,.08),0 1px 2px rgba(11,21,45,.05);
+  --mono:"SF Mono","Roboto Mono","JetBrains Mono","DejaVu Sans Mono",ui-monospace,monospace;
+  --sans:"HarmonyOS Sans SC","MiSans","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif;
+}
+html[data-theme="dark"]{
+  --bg:#14171E; --panel:#1C1F28; --panel-2:#232730; --line:#343841; --line-2:#454A55;
+  --ink:#E6E9F0; --ink-2:#B6BBC5; --ink-3:#9A9EA9;
+  --accent:#97B1F0; --accent-soft:#2E3C5F; --accent-ink:#D8E1F6;
+  --ok:#8BCCA6; --ok-bg:#233F2F;
+  --warn:#E6BD7C; --warn-bg:#4C371D;
+  --danger:#E69089; --danger-bg:#542C29;
+  --info:#8CBDE8; --info-bg:#253C4F;
+  --shadow:0 8px 24px rgba(0,0,0,.35),0 0 0 1px var(--line);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:var(--accent)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+h1,h2,h3,h4{margin:0}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+/* 顶栏 */
+.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.top-in{max-width:1440px;margin:0 auto;padding:14px 24px 0;display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px}
+.brand{flex:1;min-width:280px}
+.brand h1{font-size:18px;font-weight:600;letter-spacing:-.01em}
+.brand p{margin:4px 0 0;font-size:12.5px;color:var(--ink-2)}
+.brand code{font-family:var(--mono);font-size:11.5px;background:var(--panel-2);border:1px solid var(--line);border-radius:6px;padding:1px 5px}
+.top-tools{display:flex;gap:8px;align-items:center;padding-bottom:12px}
+.btn{height:32px;padding:0 12px;border:1px solid var(--line-2);border-radius:9px;font-size:12.5px;background:var(--panel);display:inline-flex;align-items:center;gap:6px;transition:background .16s,border-color .16s}
+.btn:hover{background:var(--panel-2)}
+.btn.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.tabs{max-width:1440px;margin:0 auto;padding:0 24px;display:flex;gap:4px;overflow-x:auto}
+.tab{height:38px;padding:0 14px;border-radius:9px 9px 0 0;font-size:13px;color:var(--ink-2);white-space:nowrap;border-bottom:2px solid transparent}
+.tab:hover{background:var(--panel-2)}
+.tab.on{color:var(--ink);font-weight:600;border-bottom-color:var(--accent);background:var(--panel)}
+.tab .n{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-left:6px}
+
+/* 布局 */
+.wrap{max-width:1440px;margin:0 auto;padding:20px 24px 60px;display:grid;grid-template-columns:minmax(0,1fr) 372px;gap:20px;align-items:start}
+@media (max-width:1080px){.wrap{grid-template-columns:1fr}.detail{position:static !important;max-height:none !important}}
+.view{display:none}
+.view.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.sec-h{display:flex;align-items:baseline;gap:10px;margin:0 0 12px}
+.sec-h h2{font-size:15px;font-weight:600}
+.sec-h span{font-size:12px;color:var(--ink-3)}
+.hint{font-size:12.5px;color:var(--ink-2);background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 16px}
+.hint b{color:var(--ink)}
+
+/* 主流程舞台 */
+.stage{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+.stage-h{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.stage-h .idx{width:24px;height:24px;border-radius:7px;background:var(--panel-2);border:1px solid var(--line);display:grid;place-items:center;font-family:var(--mono);font-size:11px;color:var(--ink-2)}
+.stage-h h3{font-size:14.5px;font-weight:600}
+.stage-h .tag{font-size:11px;color:var(--ink-3);font-family:var(--mono);margin-left:auto;white-space:nowrap}
+.nodes{display:grid;grid-template-columns:repeat(auto-fill,minmax(184px,1fr));gap:10px}
+.node{text-align:left;background:var(--panel-2);border:1px solid var(--line);border-radius:11px;padding:10px;transition:border-color .16s,background .16s,transform .09s;position:relative;min-height:76px}
+.node:hover{border-color:var(--line-2);background:var(--panel)}
+.node:active{transform:scale(.99)}
+.node.sel{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 22%,transparent)}
+.node .k{font-size:10.5px;font-family:var(--mono);color:var(--ink-3);letter-spacing:.04em;text-transform:uppercase}
+.node .t{font-size:13.5px;font-weight:600;margin-top:3px;line-height:1.35}
+.node .s{font-size:11.5px;color:var(--ink-2);margin-top:4px;line-height:1.45}
+.node .b{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.pin{font-size:10.5px;padding:1px 6px;border-radius:999px;border:1px solid var(--line-2);color:var(--ink-2);background:var(--panel)}
+.pin.d{border-color:color-mix(in srgb,var(--danger) 45%,var(--line));color:var(--danger);background:var(--danger-bg)}
+.pin.w{border-color:color-mix(in srgb,var(--warn) 45%,var(--line));color:var(--warn);background:var(--warn-bg)}
+.pin.o{border-color:color-mix(in srgb,var(--ok) 45%,var(--line));color:var(--ok);background:var(--ok-bg)}
+.pin.i{border-color:color-mix(in srgb,var(--info) 45%,var(--line));color:var(--info);background:var(--info-bg)}
+
+/* 详情面板 */
+.detail{position:sticky;top:126px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:var(--shadow);max-height:calc(100vh - 150px);overflow:auto}
+.detail .empty{font-size:12.5px;color:var(--ink-3);text-align:center;padding:36px 12px;line-height:1.8}
+.d-head{display:flex;align-items:flex-start;gap:8px}
+.d-head .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);margin-top:7px;flex:0 0 8px}
+.d-head h3{font-size:15.5px;font-weight:600;line-height:1.35}
+.d-sub{font-size:12px;color:var(--ink-3);margin:6px 0 14px}
+.d-sec{margin-top:14px}
+.d-sec h4{font-size:10.5px;font-family:var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);margin-bottom:6px}
+.d-sec ul{margin:0;padding-left:16px}
+.d-sec li{font-size:12.5px;color:var(--ink-2);line-height:1.62;margin-bottom:3px}
+.d-sec li b{color:var(--ink);font-weight:600}
+.ev{display:block;font-family:var(--mono);font-size:10.8px;line-height:1.5;color:var(--ink-2);background:var(--panel-2);border:1px solid var(--line);border-radius:7px;padding:5px 7px;margin-bottom:4px;word-break:break-all}
+
+/* 决策树 */
+.tree{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+.tnode{border-left:2px solid var(--line-2);padding:0 0 4px 18px;margin-left:6px;position:relative}
+.tnode:last-child{border-left-color:transparent}
+.tnode::before{content:"";position:absolute;left:-5px;top:6px;width:8px;height:8px;border-radius:50%;background:var(--panel);border:2px solid var(--line-2)}
+.tnode.q::before{border-color:var(--accent);background:var(--accent)}
+.tnode.end::before{border-color:var(--ok);background:var(--ok)}
+.tnode.bad::before{border-color:var(--danger);background:var(--danger)}
+.t-title{font-size:13px;font-weight:600;line-height:1.5}
+.t-title .cond{font-family:var(--mono);font-size:11px;color:var(--ink-3);font-weight:400;margin-left:6px}
+.t-body{font-size:12.3px;color:var(--ink-2);margin:3px 0 10px;line-height:1.6}
+.t-branch{display:flex;gap:8px;margin:6px 0 10px;flex-wrap:wrap}
+.t-branch span{font-size:11px;padding:2px 8px;border-radius:999px;border:1px dashed var(--line-2);color:var(--ink-2)}
+.t-branch span.y{color:var(--ok);border-color:var(--ok)}
+.t-branch span.nf{color:var(--ink-2)}
+
+/* 状态机 */
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px;margin-bottom:16px}
+.scard{background:var(--panel-2);border:1px solid var(--line);border-radius:11px;padding:10px}
+.scard .code{font-family:var(--mono);font-size:10.5px;color:var(--ink-3)}
+.scard .lab{font-size:13px;font-weight:600;margin-top:2px}
+.scard .note{font-size:11.5px;color:var(--ink-2);margin-top:4px;line-height:1.5}
+.scard.ok{border-top:2px solid var(--ok)}
+.scard.busy{border-top:2px solid var(--accent)}
+.scard.warn{border-top:2px solid var(--warn)}
+.scard.err{border-top:2px solid var(--danger)}
+.scard.idle{border-top:2px solid var(--line-2)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);font-size:12.3px;vertical-align:top}
+th{font-size:10.5px;font-family:var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:400;white-space:nowrap}
+td .mono,th .mono{font-size:11px}
+tr:hover td{background:var(--panel-2)}
+
+/* IA 树 */
+.ia{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.ia ul{list-style:none;margin:0;padding-left:16px;border-left:1px solid var(--line)}
+.ia>ul{padding-left:0;border-left:0}
+.ia li{margin:2px 0}
+.ia .row{display:flex;align-items:baseline;gap:8px;padding:4px 6px;border-radius:7px}
+.ia .row:hover{background:var(--panel-2)}
+.ia .nm{font-size:13px;font-weight:600}
+.ia .rt{font-family:var(--mono);font-size:10.5px;color:var(--ink-3)}
+.ia .ds{font-size:11.5px;color:var(--ink-2)}
+.ia .pill{font-size:10px;padding:0 5px;border-radius:999px;border:1px solid var(--line-2);color:var(--ink-3)}
+.ia .pill.skip{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--line))}
+.ia .pill.keep{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,var(--line))}
+
+/* 对照清单 */
+.filters{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.fchip{height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--line-2);font-size:12px;background:var(--panel)}
+.fchip.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+.lv{font-size:10.5px;padding:1px 6px;border-radius:999px;white-space:nowrap;border:1px solid var(--line-2)}
+.lv.p0{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--line));background:var(--danger-bg)}
+.lv.p1{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,var(--line));background:var(--warn-bg)}
+.lv.no{color:var(--ink-3);background:var(--panel-2)}
+.cmp td:nth-child(1){font-weight:600;white-space:nowrap}
+.cmp td:nth-child(2){color:var(--ink-2)}
+.cmp td:nth-child(4){color:var(--ink-2)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-3);margin-top:10px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+footer{max-width:1440px;margin:0 auto;padding:0 24px 40px;font-size:11.5px;color:var(--ink-3);line-height:1.7}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <h1>dsh-Go 2.3.3 · UI 与全流程地图</h1>
+      <p>只读调研：源码 <code>/home/trae/research/dsh-Go</code> @ <code>da15c4d</code> · AGPL-3.0 · 未复制实现、未改应用代码。点击任意节点看状态、转场、失败恢复与证据。</p>
+    </div>
+    <div class="top-tools">
+      <button class="btn" id="themeBtn" title="切换明暗">◐ 明暗</button>
+      <button class="btn" id="expandBtn" title="依次查看主流程节点说明">⌗ 逐个查看</button>
+    </div>
+  </div>
+  <nav class="tabs" id="tabs">
+    <button class="tab on" data-v="flow">主流程<span class="n">08</span></button>
+    <button class="tab" data-v="firstrun">首启决策<span class="n">11</span></button>
+    <button class="tab" data-v="state">引擎状态机<span class="n">10</span></button>
+    <button class="tab" data-v="ia">信息架构<span class="n">树</span></button>
+    <button class="tab" data-v="diff">对照 Z-mo<span class="n">20</span></button>
+    <button class="tab" data-v="evi">证据索引<span class="n">31</span></button>
+  </nav>
+</header>
+
+<main class="wrap">
+  <section style="min-width:0">
+
+    <div class="view on" id="v-flow">
+      <p class="hint">读法：从上到下是<b>一条真实路径</b>（首启 → 引擎 → 首页 → 会话 → 对话 → 设置/救援）；卡片下的小标签是这条路在第 5 步之后的<b>分支</b>，不是并列菜单。点卡片看细节。</p>
+      <div id="stages"></div>
+    </div>
+
+    <div class="view" id="v-firstrun">
+      <p class="hint"><b>判定顺序不能换</b>：先判"全新安装/欢迎未看"，再判"有断点"，最后才判"需要安装"。顺序颠倒会让升级用户重新看到欢迎页。条件来自 <span class="mono">root_gate.dart:59-102</span>。</p>
+      <div class="tree" id="tree"></div>
+    </div>
+
+    <div class="view" id="v-state">
+      <p class="hint">颜色从不单独表意：每个状态点都配一句文字（<span class="mono">engine_status.dart:17-19</span>）。连续 <b>2 次</b>启动期失败自动进安全模式；关闭自动安全模式且已 2 次失败后，失败卡等用户，不再自动启动（<span class="mono">engine_control.dart:96-100</span>）。</p>
+      <div class="card" style="margin-bottom:14px">
+        <div class="sec-h"><h2>10 个状态与文案</h2><span>Z-mo 基线只有 7 个，缺安全模式 / 试验期 / 整理文件 / 停止中 / 失败细分</span></div>
+        <div class="sgrid" id="sgrid"></div>
+      </div>
+      <div class="card">
+        <div class="sec-h"><h2>迁移与失败分类</h2><span>FailureKind 6 类</span></div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>从</th><th>事件</th><th>到</th><th>界面表现</th></tr></thead>
+            <tbody id="trans"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="view" id="v-ia">
+      <p class="hint">dsh-Go 只有三种"路由"：命名路由 <span class="mono">mode:&lt;name&gt;</span>、设置深链 <span class="mono">dshgo://open/&lt;id&gt;</span>、其余 <span class="mono">MaterialPageRoute</span>。面板不是页面——返回键先关面板（<span class="mono">home_shell.dart:432-446</span>）。</p>
+      <div class="ia" id="ia"></div>
+    </div>
+
+    <div class="view" id="v-diff">
+      <p class="hint">对照 <span class="mono">design/zmo-design-baseline.md</span>。P0-必改 = M2 主路径前必须落地；P1-建议 = 可放 M3；不采纳 = 明确保留现状，别再讨论。</p>
+      <div class="filters" id="filters">
+        <button class="fchip on" data-f="all">全部 20</button>
+        <button class="fchip" data-f="p0">P0-必改</button>
+        <button class="fchip" data-f="p1">P1-建议</button>
+        <button class="fchip" data-f="no">不采纳</button>
+      </div>
+      <div class="card" style="padding:6px 10px">
+        <div style="overflow-x:auto">
+          <table class="cmp">
+            <thead><tr><th>对象</th><th>Z-mo 现状</th><th>dsh-Go 口径</th><th>建议</th><th>级别</th></tr></thead>
+            <tbody id="cmps"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--danger)"></i>P0-必改</span>
+        <span><i style="background:var(--warn)"></i>P1-建议</span>
+        <span><i style="background:var(--line-2)"></i>不采纳</span>
+        <span>完整论证见 research/dsh-go-ui-flow-report.md §6</span>
+      </div>
+    </div>
+
+    <div class="view" id="v-evi">
+      <p class="hint">全部为 <span class="mono">相对 app/lib</span> 或 <span class="mono">相对仓库根</span> 的路径 + 行号；行号对 commit <span class="mono">da15c4d</span> 有效。</p>
+      <div class="card" style="padding:6px 10px">
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>主题</th><th>文件 : 行号</th></tr></thead>
+            <tbody id="evis"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </section>
+
+  <aside class="detail" id="detail">
+    <div class="empty">点左侧任意节点 / 状态卡<br>这里显示状态、转场、失败与恢复、证据</div>
+  </aside>
+</main>
+
+<footer>
+  资料口径：<span class="mono">app/lib</span>（界面与状态）、<span class="mono">docs/design/polish-guide.md</span>（视觉/动效/文案规范）、<span class="mono">docs/design/theme-packs.md</span>（token 全表）、<span class="mono">docs/assets/</span>（功能宣传图，非逐屏截图）。
+  许可：dsh-Go 为 AGPL-3.0，本页只做结构性描述与短文案引用，未包含其源代码。
+</footer>
+
+<script>
+/* ===================== 数据 ===================== */
+const stages = [
+  {
+    id:"S1", tag:"root_gate", title:"启动与首启",
+    nodes:[
+      {k:"splash", t:"启动页", s:"设置 / 运行时 / 引导偏好并行加载；400ms 后才淡入品牌标，避免闪一下",
+       states:["加载中","慢加载仍无结果（除日志外无出口）"], trans:["加载完成 → 300ms 交叉淡变到引导或首页"],
+       fail:["无显式错误态；这是可改进点（Z-mo 建议给 8s 超时 + 重试）"],
+       ev:["app/lib/ui/shell/root_gate.dart:388-536","app/lib/ui/shell/root_gate.dart:527-535","app/lib/ui/shell/root_gate.dart:566-600"]},
+      {k:"onboard", t:"引导 8 步", s:"欢迎 → 官方渠道 → 运行位置 → 精简 → 外观 → 权限 → 连接 → 等待",
+       states:["步骤条只在首启显示","升级/重置/只需 Key 时不显示步骤条"], trans:["步骤切换 KeyedSubtree + 页面级 300ms"],
+       fail:["每步写 setupStep 断点，重启回到该步","解包中断会从头再来（Android 行为）"],
+       ev:["app/lib/ui/onboarding/onboarding_flow.dart:21","app/lib/ui/onboarding/onboarding_flow.dart:99-132","app/lib/ui/shell/root_gate.dart:361-386"]},
+      {k:"position", t:"运行位置三选一", s:"本机 / 远程主机（紧张时带「推荐」）/ 和角色聊天（酒馆）",
+       states:["选中 2px 强调描边 + 单选标记","本机不可用置灰 45%，自动改选远程","空间不足副文案转警告色"],
+       trans:["继续 → 进度页（像新的一步滑入，不是弹层）"],
+       fail:["选远程但没选主机 → 回到选择页，不算失败","放弃本机写 localDeclined，之后启动不再纠缠安装"],
+       ev:["app/lib/ui/onboarding/runtime_choice.dart:19","app/lib/ui/onboarding/runtime_choice.dart:64-92","app/lib/ui/onboarding/runtime_choice.dart:152-276","app/lib/ui/shell/root_gate.dart:297-320"]},
+      {k:"access", t:"权限与外观", s:"精简：5 项可收起；外观：明暗/配色/字号即时预览；权限：能力清单 + 去系统设置",
+       states:["每项：未授权 / 已授权 / 去设置","收起的入口立刻从 IA 消失，数据保留"],
+       trans:["逐项完成后进入连接"], fail:["拒绝权限 → 功能降级，不进死路"],
+       ev:["app/lib/state/slim_mode_state.dart:20-59","app/lib/state/slim_mode_state.dart:112-124","app/lib/ui/shell/root_gate.dart:250-266"]},
+      {k:"connect", t:"连接（账号 / Key）", s:"账号登录优先，API Key 作为备选；引擎在后台已经起",
+       states:["登录中 / 成功 / Key 校验失败 / 稍后设置"], trans:["成功 → 首页 或 等待页"],
+       fail:["失败保留原配置","可「稍后设置」（keySkipped），不挡进首页"],
+       ev:["app/lib/ui/shell/root_gate.dart:199-213","app/lib/ui/onboarding/connect_page.dart","app/lib/l10n/app_zh.arb:10893-10894"]}
+    ]
+  },
+  {
+    id:"S2", tag:"runtime", title:"运行时准备",
+    nodes:[
+      {k:"install", t:"解包进度", s:"光环 + 百分比 + 一句状态 + 预计剩余；日志一键可达但默认不在屏上",
+       states:["choose / waiting / installing / done / failed 五态"], trans:["done 后停 1400ms 自动进首页","边解包边做设置：设置完成时只在最后等剩余"],
+       fail:["校验失败 / 空间不足 / 包损坏 → 光环转危险色","出口：看日志 · 重试 · 继续但不带保留文件 · 改用远程"],
+       ev:["app/lib/ui/onboarding/runtime_setup_page.dart:24","app/lib/ui/onboarding/runtime_setup_page.dart:113-130","app/lib/ui/onboarding/runtime_setup_page.dart:141-148","app/lib/ui/onboarding/runtime_setup_page.dart:282-352"]},
+      {k:"finishing", t:"等待页（最后一步）", s:"与进度页同一套视觉，文案改为「完成后自动进入」",
+       states:["waiting","能发通知时提示会通知，不能时提示留在本页"],
+       trans:["解包完成 → 自动进首页并启动引擎"], fail:["失败回到上一节点的出口"],
+       ev:["app/lib/ui/onboarding/runtime_setup_page.dart:178-216","app/lib/ui/onboarding/runtime_setup_page.dart:306-325","app/lib/l10n/app_zh.arb:16920-16922"]}
+    ]
+  },
+  {
+    id:"S3", tag:"engine", title:"引擎生命周期",
+    nodes:[
+      {k:"enginestate", t:"引擎状态与启动", s:"状态环 + 版本 + 启停/重启；启动时自动启动一次（可在设置关）",
+       states:["未安装 / 安装中 / 已停止 / 启动中 / 运行中 / 停止中 / 异常","安全模式 / 试验期 / 整理文件"],
+       trans:["installed → starting → running","running → stopping → installed","error → starting（重试或安全模式）"],
+       fail:["180s 无 token / 端口不通 / 启动即崩 / 崩溃 / 被杀 / 磁盘满，各自一句人话","连续 2 次失败 → 安全模式；再失败可进救援"],
+       ev:["app/lib/runtime/runtime_bridge.dart:8-76","app/lib/ui/engine/engine_status.dart:26-77","app/lib/state/engine_control.dart:17-35","app/lib/state/engine_control.dart:96-125"]},
+      {k:"enginepage", t:"引擎页", s:"状态环 hero + DSH/Node 版本 + 操作 + 终端日志卡 + 诊断导出 + 重置/卸载",
+       states:["未安装时无日志、无重置"], trans:["日志为只读折叠卡（等宽、可复制、可导出）"],
+       fail:["失败卡：标题 / 一句原因 / 可疑插件 / 主次动作"], ev:["app/lib/ui/engine/engine_screen.dart:48-140","app/lib/ui/safe_mode/engine_failure_card.dart:24-47"]}
+    ]
+  },
+  {
+    id:"S4", tag:"home", title:"首页（对话为底）",
+    nodes:[
+      {k:"shell", t:"HomeShell 层叠", s:"对话恒在底层，不随面板重建；左右两块玻璃面板覆盖其上",
+       states:["抽屉关闭 / 拖动中 / 打开","快捷面板同"], trans:["同一 AnimationController 跟手；松手按速度落位，快甩用 bounce 0.15 弹簧","对话下层 14% 平移视差（只平移）"],
+       fail:["面板移动时关掉背景模糊（避免每帧重采样）"], ev:["app/lib/ui/shell/home_shell.dart:67-81","app/lib/ui/shell/home_shell.dart:144-157","app/lib/ui/shell/home_shell.dart:215-243","app/lib/ui/shell/home_shell.dart:614-646"]},
+      {k:"header", t:"顶栏", s:"没有整条色带：≡ / 标题胶囊（标题 + 状态行）/ 模型胶囊 / ＋",
+       states:["标题两行：会话名 + 状态点与一句状态","内容滚下去才浮现渐隐"], trans:["滚动出现/消失 240ms"], fail:["—"],
+       ev:["app/lib/ui/chat/chat_header.dart:34-57","app/lib/ui/chat/chat_header.dart:116-128"]},
+      {k:"quick", t:"快捷入口（右侧）", s:"左滑拉出，宽 260；有会话时变 360 的对话详情面板",
+       states:["仅快捷键 / 带对话详情"], trans:["镜像抽屉的跟手与落位"],
+       fail:["无会话时整块不出现（swipe 关闭）"], ev:["app/lib/ui/shell/quick_panel.dart:45-141","app/lib/ui/shell/quick_panel.dart:70-73"]}
+    ]
+  },
+  {
+    id:"S5", tag:"drawer", title:"会话列表",
+    nodes:[
+      {k:"drawer", t:"抽屉结构", s:"品牌 + 新对话 → 提示条 → 搜索 → 引擎条 → 工作区 + 选项 → 筛选 → 列表 → 身份条",
+       states:["加载：5 行骨架（呼吸 2400ms）","空：按引擎状态 6 分支","失败：一句原因 + 重试"],
+       trans:["行高固定 44/72；分组标题 12 弱化"], fail:["列表失败保留缓存并标注"],
+       ev:["app/lib/ui/shell/sessions_drawer.dart:94-98","app/lib/ui/shell/sessions_drawer.dart:176-266","app/lib/ui/shell/sessions_drawer.dart:875-944","app/lib/ui/shell/sessions_drawer.dart:990-1056"]},
+      {k:"filter", t:"四个筛选胶囊", s:"全部 / 运行中 / 待确认 / 未读，带计数",
+       states:["选中强调底；数字等宽"], trans:["横向滚动，大字号不折行"], fail:["列表空且无筛选时整行隐藏"],
+       ev:["app/lib/ui/shell/drawer/drawer_filter_bar.dart:1-2","app/lib/ui/shell/drawer/drawer_filter_bar.dart:22-90"]},
+      {k:"sessactions", t:"会话操作", s:"长按 → 操作表：置顶 / 重命名 / 移动文件夹 / 分享 / 多选 / 归档 / 删除",
+       states:["多选：底部身份条换成动作条","归档：SnackBar 可撤销","运行中删除被拒并说明先停止"],
+       trans:["返回键先退多选，再关抽屉"], fail:["置顶/重命名失败仅 SnackBar，不弹窗"],
+       ev:["app/lib/ui/shell/sessions_drawer.dart:619-738","app/lib/ui/shell/sessions_drawer.dart:296-350","app/lib/ui/shell/home_shell.dart:432-446"]}
+    ]
+  },
+  {
+    id:"S6", tag:"chat", title:"对话（一轮）",
+    nodes:[
+      {k:"send", t:"发送与三种落地", s:"长按发送键：插话 / 停下先处理 / 排队",
+       states:["默认插话（主色）","停下先处理（警告色）","排队（中性）"], trans:["弹层或浮动胶囊工具条"],
+       fail:["引擎未连接时可打字，发送被拦截并给「启动引擎」"], ev:["app/lib/ui/chat/widgets/send_mode.dart:18-19","app/lib/ui/chat/widgets/send_mode.dart:23-70","app/lib/l10n/app_zh.arb:3883-3888"]},
+      {k:"thinking", t:"思考块", s:"一条过程行 + 三行定高实时窗口；结束后收起取首行预览",
+       states:["思考中（扫光 + 图形）","收起预览","展开全文","一轮结束自动收回"],
+       trans:["窗口高度恒定，文字写满一行整段上滑","实时窗口与全文共用同一槽位，不叠字"],
+       fail:["翻译插件失败：给「重试」，正文仍在"], ev:["app/lib/ui/chat/widgets/thinking_pill.dart:31-54","app/lib/ui/chat/widgets/thinking_pill.dart:333-398","app/lib/ui/chat/widgets/thinking_pill.dart:259-293"]},
+      {k:"tools", t:"工具行与改动", s:"同一解剖：lead 图形 20 + 标签 14/600 + 参数预览（等宽）+ chevron",
+       states:["运行中：细圆弧","成功：对勾一笔画出","失败 / 被拒绝"], trans:["展开 280ms，高度平滑"], fail:["失败保留输出，可展开看全文"],
+       ev:["app/lib/ui/chat/widgets/tool_row.dart","app/lib/ui/chat/widgets/command_row.dart","app/lib/ui/chat/widgets/change_card.dart"]},
+      {k:"approval", t:"审批卡", s:"原位出现；拒绝(outlined) / 允许本次(filled) / 本对话都允许(text)",
+       states:["待处理 / 处理中（16 环）/ 已允许 / 已拒绝 / 提交失败 / 已失效"],
+       trans:["命令井等宽，最高 148 后滚动","处理中按钮内交叉淡变，卡片不移动"],
+       fail:["提交失败同一编号重试；重启后旧卡降级为已失效，不给重试"],
+       ev:["app/lib/ui/chat/widgets/approval_card.dart:44-60","app/lib/ui/chat/widgets/approval_card.dart:172-296","app/lib/l10n/app_zh.arb:4148-4160"]},
+      {k:"summary", t:"完成摘要", s:"按类聚合：执行 N 条命令 · 改了 M 个文件 · 读了 K 个文件（失败另计）",
+       states:["缺项隐藏","统计类（步数/耗时/tokens）作次级"], trans:["静默出现，不做庆祝动画"], fail:["失败块单独一行，保留已产出内容"],
+       ev:["app/lib/ui/chat/turn_summary.dart:12-41","app/lib/ui/chat/turn_summary.dart:44-70"]},
+      {k:"composer", t:"输入条", s:"chrome 玻璃 28 圆角，1–6 行；单行 48 高，36 圆键作端盖",
+       states:["空闲 / 有草稿（长按可说） / 运行中（发送变停止） / 等待确认（停止退让）/ 全屏草稿"],
+       trans:["增高/收回 240ms；跨行时键独占一行"], fail:["未连接：可输入不可发，给出启动入口"],
+       ev:["app/lib/ui/chat/composer.dart:37-46","app/lib/ui/chat/composer.dart:199-200"]}
+    ]
+  },
+  {
+    id:"S7", tag:"settings", title:"设置",
+    nodes:[
+      {k:"sethub", t:"设置中心", s:"搜索胶囊 + 概览卡（账号/余额/引擎）+ 六组：AI / 能力 / 外观 / 通用 / 主机 / 帮助与关于",
+       states:["每行右侧显示现值","需处理的值用警告色"], trans:["行 → push 子页；长按 ⚙ 直达设置搜索"],
+       fail:["设置行不提供「删除/放宽护栏」这类危险动作，危险动作在各自页面"], ev:["app/lib/ui/settings/settings_screen.dart:92-96","app/lib/ui/settings/settings_screen.dart:166-400","app/lib/ui/settings/index/settings_pages.dart:54-96"]},
+      {k:"setpages", t:"子页（40+）", s:"设置深链 dshgo://open/<id> 可直达任一行所在页",
+       states:["正常 / 需重启引擎才生效（明说）"], trans:["返回键回设置中心"], fail:["—"],
+       ev:["app/lib/ui/settings/index/settings_pages.dart:98-118"]}
+    ]
+  },
+  {
+    id:"S8", tag:"rescue", title:"错误与救援",
+    nodes:[
+      {k:"emptymap", t:"空 / 错态矩阵", s:"会话空态按引擎 phase 分 6 种；模型 4 种；搜索 2 种",
+       states:["运行中无会话 / 启动中 / 未运行 / 未安装 / 维护模式 / 失败卡"],
+       trans:["状态一变，空态即时换文案，不做淡出"], fail:["每种空态至多一个动作，且必是下一步"],
+       ev:["app/lib/ui/shell/sessions_drawer.dart:990-1056","app/lib/l10n/app_zh.arb:17046-17168","app/lib/ui/common/empty_view.dart"]},
+      {k:"failure", t:"失败卡与救援", s:"一句人话 + 原因 + 可疑插件 + 主次动作（安全模式 / 重置 / 诊断）",
+       states:["安全模式启动失败 / 启动失败 / 崩溃 / 被杀 / 磁盘满"], trans:["引擎页与会话空态共用同一张卡"],
+       fail:["诊断可导出（含日志，不含消息正文）"], ev:["app/lib/ui/safe_mode/engine_failure_card.dart:24-47","app/lib/ui/engine/engine_screen.dart:96-140"]}
+    ]
+  }
+];
+
+const tree = [
+  {q:"读取：运行时状态 · 是否有 Key/自定义模型 · 引导偏好", cond:"root_gate.dart:59-102", body:"桌面端直接进首页（手机才有本机运行时）。", branch:["桌面端 → 首页"]},
+  {q:"需要运行时吗？", cond:"notInstalled / installing / error 且非当前版本", body:"只有「需要」才继续往下；否则跳到「是否有模型」。", branch:["是 → 下一步","否 → 是否有模型"]},
+  {q:"全新安装吗？", cond:"需要运行时 且 未放弃本机 且 无断点 且 未看过欢迎", body:"三个条件任一不满足，就不该给欢迎页。", branch:["是 → 欢迎页","否 → 官方渠道"]},
+  {q:"官方渠道说明看过吗？", cond:"且当前不在安装中", body:"升级到本版本的用户也会被要求看一次。", branch:["否 → 官方渠道页","是 → 断点"]},
+  {q:"有断点 setupStep 吗？", cond:"且未放弃本机 且（版本是当前 或 从未装过）", body:"有断点就回到那一步；连接步只有在「没连上」时才回到连接。", branch:["是 → 精简 / 外观 / 权限 / 连接 / 等待","否 → 是否安装中"]},
+  {q:"安装中？", cond:"phase == installing", body:"进程死掉后重启会从零开始（Android 行为），所以这里只判断「正在装」。", branch:["是 → 继续安装页","否 → 已放弃本机？"]},
+  {q:"已放弃本机？", cond:"localDeclined", body:"选过远程主机或酒馆就会写下这个标记，之后启动不再纠缠安装。", branch:["是 → 首页","否 → 运行位置选择"]},
+  {q:"有模型访问权吗？", cond:"无 Key 且 无自定义模型 且 未跳过", body:"没模型可用才拦到连接页；跳过过就不再拦。", branch:["是 → 首页","否 → 连接页"]},
+  {q:"首页", cond:"ModeHome", body:"启动模式若不是「工作」，会先垫一层背景再瞬间推入对应页（无过渡），避免闪一下首页。", branch:["原生 HomeShell / 网页版 WebHome"], end:true},
+  {q:"连接页", cond:"ConnectPage", body:"账号登录优先，Key 备选；成功后引擎已在后台启动。", branch:["成功 → 首页","稍后设置 → 首页"], end:true},
+  {q:"等待页", cond:"finishing", body:"设置都做完了，只剩解包；完成后自动进首页。", branch:["完成 → 首页并启动引擎"], end:true}
+];
+
+const states = [
+  {code:"notInstalled", lab:"未安装", tone:"idle", note:"空态给「去准备」；有机会时先问本机还是远程"},
+  {code:"installing", lab:"安装中 62%", tone:"busy", note:"百分比取整 + 等宽数字；预计剩余在下方"},
+  {code:"installed", lab:"已停止", tone:"idle", note:"安全模式下为「已停止 · 下次安全模式」"},
+  {code:"starting", lab:"启动中", tone:"busy", note:"另有「正在整理文件」「安全模式启动中」"},
+  {code:"running", lab:"运行中", tone:"ok", note:"带端口地址；试验期为「运行中（试验）」"},
+  {code:"stopping", lab:"停止中", tone:"busy", note:"启动失败后为「启动失败，正在停止」（危险色）"},
+  {code:"error", lab:"启动失败 / 已崩溃", tone:"err", note:"按 FailureKind 分 6 种文案"},
+  {code:"safeMode", lab:"安全模式", tone:"warn", note:"警告色，不是危险色：还能用，只是降级"},
+  {code:"probation", lab:"运行中（试验期）", tone:"warn", note:"2 分钟内再失败自动回安全模式"},
+  {code:"noSpace", lab:"存储空间不足", tone:"err", note:"输出里提到磁盘满即归此类，动作是清理"}
+];
+
+const trans = [
+  ["notInstalled","用户选「本机」","installing","进度页；可离开继续做设置"],
+  ["installing","解包+校验通过","installed","1400ms 后自动进首页并启动"],
+  ["installing","校验失败 / 空间不足 / 包损坏","error","光环转红 + 日志 / 重试 / 改用远程"],
+  ["installed","启动 / 启动时自动启动","starting","状态环转圈；空态变「引擎正在启动」"],
+  ["starting","拿到 token 且端口可用","running","胶囊变成功色；会话列表开始拉取"],
+  ["starting","180s 无 token / 端口不通 / 启动即崩","error","一句人话 + 看日志"],
+  ["running","用户停止 / 重启前","stopping","按钮进入 busy；停止未完成不会自动再启动"],
+  ["stopping","正常退出","installed","空态变「引擎未运行」+ 启动"],
+  ["running","崩溃 / 被杀 / 磁盘满","error","失败卡；安全模式或重试"],
+  ["error","连续 2 次启动期失败","running(safe)","自动进安全模式（autoSafe 开时）"],
+  ["error","autoSafe 关 且 strikes ≥ 2","error","失败卡等待用户，启动时不再自动起"]
+];
+
+const ia = [
+  {nm:"根", rt:"RootGate", ds:"三态：启动页 / 引导 / 首页", kids:[
+    {nm:"引导 OnboardingFlow", rt:"8 步", ds:"欢迎·官方渠道·运行位置·精简·外观·权限·连接·等待", kids:[
+      {nm:"运行位置", rt:"RuntimeSetupPage(choose)", ds:"本机 / 远程主机 / 和角色聊天"},
+      {nm:"进度 / 等待", rt:"RuntimeSetupPage", ds:"choose·waiting·installing·done·failed"},
+      {nm:"连接", rt:"ConnectPage", ds:"账号 + API Key"}
+    ]},
+    {nm:"首页 ModeHome", rt:"原生 / 网页", ds:"工作模式的两种画法", kids:[
+      {nm:"HomeShell", rt:"对话为底", ds:"左抽屉 + 右快捷面板 + 840dp 自适应", kids:[
+        {nm:"会话抽屉", rt:"320 / 侧栏", ds:"品牌·搜索·引擎条·筛选·列表·身份条"},
+        {nm:"快捷入口", rt:"260 / 360", ds:"网页·远程·插件·引擎·设置", skip:true},
+        {nm:"顶栏", rt:"56 + 状态行", ds:"≡ · 标题胶囊 · 模型胶囊 · ＋"},
+        {nm:"对话 ChatScreen", rt:"—", ds:"思考·工具·审批·提问·摘要·输入条"},
+        {nm:"引擎 EngineScreen", rt:"二级页", ds:"状态环·版本·日志·诊断·重置"},
+        {nm:"设置 SettingsScreen", rt:"二级页", ds:"6 组 + 搜索 + 概览卡 + 行右值", kids:[
+          {nm:"AI", rt:"组", ds:"模型来源·Agent 后端·权限·个性化"},
+          {nm:"能力", rt:"组", ds:"手机操控·联网·媒体·插件", skip:true},
+          {nm:"外观", rt:"组", ds:"主题·字号·折叠·宠物", skip:true},
+          {nm:"通用", rt:"组", ds:"界面·语言·通知·语音·性能·后台"},
+          {nm:"主机", rt:"组", ds:"引擎·远程主机·引擎参数"},
+          {nm:"帮助与关于", rt:"组", ds:"更新·诊断·关于"}
+        ]},
+        {nm:"模式页", rt:"mode:", ds:"伙伴 / 酒馆（压在首页上）", skip:true},
+        {nm:"远程主机", rt:"二级页", ds:"主机列表·网络详情·模型通道", skip:true},
+        {nm:"插件 / 全部功能", rt:"二级页", ds:"—", skip:true}
+      ]}
+    ]}
+  ]}
+];
+
+const cmps = [
+  {o:"语义色", now:"成功 #147F44 / 警告 #97600B / 危险 #C02A2A", dsh:"#337250 / #936123 / #A54743（成对容器色）", adv:"降饱和到 dsh 档：危险 #A54743 + 底 #FFE2E0；成功 #337250 + 底 #D9F0E1。大面积状态卡不刺眼", lv:"p0"},
+  {o:"强调色", now:"单档 #2F55D4 + accentSoft + pressed", dsh:"seed / pressed / container / onContainer / bubble / glow 六件套", adv:"补 onAccentSoft 与 bubble；写明「用户气泡底 = accentSoft、文字 = text，不用白字」", lv:"p0"},
+  {o:"表面层级", now:"bg / surface / surfaceRaised 三层，禁玻璃", dsh:"chrome / sheet / card / pill 四层，σ18/24/0/0 + 0.5px 发丝", adv:"不模糊但加两层语义：surfaceChrome（顶栏+输入条，亮 2–3%）、surfaceSheet（抽屉+弹层），否则一屏无层次", lv:"p0"},
+  {o:"页面底", now:"纯色 #F5F6F8，禁渐变", dsh:"竖向渐变 + 两团光晕（42%/38%）", adv:"维持禁渐变；把「70/25/≤5 色彩预算」写成硬约束，深色用提亮+描边补层级", lv:"p0"},
+  {o:"字重", now:"400 / 500 / 600", dsh:"只用 400 / 600（AOSP 无 Medium，500 会退化）", adv:"保留三档但注明「500 在仅 Regular 的 ROM 上退化为 400」，层级由字号与颜色保证", lv:"p0"},
+  {o:"正文", now:"消息 15/23", dsh:"16 / 1.65（≈26）", adv:"对话正文改 16/26；设置说明保持 14/21、13/18", lv:"p0"},
+  {o:"动效", now:"90/160/240/280/340 + route 300 + breath 2400", dsh:"另加 sheetIn 380 / sheetOut 260 / slow 480 / stagger 30×8 / rise 8dp", adv:"补 motion.sheetIn/out、stagger（仅前 8 项）、rise 8dp；弹层高时用 380", lv:"p0"},
+  {o:"引擎状态", now:"7 态", dsh:"10+ 态（安全模式/试验期/整理/停止中/启动失败/崩溃/被杀/空间不足）", adv:"扩为 10 态；安全模式与试验期用警告色；失败按 FailureKind 分文案；文案 ≤8 汉字", lv:"p0"},
+  {o:"失败阈值", now:"连续 3 次进救援", dsh:"连续 2 次进安全模式；autoSafe 关且 2 次后失败卡等用户", adv:"建议两级：2 次进安全模式、3 次进救援页（语义更清楚），需产品确认", lv:"p0"},
+  {o:"顶栏", now:"56 单条：返回 + 标题 + ≤2 图标", dsh:"浮动件：≡ / 标题胶囊（标题 + 状态行）/ 模型胶囊 / ＋", adv:"保留单条，把状态行做成标题下第二行（12/17 + 状态点），右侧模型胶囊 + 新对话图标", lv:"p0"},
+  {o:"会话列表", now:"置顶 / 最近两组；长按 4 操作", dsh:"置顶 / 文件夹 / 按天；筛选带计数；长按 7 操作 + 多选", adv:"补按天分组、多选动作条、归档撤销、行右侧更多；跳过文件夹与分享；「待处理」改「待确认」", lv:"p0"},
+  {o:"对话空态", now:"一句引导 + 2×2 建议卡", dsh:"按引擎 phase 分 6 种空态", adv:"先过引擎状态：未运行→「启动引擎」，启动中→骨架 + 禁发，未准备→「去准备」；建议卡保留", lv:"p0"},
+  {o:"思考块", now:"折叠行 44 + 展开段落 + 左 2px 线", dsh:"三行定高窗口，高度恒定；收起取首行预览；单一槽位切换", adv:"补三行定高窗口（只做位移，避免列表抖动）；两态文案：思考中 / 思考 · 首行预览", lv:"p0"},
+  {o:"完成摘要", now:"12 步 · 1 分 24 秒 · 8.2K tokens", dsh:"按类聚合：执行 3 条命令 · 改了 2 个文件 · 读了 4 个文件", adv:"两种都要：按类计数为主，统计为次；缺项隐藏", lv:"p0"},
+  {o:"设置 IA", now:"5 组；基线缺设置中心整页（只有模型设置子页）", dsh:"6 组 + 搜索 + 概览卡 + 行右现值", adv:"映射为 6 组（模型→AI；权限→能力；外观；通用；引擎与存储→主机；关于/诊断→帮助与关于），补搜索与行右值", lv:"p0"},
+  {o:"引擎页", now:"胶囊 + 端口/模型/release + 启停", dsh:"状态环 + DSH/Node 版本 + 启停重启 + 日志卡 + 诊断 + 重置/卸载", adv:"补版本行、只读日志卡（复制/导出）、诊断导出入口", lv:"p0"},
+  {o:"审批术语", now:"允许一次 / 本会话允许", dsh:"允许本次 / 本对话都允许（更宽授权降为文字、居中）", adv:"统一术语为「允许本次」「本对话都允许」；补命令井、理由三级、处理中 16 环、回执常驻", lv:"p0"},
+  {o:"手势", now:"抽屉左缘 20 起手；左滑归档", dsh:"抽屉 1:1 跟手 + 速度落位；返回键先关面板", adv:"补返回键优先级：右面板 → 多选 → 抽屉 → 页面；抽屉直接改 controller.value", lv:"p0"},
+  {o:"图标", now:"Material outlined（约 2.0 描边）", dsh:"Phosphor Regular 1.5 描边 + Fill 选中", adv:"不改库；用 20/24 尺寸 + 圆端近似 + 统一角色映射；真要 1.5 需打包 Material Symbols 变量字体（P1 评估）", lv:"p1"},
+  {o:"精简模式 / 模式系统", now:"无", dsh:"5 项可收起 + 工作/伙伴/酒馆 + 启动模式", adv:"不采纳；但「收起后入口消失、数据保留」这条规则写进基线备用", lv:"no"}
+];
+
+const evis = [
+  ["首启判定","app/lib/ui/shell/root_gate.dart:59-102, 404-416, 477-505"],
+  ["引导步骤与步骤条","app/lib/ui/onboarding/onboarding_flow.dart:21, 99-132"],
+  ["运行位置选择","app/lib/ui/onboarding/runtime_choice.dart:19, 64-92, 152-276"],
+  ["解包进度与失败","app/lib/ui/onboarding/runtime_setup_page.dart:24, 113-130, 141-148, 178-355"],
+  ["首页与面板","app/lib/ui/shell/home_shell.dart:67-81, 144-157, 191-201, 341-560, 614-704"],
+  ["会话抽屉","app/lib/ui/shell/sessions_drawer.dart:94-98, 176-266, 493-596, 619-738, 875-944, 990-1056, 1120-1264"],
+  ["筛选胶囊","app/lib/ui/shell/drawer/drawer_filter_bar.dart:1-2, 22-90"],
+  ["快捷面板","app/lib/ui/shell/quick_panel.dart:45-141, 144-190"],
+  ["模式与启动模式","app/lib/state/app_mode_state.dart:15-53 · app/lib/ui/modes/mode_switch.dart:29-66, 89-191, 221-269"],
+  ["精简模式","app/lib/state/slim_mode_state.dart:1-8, 20-59, 112-124"],
+  ["运行时状态","app/lib/runtime/runtime_bridge.dart:8-76, 175-320 · runtime_state.dart:54-96"],
+  ["引擎控制","app/lib/state/engine_control.dart:17-35, 84-111, 113-125"],
+  ["引擎状态文案与环","app/lib/ui/engine/engine_status.dart:17-165, 171-271 · engine_screen.dart:48-140"],
+  ["失败卡","app/lib/ui/safe_mode/engine_failure_card.dart:24-47"],
+  ["输入条","app/lib/ui/chat/composer.dart:37-46, 199-200"],
+  ["发送三模式","app/lib/ui/chat/widgets/send_mode.dart:18-19, 23-70, 74-174"],
+  ["审批卡","app/lib/ui/chat/widgets/approval_card.dart:44-60, 145-155, 172-296, 300-351"],
+  ["思考块","app/lib/ui/chat/widgets/thinking_pill.dart:31-54, 134-192, 259-293, 333-398"],
+  ["完成摘要","app/lib/ui/chat/turn_summary.dart:12-41, 44-70"],
+  ["顶栏","app/lib/ui/chat/chat_header.dart:34-57, 116-128"],
+  ["设置中心","app/lib/ui/settings/settings_screen.dart:82-96, 166-182, 185-405"],
+  ["设置页表","app/lib/ui/settings/index/settings_pages.dart:54-118"],
+  ["OKLCH 与推导","app/lib/themes/oklch.dart:9-13, 100-109 · accent.dart:18-39, 124-263, 353-441"],
+  ["中性色与语义色","app/lib/themes/palette.dart:34-122, 217-430 · semantic_colors.dart:10-45, 182-360"],
+  ["玻璃层级","app/lib/themes/surfaces.dart:21, 223-320 · app/lib/ui/theme/app_theme.dart:118-125"],
+  ["圆角与间距","app/lib/ui/theme/shapes.dart:9-90"],
+  ["动效","app/lib/ui/theme/motion.dart:10-76, 141-202"],
+  ["字阶与字体策略","app/lib/ui/theme/typography.dart:8-36, 186-302"],
+  ["打磨规范（视觉/动效/文案）","docs/design/polish-guide.md:8-40, 41-87, 88-108, 109-119"],
+  ["主题包 token 全表","docs/design/theme-packs.md:40-120, 120-190"],
+  ["中文文案","app/lib/l10n/app_zh.arb:3817-3888, 4135-4160, 10301-10305, 10893-10975, 16920-16922, 17034-17168"]
+];
+
+/* ===================== 渲染 ===================== */
+const $ = (s,r=document)=>r.querySelector(s);
+const el = (tag,cls,html)=>{const n=document.createElement(tag); if(cls)n.className=cls; if(html!=null)n.innerHTML=html; return n;};
+
+function pill(text,kind){return `<span class="pin ${kind||''}">${text}</span>`;}
+
+function renderStages(){
+  const box=$("#stages");
+  stages.forEach((st,i)=>{
+    const s=el("div","stage");
+    s.appendChild(el("div","stage-h",
+      `<span class="idx">${String(i+1).padStart(2,"0")}</span><h3>${st.title}</h3><span class="tag">${st.tag}</span>`));
+    const ns=el("div","nodes");
+    st.nodes.forEach(n=>{
+      const b=el("button","node");
+      b.dataset.id=n.k;
+      b.innerHTML=`<div class="k">${n.k}</div><div class="t">${n.t}</div><div class="s">${n.s}</div>
+        <div class="b">${n.states.length?pill(n.states.length+" 态","i"):""}${n.fail&&n.fail.length?pill("有失败路径","d"):""}${n.trans&&n.trans.length?pill("转场","o"):""}</div>`;
+      b.addEventListener("click",()=>{document.querySelectorAll(".node.sel").forEach(x=>x.classList.remove("sel"));b.classList.add("sel");showNode(n,st);});
+      ns.appendChild(b);
+    });
+    s.appendChild(ns); box.appendChild(s);
+  });
+}
+
+function showNode(n,st){
+  const d=$("#detail");
+  d.innerHTML=`
+    <div class="d-head"><span class="dot"></span><h3>${n.t}</h3></div>
+    <div class="d-sub"><span class="mono">${st.title} · ${n.k}</span></div>
+    <div class="d-sec"><h4>是什么</h4><ul><li>${n.s}</li></ul></div>
+    <div class="d-sec"><h4>状态</h4><ul>${n.states.map(x=>`<li>${x}</li>`).join("")}</ul></div>
+    <div class="d-sec"><h4>转场</h4><ul>${n.trans.map(x=>`<li>${x}</li>`).join("")}</ul></div>
+    <div class="d-sec"><h4>失败与恢复</h4><ul>${n.fail.map(x=>`<li>${x}</li>`).join("")}</ul></div>
+    <div class="d-sec"><h4>证据</h4>${n.ev.map(e=>`<code class="ev">${e}</code>`).join("")}</div>`;
+}
+
+function renderTree(){
+  const box=$("#tree");
+  tree.forEach((t,i)=>{
+    const cls = t.end?"end":(t.bad?"bad":"q");
+    const n=el("div","tnode "+cls);
+    n.innerHTML=`<div class="t-title">${String(i+1).padStart(2,"0")} · ${t.q}<span class="cond">${t.cond||""}</span></div>
+      <div class="t-body">${t.body}</div>
+      <div class="t-branch">${(t.branch||[]).map(b=>`<span class="${b.startsWith("是")?"y":""}">${b}</span>`).join("")}</div>`;
+    box.appendChild(n);
+  });
+}
+
+function renderStates(){
+  const g=$("#sgrid");
+  states.forEach(s=>{
+    const c=el("div","scard "+s.tone);
+    c.innerHTML=`<div class="code">${s.code}</div><div class="lab">${s.lab}</div><div class="note">${s.note}</div>`;
+    c.style.cursor="pointer";
+    c.addEventListener("click",()=>{
+      $("#detail").innerHTML=`<div class="d-head"><span class="dot"></span><h3>${s.lab}</h3></div>
+        <div class="d-sub"><span class="mono">RuntimePhase / ${s.code}</span></div>
+        <div class="d-sec"><h4>界面</h4><ul><li>${s.note}</li></ul></div>
+        <div class="d-sec"><h4>规则</h4><ul>
+          <li>颜色从不单独表意：状态点必须配文字。</li>
+          <li>文案来源：<span class="mono">engine_status.dart:26-77</span>，中文在 <span class="mono">app_zh.arb</span>。</li>
+          <li>操作中（starting/stopping/installing）所有会改状态的按钮都进入 busy，不可连点。</li></ul></div>
+        <div class="d-sec"><h4>证据</h4>
+          <code class="ev">app/lib/runtime/runtime_bridge.dart:8-21</code>
+          <code class="ev">app/lib/ui/engine/engine_status.dart:26-77</code>
+          <code class="ev">app/lib/ui/engine/engine_screen.dart:48-77</code></div>`;
+    });
+    g.appendChild(c);
+  });
+  const tb=$("#trans");
+  trans.forEach(r=>{
+    tb.appendChild(el("tr",null,`<td class="mono">${r[0]}</td><td>${r[1]}</td><td class="mono">${r[2]}</td><td>${r[3]}</td>`));
+  });
+}
+
+function renderIA(){
+  const box=$("#ia");
+  function list(items,root){
+    const ul=el("ul");
+    items.forEach(it=>{
+      const li=el("li");
+      const r=el("div","row");
+      r.innerHTML=`<span class="nm">${it.nm}</span><span class="rt">${it.rt||""}</span><span class="ds">${it.ds||""}</span>
+        ${it.skip?`<span class="pill skip">P0 跳过</span>`:""}`;
+      li.appendChild(r);
+      if(it.kids&&it.kids.length) li.appendChild(list(it.kids));
+      ul.appendChild(li);
+    });
+    return ul;
+  }
+  box.appendChild(list(ia));
+}
+
+function renderCmp(){
+  const tb=$("#cmps");
+  function draw(f){
+    tb.innerHTML="";
+    cmps.filter(c=>f==="all"||c.lv===f).forEach(c=>{
+      const lv = c.lv==="p0"?"P0-必改":c.lv==="p1"?"P1-建议":"不采纳";
+      const cls = c.lv==="p0"?"p0":c.lv==="p1"?"p1":"no";
+      tb.appendChild(el("tr",null,`<td>${c.o}</td><td>${c.now}</td><td>${c.dsh}</td><td>${c.adv}</td><td><span class="lv ${cls}">${lv}</span></td>`));
+    });
+  }
+  draw("all");
+  document.querySelectorAll("#filters .fchip").forEach(b=>{
+    b.addEventListener("click",()=>{
+      document.querySelectorAll("#filters .fchip").forEach(x=>x.classList.remove("on"));
+      b.classList.add("on"); draw(b.dataset.f);
+    });
+  });
+}
+
+function renderEvi(){
+  const tb=$("#evis");
+  evis.forEach(r=>tb.appendChild(el("tr",null,`<td>${r[0]}</td><td class="mono">${r[1]}</td>`)));
+}
+
+/* 交互 */
+function activate(v){
+  const tab=document.querySelector(`#tabs .tab[data-v="${v}"]`);
+  if(!tab) return;
+  document.querySelectorAll("#tabs .tab").forEach(x=>x.classList.remove("on"));
+  document.querySelectorAll(".view").forEach(x=>x.classList.remove("on"));
+  tab.classList.add("on");
+  const view=$("#v-"+v); if(view) view.classList.add("on");
+}
+document.querySelectorAll("#tabs .tab").forEach(t=>{
+  t.addEventListener("click",()=>{
+    activate(t.dataset.v);
+    try{history.replaceState(null,"","#"+t.dataset.v);}catch(e){}
+    window.scrollTo({top:0,behavior:"instant"});
+  });
+});
+
+function overview(){
+  $("#detail").innerHTML=`
+    <div class="d-head"><span class="dot"></span><h3>这张图在回答什么</h3></div>
+    <div class="d-sub"><span class="mono">dsh-Go 2.3.3 → Z-mo P0</span></div>
+    <div class="d-sec"><h4>规模</h4><ul>
+      <li><b>${stages.length} 段主流程</b>，${stages.reduce((a,s)=>a+s.nodes.length,0)} 个可点节点</li>
+      <li><b>${states.length} 个引擎状态</b>、${trans.length} 条迁移</li>
+      <li><b>${cmps.filter(c=>c.lv==="p0").length} 条 P0-必改</b>、${cmps.filter(c=>c.lv==="p1").length} 条 P1-建议、${cmps.filter(c=>c.lv==="no").length} 条不采纳</li>
+    </ul></div>
+    <div class="d-sec"><h4>怎么用</h4><ul>
+      <li>评审前：先看「主流程」确认路径没有断点。</li>
+      <li>开发前：看「引擎状态机」与「对照 Z-mo」拿状态表和改动清单。</li>
+      <li>争议时：点开节点看「证据」，直接跳到源码行。</li>
+    </ul></div>
+    <div class="d-sec"><h4>三条硬结论</h4><ul>
+      <li>面板不是页面：返回键先关面板。</li>
+      <li>颜色不单独表意：每个状态点都配文字。</li>
+      <li>空态必须按引擎状态分支，不能只有一句"还没有对话"。</li>
+    </ul></div>`;
+}
+$("#themeBtn").addEventListener("click",()=>{
+  const h=document.documentElement;
+  h.dataset.theme = h.dataset.theme==="dark"?"light":"dark";
+  try{localStorage.setItem("dshgo-map-theme",h.dataset.theme);}catch(e){}
+});
+$("#expandBtn").addEventListener("click",()=>{
+  // 轮播：依次选中主流程里的节点，方便逐页看说明
+  const nodes=[...document.querySelectorAll("#v-flow .node")];
+  if(!nodes.length) return;
+  window.__i = ((window.__i||0)+1) % nodes.length;
+  nodes[window.__i].click();
+  nodes[window.__i].scrollIntoView({block:"nearest",behavior:"smooth"});
+});
+
+try{
+  const q=new URLSearchParams(location.search);
+  if(q.get("theme")==="dark") document.documentElement.dataset.theme="dark";
+  else{const t=localStorage.getItem("dshgo-map-theme"); if(t) document.documentElement.dataset.theme=t;}
+}catch(e){}
+
+renderStages(); renderTree(); renderStates(); renderIA(); renderCmp(); renderEvi();
+overview();
+try{const v=location.hash.slice(1); if(v) activate(v);}catch(e){}
+</script>
+</body>
+</html>
