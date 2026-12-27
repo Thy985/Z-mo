@@ -67,7 +67,7 @@ internal class EngineLauncher(
 
         importProviderConfig()
 
-        val argv = buildArgv(coreLog)
+        val argv = buildArgv()
         log("[start] ${argv.joinToString(" ")}")
         // Bash 工具会用 guest 里的 /usr/bin/bash 起 shell：先把实际解压结果记进日志，
         // 下次出现 spawn ENOENT 时能直接区分「文件缺失」和「spawn 的 cwd 不存在」。
@@ -263,59 +263,31 @@ internal class EngineLauncher(
         log("[start] 已导入模型配置：${bytes.size} 字节 → ${target.absolutePath}")
     }
 
-    /** proot 自身的运行环境：它需要 nativeLibraryDir 里的 loader 与 libtalloc。 */
+    /** proot 自身的运行环境：与账号登录共用 [ProotSpec]，禁止各自手拼。 */
     private fun buildEnv(coreLog: File): Map<String, String> {
         val nativeDir = context.applicationInfo.nativeLibraryDir
-        val tmp = File(context.filesDir, "tmp").apply { mkdirs() }
-        val link2Symlink = File(context.filesDir, "l2s").apply { mkdirs() }
-        return mapOf(
-            "PATH" to "/system/bin:/system/xbin",
-            "TMPDIR" to tmp.absolutePath,
-            "ANDROID_ROOT" to (System.getenv("ANDROID_ROOT") ?: "/system"),
-            "ANDROID_DATA" to (System.getenv("ANDROID_DATA") ?: "/data"),
-            "PROOT_LOADER" to File(nativeDir, "libproot-loader.so").absolutePath,
-            "LD_LIBRARY_PATH" to nativeDir,
-            "PROOT_TMP_DIR" to tmp.absolutePath,
-            "PROOT_L2S_DIR" to link2Symlink.absolutePath,
-            "PROOT_NO_SECCOMP" to "1",
-            "ZMO_CORE_LOG" to coreLog.absolutePath,
+        // ProotSpec 只算路径；目录仍需在这里确保存在。
+        File(context.filesDir, "tmp").mkdirs()
+        File(context.filesDir, "l2s").mkdirs()
+        val base = ProotSpec.baseEnv(
+            nativeDir = nativeDir,
+            filesDir = context.filesDir.absolutePath,
+            androidRoot = System.getenv("ANDROID_ROOT") ?: "/system",
+            androidData = System.getenv("ANDROID_DATA") ?: "/data",
         )
+        val shim = File(File(root, "run"), CoreLogTap.SHIM_NAME).absolutePath
+        return ProotSpec.engineEnv(
+            base = base,
+            serverRoot = root.absolutePath,
+            coreLogPath = coreLog.absolutePath,
+            nodeOptions = "--require $shim",
+        ).also { log("[start] env=${it.keys.sorted().joinToString(",")}") }
     }
 
-    private fun buildArgv(coreLog: File): List<String> {
+    private fun buildArgv(): List<String> {
         val nativeDir = context.applicationInfo.nativeLibraryDir
         val filesDir = context.filesDir.absolutePath
-        val shim = File(File(root, "run"), CoreLogTap.SHIM_NAME).absolutePath
-        return listOf(
-            File(nativeDir, "libproot.so").absolutePath,
-            "--kill-on-exit",
-            "--link2symlink",
-            "-0",
-            "-r",
-            rootfs.absolutePath,
-            "-w",
-            "/",
-            "-b",
-            "/dev",
-            "-b",
-            "/proc",
-            "-b",
-            "/sys",
-            // 同路径 bind：宿主 /data/.../files 在 guest 里仍是 /data/.../files
-            "-b",
-            filesDir,
-            "/usr/bin/env",
-            "-i",
-            "HOME=/root",
-            "PATH=/usr/local/bin:/usr/bin:/bin",
-            "TERM=dumb",
-            "TMPDIR=/tmp",
-            "ZCODE_DATA_BASE_DIR=${root.absolutePath}",
-            "ZCODE_SERVER_ROOT=${root.absolutePath}",
-            "ZCODE_SERVER_SKIP_SERVICE_REGISTRATION=1",
-            "ZMO_CORE_LOG=${coreLog.absolutePath}",
-            // Core 的 stdio 被 supervisor 设成 ignore，只能从进程内预载脚本落盘
-            "NODE_OPTIONS=--require $shim",
+        return ProotSpec.baseArgv(nativeDir, filesDir, rootfs.absolutePath) + listOf(
             release.nodeBinary.absolutePath,
             release.cliEntry.absolutePath,
             "serve",

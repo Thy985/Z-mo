@@ -8,6 +8,7 @@ import android.os.Looper
 import android.util.Log
 import com.zcode.mobile.engine.EnginePaths
 import com.zcode.mobile.engine.ProcessTree
+import com.zcode.mobile.engine.ProotSpec
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
@@ -92,7 +93,10 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
         try {
             val builder = ProcessBuilder(argv).directory(context.filesDir).redirectErrorStream(true)
             builder.environment().clear()
-            builder.environment().putAll(buildEnv())
+            val env = buildEnv()
+            // 只打 key 列表，便于和引擎的 `[start] env=` 对照，不含任何值。
+            Log.i(TAG, "[login] env=${env.keys.sorted().joinToString(",")}")
+            builder.environment().putAll(env)
             val proc = builder.start()
             process = proc
             val reader = Thread({ pump(proc) }, "zmo-auth-log")
@@ -227,52 +231,36 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
     }
 
     /**
-     * proot 内直接执行运行时 node（不经过 `/usr/bin/env`：rootfs 里没有它）。
-     * 环境变量全部通过宿主进程环境传给 proot，再由 proot 原样交给 node。
+     * proot argv 与引擎共用 [ProotSpec]：loader/`-r rootfs`/`-w /`/`-b filesDir` 完全一致。
+     * 不再依赖 guest 里的 `/usr/bin/env`（rootfs 没有它）。
      */
     private fun buildArgv(node: File, agentEntry: File): List<String> {
         val nativeDir = context.applicationInfo.nativeLibraryDir
-        val filesDir = context.filesDir.absolutePath
-        return listOf(
-            File(nativeDir, "libproot.so").absolutePath,
-            "--kill-on-exit",
-            "--link2symlink",
-            "-0",
-            "-r",
-            rootfsDir().absolutePath,
-            "-w",
-            "/",
-            "-b",
-            "/dev",
-            "-b",
-            "/proc",
-            "-b",
-            "/sys",
-            "-b",
-            filesDir,
-            node.absolutePath,
-            agentEntry.absolutePath,
-            "login",
-            "zai",
-            "--no-browser",
-        )
+        return ProotSpec.baseArgv(nativeDir, context.filesDir.absolutePath, rootfsDir().absolutePath) +
+            listOf(
+                node.absolutePath,
+                agentEntry.absolutePath,
+                "login",
+                "zai",
+                "--no-browser",
+            )
     }
 
     private fun buildEnv(): Map<String, String> {
         val nativeDir = context.applicationInfo.nativeLibraryDir
-        val tmp = File(context.filesDir, "tmp").apply { mkdirs() }
-        val serverRoot = EnginePaths.serverRoot(context).absolutePath
-        return mapOf(
-            "HOME" to "/root",
-            "PATH" to "/usr/local/bin:/usr/bin:/bin",
-            "TERM" to "dumb",
-            "TMPDIR" to tmp.absolutePath,
-            "LD_LIBRARY_PATH" to nativeDir,
-            "ZCODE_DATA_BASE_DIR" to serverRoot,
-            "ZCODE_SERVER_ROOT" to serverRoot,
-            "ZCODE_CREDENTIALS_FILE" to credentialsFile().absolutePath,
-            "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE" to providerConfigFile().absolutePath,
-            "ZCODE_SERVER_SKIP_SERVICE_REGISTRATION" to "1",
+        File(context.filesDir, "tmp").mkdirs()
+        File(context.filesDir, "l2s").mkdirs()
+        val base = ProotSpec.baseEnv(
+            nativeDir = nativeDir,
+            filesDir = context.filesDir.absolutePath,
+            androidRoot = System.getenv("ANDROID_ROOT") ?: "/system",
+            androidData = System.getenv("ANDROID_DATA") ?: "/data",
+        )
+        return ProotSpec.loginEnv(
+            base = base,
+            serverRoot = EnginePaths.serverRoot(context).absolutePath,
+            credentialsFile = credentialsFile().absolutePath,
+            personalConfigFile = providerConfigFile().absolutePath,
         )
     }
 
