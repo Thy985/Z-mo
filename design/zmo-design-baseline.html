@@ -1,0 +1,2317 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Z-mo 设计基线 v1.0 · Tokens / 组件 / 页面稿</title>
+<style>
+/* ============================================================
+   0. 文档层（spec sheet）—— 与产品 token 分离
+   ============================================================ */
+:root{
+  --paper:#f6f5f1;
+  --paper-2:#efeee8;
+  --ink:#15171b;
+  --ink-2:#575d66;
+  --ink-3:#8b9097;
+  --rule:#d9d7cf;
+  --rule-2:#c6c3ba;
+  --accent:#2f55d4;
+  --accent-ink:#2f55d4;
+
+  /* 产品 token：浅色 */
+  --z-bg:#f5f6f8;
+  --z-bg-subtle:#edeff3;
+  --z-surface:#ffffff;
+  --z-surface-raised:#ffffff;
+  --z-border:#e2e5eb;
+  --z-border-strong:#c9cfd9;
+  --z-text:#111418;
+  --z-text-2:#525a67;
+  --z-text-3:#878f9d;
+  --z-accent:#2f55d4;
+  --z-accent-soft:#ebeffc;
+  --z-accent-pressed:#2545b0;
+  --z-on-accent:#ffffff;
+  --z-success:#147f44;
+  --z-success-bg:#e6f4ec;
+  --z-warning:#97600b;
+  --z-warning-bg:#fbf0da;
+  --z-danger:#c02a2a;
+  --z-danger-bg:#fbeae9;
+  --z-shadow:0 8px 24px rgba(17,20,24,.08), 0 1px 2px rgba(17,20,24,.06);
+  --z-shadow-sheet:0 -8px 32px rgba(17,20,24,.10);
+
+  --sans:"SF Pro Text","HarmonyOS Sans SC","MiSans","Noto Sans CJK SC","Source Han Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"JetBrains Mono","SF Mono","Roboto Mono","DejaVu Sans Mono",ui-monospace,monospace;
+}
+html[data-theme="dark"]{
+  --paper:#0b0c0e;
+  --paper-2:#121418;
+  --ink:#e8eaee;
+  --ink-2:#a4a9b1;
+  --ink-3:#6f747c;
+  --rule:#24272c;
+  --rule-2:#34383f;
+  --accent:#8aa2ff;
+  --accent-ink:#8aa2ff;
+
+  /* 产品 token：深色 */
+  --z-bg:#0e1013;
+  --z-bg-subtle:#15181d;
+  --z-surface:#171b21;
+  --z-surface-raised:#1e232b;
+  --z-border:#272d37;
+  --z-border-strong:#3a424e;
+  --z-text:#e9ecf1;
+  --z-text-2:#a6aebb;
+  --z-text-3:#737c8b;
+  --z-accent:#8aa2ff;
+  --z-accent-soft:#1b2338;
+  --z-accent-pressed:#a9bbff;
+  --z-on-accent:#0e1013;
+  --z-success:#54c97c;
+  --z-success-bg:#12291c;
+  --z-warning:#e8b25c;
+  --z-warning-bg:#2a2113;
+  --z-danger:#ff7369;
+  --z-danger-bg:#2c1616;
+  --z-shadow:0 0 0 1px var(--z-border-strong);
+  --z-shadow-sheet:0 -1px 0 0 var(--z-border-strong);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  background:var(--paper);
+  color:var(--ink);
+  font-family:var(--sans);
+  font-size:15px;
+  line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+body::before{
+  content:"";
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+  z-index:0;
+  background-image:
+    linear-gradient(to right, var(--rule) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--rule) 1px, transparent 1px);
+  background-size:96px 96px;
+  opacity:.28;
+  mask-image:linear-gradient(to bottom, rgba(0,0,0,.9), rgba(0,0,0,0) 70%);
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+code,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+::selection{background:var(--accent);color:var(--paper)}
+
+/* ---------- 文档骨架 ---------- */
+.shell{position:relative;z-index:1;display:flex;gap:64px;max-width:1560px;margin:0 auto;padding:0 48px}
+.rail{
+  width:216px;flex:0 0 216px;align-self:flex-start;position:sticky;top:0;
+  height:100vh;padding:36px 0 32px;display:flex;flex-direction:column;
+  border-right:1px solid var(--rule);
+}
+.rail .brand{display:flex;align-items:baseline;gap:8px;margin-bottom:28px}
+.rail .brand b{font-size:17px;letter-spacing:.02em}
+.rail .brand span{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--ink-3);text-transform:uppercase}
+.rail nav{display:flex;flex-direction:column;gap:2px;overflow-y:auto}
+.rail nav a{
+  display:flex;gap:12px;align-items:baseline;padding:7px 8px 7px 0;
+  color:var(--ink-2);font-size:13.5px;border-bottom:1px solid transparent;
+}
+.rail nav a .n{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);width:22px;flex:0 0 22px}
+.rail nav a:hover{color:var(--ink);text-decoration:none}
+.rail nav a.on{color:var(--ink)}
+.rail nav a.on .n{color:var(--accent)}
+.rail nav a.on{border-bottom-color:var(--rule-2)}
+.rail .rail-foot{margin-top:auto;padding-top:24px;font-family:var(--mono);font-size:10px;line-height:1.9;color:var(--ink-3);letter-spacing:.04em}
+.main{flex:1;min-width:0;padding:0 0 120px}
+
+/* ---------- 页头 ---------- */
+.masthead{padding:64px 0 40px;border-bottom:1px solid var(--rule-2)}
+.masthead .eyebrow{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-3)}
+.masthead .eyebrow .tag{border:1px solid var(--rule-2);padding:3px 8px;border-radius:2px;color:var(--ink-2)}
+.masthead h1{
+  font-size:clamp(38px,4.6vw,64px);line-height:1.04;letter-spacing:-.035em;
+  font-weight:600;margin:26px 0 0;max-width:15em;
+}
+.masthead h1 em{font-style:normal;color:var(--ink-3)}
+.masthead .lede{max-width:46em;margin:20px 0 0;font-size:16px;color:var(--ink-2)}
+.meta-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:0;background:transparent;border-top:1px solid var(--rule);border-left:1px solid var(--rule);margin-top:36px}
+.meta-grid div{background:var(--paper);padding:14px 16px;border-right:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.meta-grid dt{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);margin-bottom:4px}
+.meta-grid dd{margin:0;font-size:13px;color:var(--ink);line-height:1.5}
+.meta-grid dd .mono{font-size:12px}
+
+/* ---------- 章节 ---------- */
+.sec{padding:76px 0 8px;border-bottom:1px solid var(--rule)}
+.sec:last-of-type{border-bottom:0}
+.sec-head{display:grid;grid-template-columns:88px 1fr;gap:24px;align-items:start;margin-bottom:36px}
+.sec-head .idx{font-family:var(--mono);font-size:12px;letter-spacing:.1em;color:var(--accent);padding-top:6px}
+.sec-head h2{font-size:clamp(26px,2.6vw,34px);line-height:1.18;letter-spacing:-.022em;margin:0;font-weight:600}
+.sec-head p{margin:10px 0 0;max-width:52em;color:var(--ink-2);font-size:14.5px}
+.sub{margin:44px 0 18px;display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.sub h3{font-size:17px;margin:0;font-weight:600;letter-spacing:-.01em}
+.sub .k{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
+.sub .rule{flex:1;height:1px;background:var(--rule);min-width:40px}
+.note{font-size:13px;color:var(--ink-2);max-width:52em}
+.note b{font-weight:600;color:var(--ink)}
+.pill-line{display:flex;flex-wrap:wrap;gap:6px}
+
+/* ---------- 色彩 ---------- */
+.swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.sw{background:var(--paper);padding:0}
+.sw .swatch{height:76px;border-bottom:1px solid var(--rule)}
+.sw .body{padding:10px 12px 12px}
+.sw .body .name{font-family:var(--mono);font-size:11px;color:var(--ink);display:block}
+.sw .body .hex{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);letter-spacing:.04em}
+.sw .body .use{font-size:12px;color:var(--ink-2);margin-top:4px;line-height:1.45}
+.contrast{display:inline-flex;align-items:center;gap:4px;font-family:var(--mono);font-size:9.5px;border:1px solid var(--rule-2);color:var(--ink-2);padding:1px 5px;margin-top:6px;border-radius:2px}
+
+table.spec{width:100%;border-collapse:collapse;font-size:13px}
+table.spec th{
+  text-align:left;font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;
+  color:var(--ink-3);font-weight:400;padding:8px 12px 8px 0;border-bottom:1px solid var(--rule-2);white-space:nowrap;
+}
+table.spec td{padding:10px 12px 10px 0;border-bottom:1px solid var(--rule);vertical-align:top;color:var(--ink-2)}
+table.spec td:first-child{color:var(--ink);white-space:nowrap}
+table.spec td .mono{font-size:11.5px;color:var(--ink)}
+table.spec tr:last-child td{border-bottom:0}
+
+/* ---------- 字阶 ---------- */
+.type-spec{border-top:1px solid var(--rule)}
+.type-row{display:grid;grid-template-columns:132px 1fr;gap:24px;padding:18px 0;border-bottom:1px solid var(--rule);align-items:baseline}
+.type-row .label{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);line-height:1.7}
+.type-row .label b{display:block;color:var(--ink);font-size:11.5px;letter-spacing:.02em}
+.type-row .sample{color:var(--ink);letter-spacing:-.01em}
+.t-display{font-size:28px;line-height:36px;font-weight:600}
+.t-h1{font-size:24px;line-height:32px;font-weight:600}
+.t-h2{font-size:19px;line-height:26px;font-weight:600}
+.t-title{font-size:16px;line-height:22px;font-weight:600}
+.t-body{font-size:15px;line-height:23px}
+.t-label{font-size:13px;line-height:18px;font-weight:500}
+.t-caption{font-size:12px;line-height:17px;color:var(--ink-2)}
+.t-mono{font-family:var(--mono);font-size:13px;line-height:20px;font-variant-numeric:tabular-nums}
+
+/* ---------- 间距 / 圆角 ---------- */
+.scale-list{border-top:1px solid var(--rule)}
+.scale-row{display:grid;grid-template-columns:64px 56px 1fr;gap:16px;align-items:center;padding:10px 0;border-bottom:1px solid var(--rule)}
+.scale-row .k{font-family:var(--mono);font-size:11px;color:var(--ink-3)}
+.scale-row .v{font-family:var(--mono);font-size:11.5px;color:var(--ink)}
+.scale-row .bar{height:10px;background:var(--accent);opacity:.85;border-radius:1px}
+.radius-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px;margin-top:8px}
+.radius-cell{border:1px solid var(--rule);background:var(--paper);padding:14px}
+.radius-cell .box{height:64px;background:var(--z-accent-soft);border:1px solid var(--z-accent);margin-bottom:10px}
+.radius-cell .k{font-family:var(--mono);font-size:11px;color:var(--ink)}
+.radius-cell .u{font-size:12px;color:var(--ink-2);margin-top:2px}
+.elev-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:18px}
+.elev{padding:18px;border-radius:14px;background:var(--z-surface);border:1px solid var(--z-border);color:var(--z-text)}
+.elev .cap{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--z-text-3);margin-bottom:8px}
+.elev.raised{box-shadow:var(--z-shadow);border-color:var(--z-border)}
+.elev .t{font-size:14px;font-weight:600}
+.elev .d{font-size:12.5px;color:var(--z-text-2);margin-top:4px;line-height:1.5}
+
+/* ---------- 图标 ---------- */
+.icon-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.icon-cell{background:var(--paper);padding:16px 14px;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.icon-cell svg{width:24px;height:24px;stroke:var(--ink);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.icon-cell .n{font-family:var(--mono);font-size:10.5px;color:var(--ink)}
+.icon-cell .u{font-size:11.5px;color:var(--ink-3);line-height:1.4}
+
+/* ---------- 动效 ---------- */
+.motion-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
+.motion-demo{border:1px solid var(--rule);padding:16px;background:var(--paper)}
+.motion-demo .cap{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--ink-3);margin-bottom:12px}
+.motion-demo .track{height:8px;background:var(--z-bg-subtle);border-radius:6px;overflow:hidden}
+.motion-demo .fill{height:100%;width:64%;background:var(--z-accent);border-radius:6px;animation:slide 2.4s cubic-bezier(.4,0,.2,1) infinite alternate}
+.motion-demo .breath{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2)}
+.motion-demo .breath i{width:8px;height:8px;border-radius:50%;background:var(--z-success);animation:breathe 2.4s ease-in-out infinite}
+@keyframes slide{from{width:18%}to{width:100%}}
+@keyframes breathe{0%,100%{opacity:.35;transform:scale(.85)}50%{opacity:1;transform:scale(1)}}
+.motion-table td:first-child{white-space:nowrap}
+
+/* ============================================================
+   1. 手机稿外壳
+   ============================================================ */
+.screens{display:flex;flex-wrap:wrap;gap:56px 44px;margin-top:8px}
+.device{width:390px;max-width:100%}
+.device .cap{display:flex;align-items:baseline;gap:10px;margin-bottom:12px}
+.device .cap .code{font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;color:var(--accent);text-transform:uppercase}
+.device .cap .name{font-size:14px;font-weight:600}
+.device .cap .st{font-family:var(--mono);font-size:10.5px;color:var(--ink-3)}
+.phone{
+  width:390px;height:844px;border-radius:44px;overflow:hidden;position:relative;
+  background:var(--z-bg);color:var(--z-text);
+  border:1px solid var(--z-border-strong);
+  box-shadow:0 40px 70px -40px rgba(15,18,24,.45), 0 0 0 6px color-mix(in srgb, var(--paper) 60%, transparent);
+  display:flex;flex-direction:column;
+  font-size:15px;line-height:1.5;
+}
+html[data-theme="dark"] .phone{box-shadow:0 40px 70px -40px rgba(0,0,0,.8), 0 0 0 1px var(--z-border)}
+.sbar{height:34px;flex:0 0 34px;display:flex;align-items:center;justify-content:space-between;padding:0 26px 0 30px;font-family:var(--mono);font-size:11px;color:var(--z-text);letter-spacing:.02em}
+.sbar .sys{display:flex;align-items:center;gap:5px}
+.sbar .sig{display:flex;align-items:flex-end;gap:1.5px;height:9px}
+.sbar .sig i{width:2.5px;background:currentColor;border-radius:.5px}
+.sbar .sig i:nth-child(1){height:3px}.sbar .sig i:nth-child(2){height:5px}.sbar .sig i:nth-child(3){height:7px}.sbar .sig i:nth-child(4){height:9px}
+.sbar .wifi{width:12px;height:9px;border-bottom:1.5px solid currentColor;border-radius:0 0 50% 50%;position:relative}
+.sbar .wifi::before{content:"";position:absolute;left:2px;right:2px;bottom:3px;height:4px;border-bottom:1.5px solid currentColor;border-radius:0 0 50% 50%}
+.sbar .bat{width:18px;height:9px;border:1px solid currentColor;border-radius:2px;position:relative;opacity:.85}
+.sbar .bat::before{content:"";position:absolute;left:1px;top:1px;bottom:1px;width:11px;background:currentColor;border-radius:1px}
+.sbar .bat::after{content:"";position:absolute;right:-3px;top:2.5px;bottom:2.5px;width:1.5px;background:currentColor;border-radius:0 1px 1px 0}
+.scr{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.hbar{height:26px;flex:0 0 26px;display:flex;align-items:center;justify-content:center}
+.hbar i{width:118px;height:4px;border-radius:2px;background:var(--z-text);opacity:.28}
+
+/* ---------- 应用内基础样式 ---------- */
+.appbar{height:56px;flex:0 0 56px;display:flex;align-items:center;gap:6px;padding:0 10px 0 8px;background:var(--z-surface);border-bottom:1px solid var(--z-border)}
+.appbar.plain{background:transparent;border-bottom:0}
+.appbar .title{font-size:16px;font-weight:600;letter-spacing:-.01em;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.appbar .title.center{text-align:center}
+.iconbtn{width:40px;height:40px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;color:var(--z-text-2);background:transparent;border:0;position:relative}
+.iconbtn svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.iconbtn.solid{background:var(--z-bg-subtle);color:var(--z-text)}
+.body{flex:1;min-height:0;overflow:hidden;padding:0 16px;display:flex;flex-direction:column}
+.body.flush{padding:0}
+.stack{display:flex;flex-direction:column}
+.gap4{height:4px}.gap6{height:6px}.gap8{height:8px}.gap10{height:10px}.gap12{height:12px}
+.gap14{height:14px}.gap16{height:16px}.gap20{height:20px}.gap24{height:24px}.gap28{height:28px}.gap32{height:32px}
+.muted{color:var(--z-text-2);font-size:13px;line-height:1.55}
+.weak{color:var(--z-text-3);font-size:12px;line-height:1.5}
+.mono-sm{font-family:var(--mono);font-size:12px;font-variant-numeric:tabular-nums}
+
+/* 胶囊 */
+.caps{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;background:var(--z-bg-subtle);color:var(--z-text-2)}
+.caps i{width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 6px}
+.caps.run{background:var(--z-success-bg);color:var(--z-success)}
+.caps.start{background:var(--z-accent-soft);color:var(--z-accent)}
+.caps.start i,.caps.run.busy i{animation:breathe 2.4s ease-in-out infinite}
+.caps.err{background:var(--z-danger-bg);color:var(--z-danger)}
+.caps.warn{background:var(--z-warning-bg);color:var(--z-warning)}
+.caps.sm{height:22px;font-size:11px;padding:0 8px}
+
+/* 提示条 */
+.banner{display:flex;align-items:flex-start;gap:8px;border-radius:14px;padding:10px 12px;font-size:13px;line-height:18px;background:var(--z-danger-bg);color:var(--z-danger)}
+.banner svg{width:18px;height:18px;flex:0 0 18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;margin-top:0}
+.banner .txt{flex:1;min-width:0}
+.banner .act{font-size:13px;font-weight:500;color:inherit;text-decoration:underline;text-underline-offset:2px;background:none;border:0;padding:0;white-space:nowrap}
+.banner.warn{background:var(--z-warning-bg);color:var(--z-warning)}
+.banner.info{background:var(--z-accent-soft);color:var(--z-accent)}
+
+/* 卡片 */
+.card{background:var(--z-surface);border:1px solid var(--z-border);border-radius:14px;padding:16px}
+.card.tight{padding:12px}
+.card.hero{border-radius:20px}
+.card-h{display:flex;align-items:center;gap:8px}
+.card-h .ic{width:20px;height:20px;flex:0 0 20px;color:var(--z-text-2)}
+.card-h .ic svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.card-h .t{font-size:16px;font-weight:600;letter-spacing:-.01em;flex:1;min-width:0}
+.card-h .v{font-size:12px;color:var(--z-text-3);white-space:nowrap}
+.kpi{display:flex;gap:0}
+.kpi > div{flex:1;min-width:0;padding-right:8px}
+.kpi .k{font-size:11.5px;color:var(--z-text-3);margin-bottom:2px}
+.kpi .v{font-family:var(--mono);font-size:13px;color:var(--z-text);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 列表行 */
+.rows{background:var(--z-surface);border:1px solid var(--z-border);border-radius:14px;overflow:hidden}
+.row{display:flex;align-items:center;gap:12px;padding:0 14px;min-height:56px;border-bottom:1px solid var(--z-border)}
+.row:last-child{border-bottom:0}
+.row .ic{width:20px;height:20px;flex:0 0 20px;color:var(--z-text-2)}
+.row .ic svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.row .main{flex:1;min-width:0;padding:0}
+.row .main .t{display:block;font-size:15px;font-weight:500;letter-spacing:-.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .main .s{display:block;font-size:12px;color:var(--z-text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.row .val{font-size:13px;color:var(--z-text-2);white-space:nowrap}
+.row .chev{width:16px;height:16px;color:var(--z-text-3);flex:0 0 16px}
+.row .chev svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.row.danger .main .t,.row.danger .ic{color:var(--z-danger)}
+.row.tall{min-height:64px}
+.row.static{border-bottom:0}
+
+/* 按钮 */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;height:40px;padding:0 16px;border-radius:14px;font-size:14px;font-weight:600;font-family:var(--sans);border:1px solid transparent;background:transparent;color:var(--z-text);letter-spacing:-.005em}
+.btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.btn.block{display:flex;width:100%}
+.btn.lg{height:48px;font-size:15px;border-radius:14px}
+.btn.primary{background:var(--z-accent);color:var(--z-on-accent)}
+.btn.secondary{background:var(--z-surface);border-color:var(--z-border-strong);color:var(--z-text);font-weight:500}
+.btn.ghost{color:var(--z-accent);font-weight:500;padding:0 10px}
+.btn.danger{color:var(--z-danger);font-weight:500}
+.btn.danger-fill{background:var(--z-danger);color:#fff}
+.btn[disabled],.btn.dis{background:var(--z-bg-subtle);color:var(--z-text-3);border-color:transparent;cursor:default}
+.btn.sm{height:34px;font-size:13px;padding:0 12px;border-radius:12px}
+.btn-group{display:flex;gap:8px}
+.btn-group > .btn{flex:1;min-width:0}
+
+/* chip / tag */
+.chip{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border-radius:999px;background:var(--z-bg-subtle);color:var(--z-text-2);font-size:12px;font-weight:500;white-space:nowrap}
+.chip svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.chip.acc{background:var(--z-accent-soft);color:var(--z-accent)}
+.chip.ok{background:var(--z-success-bg);color:var(--z-success)}
+.chip.warn{background:var(--z-warning-bg);color:var(--z-warning)}
+.chip.err{background:var(--z-danger-bg);color:var(--z-danger)}
+.chip.line{background:transparent;border:1px solid var(--z-border);color:var(--z-text);height:32px;padding:0 12px;font-size:12.5px}
+.chip.line.on{background:var(--z-accent-soft);border-color:var(--z-accent);color:var(--z-accent)}
+.chip.small{height:22px;font-size:11px;padding:0 8px}
+.chip .n{font-family:var(--mono);font-size:11px;opacity:.8}
+
+/* 空态 */
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:0 20px}
+.empty .art{width:48px;height:48px;border-radius:50%;background:var(--z-bg-subtle);display:flex;align-items:center;justify-content:center;color:var(--z-text-2);margin-bottom:12px}
+.empty .art svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.empty .t{font-size:15px;font-weight:600;margin-bottom:4px}
+.empty .d{font-size:13px;color:var(--z-text-2);line-height:1.55;max-width:24em}
+.empty .a{margin-top:14px}
+
+/* 骨架 */
+.sk{background:var(--z-bg-subtle);border-radius:6px;position:relative;overflow:hidden}
+.sk::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--z-surface) 65%,transparent),transparent);animation:shimmer 1.2s linear infinite}
+@keyframes shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+
+/* 分段 */
+.seg{display:flex;background:var(--z-bg-subtle);border-radius:10px;padding:3px;gap:2px}
+.seg button{flex:1;height:34px;border:0;border-radius:8px;background:transparent;color:var(--z-text-2);font-family:var(--sans);font-size:13px;font-weight:500}
+.seg button.on{background:var(--z-surface);color:var(--z-text);box-shadow:0 1px 2px rgba(17,20,24,.08)}
+
+/* 输入区 */
+.composer{margin:0 12px 8px;background:var(--z-surface);border:1px solid var(--z-border);border-radius:28px;padding:8px 8px 8px 10px}
+.composer.focus{border-color:var(--z-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--z-accent) 18%,transparent)}
+.composer .top{display:flex;align-items:flex-end;gap:4px}
+.composer .ph{flex:1;min-width:0;font-size:15px;line-height:23px;color:var(--z-text-3);padding:8px 0}
+.composer .ph.filled{color:var(--z-text)}
+.send{width:36px;height:36px;border-radius:50%;background:var(--z-accent);color:var(--z-on-accent);display:flex;align-items:center;justify-content:center;flex:0 0 36px;border:0}
+.send svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.send.dis{background:var(--z-bg-subtle);color:var(--z-text-3)}
+.send.stop{background:transparent;border:1.5px solid var(--z-danger);color:var(--z-danger)}
+.send.stop svg{fill:currentColor;stroke:none;width:12px;height:12px}
+.composer-meta{display:flex;align-items:center;gap:6px;padding:8px 12px 4px;flex-wrap:nowrap;overflow:hidden}
+
+/* 队列条 */
+.queue{display:flex;align-items:center;gap:8px;margin:0 12px 8px;padding:8px 10px;border-radius:10px;background:var(--z-bg-subtle);font-size:12.5px;color:var(--z-text-2)}
+.queue b{color:var(--z-text);font-weight:600}
+.queue .acts{margin-left:auto;display:flex;gap:10px}
+.queue .acts span{color:var(--z-accent);font-weight:500}
+
+/* 消息 */
+.msg-user{align-self:flex-end;max-width:84%;background:var(--z-accent-soft);color:var(--z-text);border-radius:20px 20px 6px 20px;padding:10px 14px;font-size:15px;line-height:23px}
+.who{font-size:11.5px;color:var(--z-text-3);margin-bottom:6px}
+.think{display:flex;align-items:center;gap:8px;height:40px;font-size:13px;color:var(--z-text-2)}
+.think .ic{width:20px;height:20px;color:var(--z-text-3)}
+.think .ic svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.think .t{flex:1;font-weight:500;color:var(--z-text-2)}
+.think .chev svg{width:16px;height:16px;stroke:var(--z-text-3);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tool{display:flex;align-items:center;gap:8px;height:42px;font-size:13px;border-top:1px solid var(--z-border);border-bottom:1px solid var(--z-border)}
+.tool .ic{width:18px;height:18px;color:var(--z-text-2);flex:0 0 18px}
+.tool .ic svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tool .n{font-weight:500;white-space:nowrap}
+.tool .p{font-family:var(--mono);font-size:11.5px;color:var(--z-text-3);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tool .d{font-family:var(--mono);font-size:11.5px;white-space:nowrap}
+.tool .d .add{color:var(--z-success)}
+.tool .d .del{color:var(--z-danger)}
+.diff{border:1px solid var(--z-border);border-radius:14px;background:var(--z-surface);overflow:hidden}
+.diff .h{display:flex;align-items:center;gap:8px;padding:12px 14px;font-size:13px}
+.diff .h .t{font-weight:600;flex:1}
+.diff .f{display:flex;align-items:center;gap:8px;padding:9px 14px;border-top:1px solid var(--z-border);font-family:var(--mono);font-size:11.5px;color:var(--z-text-2)}
+.diff .f .p{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.summary{font-family:var(--mono);font-size:11.5px;color:var(--z-text-3);font-variant-numeric:tabular-nums;letter-spacing:.01em}
+
+/* 审批 / 提问 */
+.approval{border:1px solid var(--z-border);border-radius:20px;background:var(--z-surface);padding:16px}
+.approval .h{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.approval .h .ic{width:20px;height:20px;color:var(--z-warning);flex:0 0 20px}
+.approval .h .ic svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.approval .h .t{font-size:15px;font-weight:600;flex:1}
+.cmd{background:var(--z-bg-subtle);border-radius:10px;padding:10px 12px;font-family:var(--mono);font-size:12px;line-height:19px;color:var(--z-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.approval .meta{font-size:12.5px;color:var(--z-text-2);line-height:19px;margin-top:10px}
+.approval .meta b{color:var(--z-text);font-weight:500}
+.approval .btns{display:flex;gap:8px;margin-top:14px}
+.approval .btns .btn{flex:1;height:38px;font-size:13px;padding:0 8px}
+.receipt{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--z-text-3);margin-top:12px;padding-top:10px;border-top:1px solid var(--z-border)}
+.receipt svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.approval.stale{background:var(--z-bg-subtle);border-color:var(--z-border)}
+.approval.stale .cmd{background:var(--z-surface)}
+.opt{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 12px;border:1px solid var(--z-border);border-radius:10px;font-size:14px;margin-top:8px;color:var(--z-text)}
+.opt .rad{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--z-border-strong);flex:0 0 16px;margin-left:auto}
+.opt.on{border-color:var(--z-accent);background:var(--z-accent-soft)}
+.opt.on .rad{border-color:var(--z-accent);border-width:5px}
+
+/* 进度步骤 */
+.steps{margin-top:4px}
+.step{display:flex;align-items:center;gap:10px;height:44px;font-size:14px}
+.step .st{width:20px;height:20px;flex:0 0 20px;display:flex;align-items:center;justify-content:center;color:var(--z-text-3)}
+.step .st svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.step .st.done{color:var(--z-success)}
+.step .st.cur{color:var(--z-accent)}
+.step .st .ring{width:15px;height:15px;border-radius:50%;border:2px solid var(--z-accent);border-right-color:transparent;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.step .n{flex:1;color:var(--z-text)}
+.step .n.dim{color:var(--z-text-3)}
+.step .pct{font-family:var(--mono);font-size:12px;color:var(--z-text-3);font-variant-numeric:tabular-nums}
+.step .pct.on{color:var(--z-text)}
+.bar{height:8px;border-radius:6px;background:var(--z-bg-subtle);overflow:hidden}
+.bar i{display:block;height:100%;border-radius:6px;background:var(--z-accent)}
+.bar.thin{height:4px;border-radius:6px}
+
+/* 底部弹层（在手机内） */
+.sheet-wrap{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(9,11,15,.32)}
+html[data-theme="dark"] .sheet-wrap{background:rgba(0,0,0,.5)}
+.sheet{background:var(--z-surface-raised);border-radius:28px 28px 0 0;border:1px solid var(--z-border);border-bottom:0;box-shadow:var(--z-shadow-sheet);padding:8px 20px 16px}
+.sheet .grab{width:32px;height:4px;border-radius:2px;background:var(--z-border-strong);margin:0 auto 12px}
+.sheet .sh{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.sheet .sh .t{font-size:19px;font-weight:600;flex:1;letter-spacing:-.015em}
+.mrow{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--z-border)}
+.mrow:last-child{border-bottom:0}
+.mrow .mm{flex:1;min-width:0}
+.mrow .mm .n{display:block;font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow .mm .s{display:block;font-size:12px;color:var(--z-text-3);margin-top:1px}
+.mrow .ck{width:20px;height:20px;color:var(--z-accent)}
+.mrow .ck svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.scrim-note{position:absolute;left:0;right:0;bottom:0;height:1px}
+
+/* 表单、头像、分组、浮层补充 */
+.field{border:1px solid var(--z-border);border-radius:14px;padding:7px 12px;background:var(--z-surface)}
+.field .l{font-size:11.5px;color:var(--z-text-3);line-height:16px}
+.field .v{font-size:14px;line-height:20px;color:var(--z-text);font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.field .v.plain{font-family:var(--sans)}
+.field .v.weak{color:var(--z-text-3)}
+.field .row-in{display:flex;align-items:center;gap:8px}
+.field .row-in .v{flex:1;min-width:0}
+.field.focus{border-color:var(--z-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--z-accent) 16%,transparent)}
+.field.err{border-color:var(--z-danger)}
+.avatar{width:40px;height:40px;border-radius:50%;background:var(--z-accent-soft);color:var(--z-accent);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:16px;flex:0 0 40px}
+.group-label{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--z-text-3);padding:0 2px 4px}
+.group-label svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.composer-area{flex:0 0 auto;padding-top:4px;background:var(--z-bg)}
+.pillbar{display:flex;gap:6px;padding:0 16px 6px;overflow:hidden;align-items:center}
+.scr{position:relative}
+.backbottom{position:absolute;right:16px;bottom:132px;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;background:var(--z-surface-raised);border:1px solid var(--z-border);box-shadow:var(--z-shadow);font-size:12px;font-weight:500;color:var(--z-text-2);z-index:3}
+.backbottom svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2}
+.dotbreath{width:6px;height:6px;border-radius:50%;background:var(--z-accent);animation:breathe 2.4s ease-in-out infinite;display:inline-block;vertical-align:middle}
+.scrollfade{mask-image:linear-gradient(to bottom, transparent 0, #000 18px)}
+.section-mini{font-size:11.5px;color:var(--z-text-3);padding:0 2px 6px}
+.rightnote{font-size:12px;color:var(--z-text-3);text-align:center;line-height:1.5}
+
+/* 会话列表 */
+.search{display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border-radius:999px;background:var(--z-bg-subtle);color:var(--z-text-3);font-size:14px}
+.search svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.filters{display:flex;gap:8px;overflow:hidden}
+.srow{display:flex;gap:10px;padding:12px 14px;border-bottom:1px solid var(--z-border);position:relative}
+.srow:last-child{border-bottom:0}
+.srow .st{margin-top:6px;width:6px;height:6px;border-radius:50%;flex:0 0 6px;background:transparent}
+.srow .st.run{background:var(--z-success);animation:breathe 2.4s ease-in-out infinite}
+.srow .st.wait{background:var(--z-warning)}
+.srow .sm{flex:1;min-width:0;display:block}
+.srow .t{display:block;font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.005em}
+.srow .s{display:block;font-size:12px;color:var(--z-text-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.srow .s .badge{display:inline-block;background:var(--z-warning-bg);color:var(--z-warning);border-radius:999px;padding:0 6px;font-size:11px;margin-left:4px}
+.srow .more{width:28px;height:28px;display:flex;align-items:center;justify-content:center;color:var(--z-text-3);flex:0 0 28px}
+.srow .more svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.snack{margin:0 12px 8px;background:var(--z-text);color:var(--z-bg);border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:8px;font-size:13px}
+.snack .undo{margin-left:auto;color:var(--z-accent);font-weight:600}
+html[data-theme="light"] .snack .undo{color:#9db3ff}
+
+/* 存储 */
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:10px}
+.legend div{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--z-text-2)}
+.legend i{width:7px;height:7px;border-radius:2px;flex:0 0 7px}
+.legend .v{margin-left:4px;font-family:var(--mono);font-size:11.5px;color:var(--z-text-3)}
+.stackbar{display:flex;height:8px;border-radius:6px;overflow:hidden;background:var(--z-bg-subtle)}
+.stackbar i{height:100%}
+
+/* 组件画廊 */
+.gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:6px}
+.gal{background:var(--paper);padding:20px;min-width:0}
+.gal .lab{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px}
+.gal .lab .n{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;color:var(--ink-2)}
+.gal .lab .c{font-family:var(--mono);font-size:10px;color:var(--ink-3);white-space:nowrap}
+.gal .stage{background:var(--z-bg);border:1px solid var(--z-border);border-radius:14px;padding:16px;color:var(--z-text)}
+.gal .stage.surface{background:var(--z-surface)}
+.gal .desc{margin-top:12px;font-size:12.5px;color:var(--ink-2);line-height:1.62}
+.gal .desc b{color:var(--ink);font-weight:600}
+.gal .desc code{font-family:var(--mono);font-size:11px;color:var(--ink)}
+.gal.wide{grid-column:1 / -1}
+.row-demo{display:flex;flex-direction:column;gap:10px}
+.spin{width:16px;height:16px;border-radius:50%;border:2px solid color-mix(in srgb,currentColor 25%,transparent);border-top-color:currentColor;animation:spin 1s linear infinite;flex:0 0 16px}
+.stage-label{font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--z-text-3);margin:0 0 8px}
+.demo-line{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+
+/* 页面说明 */
+.pagenotes{margin-top:56px;display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.pagenotes > div{background:var(--paper);padding:16px 18px}
+.pagenotes h4{margin:0 0 8px;font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);font-weight:400}
+.pagenotes ul{margin:0;padding-left:16px;font-size:13px;color:var(--ink-2);line-height:1.7}
+.pagenotes li{margin:2px 0}
+.pagenotes li b{color:var(--ink);font-weight:600}
+.state-chips{display:flex;flex-wrap:wrap;gap:6px}
+.state-chips span{font-family:var(--mono);font-size:10.5px;border:1px solid var(--rule-2);color:var(--ink-2);padding:2px 7px;border-radius:2px;white-space:nowrap}
+
+/* 主题开关 */
+.toggle{position:fixed;top:20px;right:24px;z-index:20;display:flex;align-items:center;gap:8px;background:var(--paper-2);border:1px solid var(--rule-2);border-radius:999px;padding:6px 12px 6px 8px;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);cursor:pointer}
+.toggle .sw{width:22px;height:22px;border-radius:50%;background:var(--ink);display:block;position:relative}
+.toggle .sw::after{content:"";position:absolute;inset:5px 5px 5px 9px;border-radius:50%;background:var(--paper)}
+html[data-theme="dark"] .toggle .sw::after{inset:5px;border-radius:50%;background:transparent;box-shadow:inset 0 0 0 2px var(--paper)}
+
+/* 响应式 */
+@media (max-width:1180px){
+  .shell{padding:0 24px;gap:0;display:block}
+  .rail{position:static;width:auto;height:auto;border-right:0;border-bottom:1px solid var(--rule);padding:20px 0 0;flex-direction:column}
+  .rail nav{flex-direction:row;flex-wrap:wrap;gap:0 4px;padding-bottom:12px}
+  .rail nav a{border-bottom:0;padding:6px 10px 6px 0;font-size:12.5px}
+  .rail nav a .n{width:20px;flex-basis:20px}
+  .rail .rail-foot{display:none}
+  .masthead{padding-top:40px}
+  .sec{padding-top:56px}
+}
+@media (max-width:900px){
+  .shell{padding:0 16px}
+  .sec-head{grid-template-columns:1fr;gap:8px}
+  .sec-head .idx{padding-top:0}
+  .type-row{grid-template-columns:1fr;gap:8px}
+  .device{width:100%}
+  .phone{width:100%;border-radius:36px}
+  .toggle{top:12px;right:12px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important}
+}
+/* 统一处理 hairline 网格的空单元格：用逐格描边代替 gap 底色 */
+.swatches,.icon-grid,.pagenotes,.gallery{background:transparent;border:0;border-top:1px solid var(--rule);border-left:1px solid var(--rule);gap:0}
+.swatches > *,.icon-grid > *,.pagenotes > *,.gallery > .gal{border-right:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.gallery > .gal,.pagenotes > div{background:var(--paper)}
+
+</style>
+</head>
+<body>
+
+<!-- ============ SVG 图标精灵（Material 风格线性，24 网格） ============ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-engine" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 7V5m10 2V5M7 17v2m10-2v2M7 12h3m4 0h3"/></symbol>
+  <symbol id="i-forum" viewBox="0 0 24 24"><path d="M4 6h16v9H9l-5 4V6z"/><path d="M8 10h8M8 13h5"/></symbol>
+  <symbol id="i-newchat" viewBox="0 0 24 24"><path d="M4 6h11v9H8l-4 3V6z"/><path d="M18 4v6M15 7h6"/></symbol>
+  <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 6.5-7 8-4-1.5-7-4-7-8V6l7-3z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .9-1 1.6v.3"/><circle cx="12" cy="17" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-storage" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M8 16h3"/><circle cx="16" cy="16" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-rescue" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4-3 6.5-7 8-4-1.5-7-4-7-8V6l7-3z"/><path d="M12 9v6M9 12h6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/></symbol>
+  <symbol id="i-wifi-off" viewBox="0 0 24 24"><path d="M4 9a13 13 0 0 1 5-2.4M15 6.8A13 13 0 0 1 20 9M7 12.5a9 9 0 0 1 2.5-1.3M14 11.4a9 9 0 0 1 3 1.1"/><circle cx="12" cy="18" r="1.2" fill="currentColor" stroke="none"/><path d="M4 4l16 16"/></symbol>
+  <symbol id="i-think" viewBox="0 0 24 24"><path d="M9 20v-3.2A6.5 6.5 0 1 1 18 11"/><path d="M8 11.5c0-1.6 1.2-2.5 2.4-2.5s2.1.9 2.1 2c0 2-3 2.2-3 4"/><circle cx="9.4" cy="18.4" r=".8" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l2.5 2L7 14M12 14h5"/></symbol>
+  <symbol id="i-diff" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 13h6M12 10v6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V5H5v11h3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l8.5 15h-17L12 4z"/><path d="M12 10v4.2"/><circle cx="12" cy="17" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-err" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 8v5"/><circle cx="12" cy="16.2" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3V6z"/></symbol>
+  <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c1.2-3.5 3.8-5 7-5s5.8 1.5 7 5"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H21M18 12v3M15 12v2.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M3 12s3.3-5.5 9-5.5S21 12 21 12s-3.3 5.5-9 5.5S3 12 3 12z"/><circle cx="12" cy="12" r="2.4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l11 7-11 7V5z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6l-1 5 3 3H7l3-3-1-5z"/><path d="M12 12v8"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 14v5h14v-5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></symbol>
+</defs></svg>
+
+<button class="toggle" id="themeToggle" aria-label="切换明暗主题"><span class="sw"></span><span id="themeLabel">Light</span></button>
+
+<div class="shell">
+  <aside class="rail">
+    <div class="brand"><b>Z-mo</b><span>Design Baseline</span></div>
+    <nav id="railNav">
+      <a href="#s0"><span class="n">00</span>定位与原则</a>
+      <a href="#s1"><span class="n">01</span>色彩</a>
+      <a href="#s2"><span class="n">02</span>字阶</a>
+      <a href="#s3"><span class="n">03</span>间距 · 圆角 · 层级</a>
+      <a href="#s4"><span class="n">04</span>图标 · 动效</a>
+      <a href="#s5"><span class="n">05</span>组件规格</a>
+      <a href="#s6"><span class="n">06</span>关键页面稿</a>
+      <a href="#s7"><span class="n">07</span>跨页规则</a>
+      <a href="#s8"><span class="n">08</span>验收清单</a>
+      <a href="#s9"><span class="n">09</span>取舍与待确认</a>
+    </nav>
+    <div class="rail-foot">
+      v1.0 · 2026-12-27<br>
+      390 × 844 dp 基准<br>
+      Flutter · Material 3
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="masthead">
+      <div class="eyebrow">
+        <span class="tag">Design Baseline</span>
+        <span>Z-mo · ZCode Android 本机版</span>
+        <span>com.zcode.mobile</span>
+      </div>
+      <h1>克制的仪表盘，<br><em>为拇指重新定价。</em></h1>
+      <p class="lede">一份可直接照着实现的手机端设计基线：中性底 + 细描边 + 单点靛蓝，信息密度对齐桌面端，触控与阅读节奏对齐手机。覆盖 tokens、12 个基础组件、8 个关键页面与验收口径。</p>
+      <dl class="meta-grid">
+        <div><dt>平台</dt><dd>Flutter · Material 3<br><span class="mono">Android API 29+</span></dd></div>
+        <div><dt>画布</dt><dd>竖屏 360–430dp<br><span class="mono">稿面 390 × 844</span></dd></div>
+        <div><dt>主题</dt><dd>浅色 / 深色 / 跟随系统<br><span class="mono">单一强调色</span></dd></div>
+        <div><dt>约束</dt><dd>不引入桌面组件<br>不使用 DSH Go 品牌资产</dd></div>
+        <div><dt>配套</dt><dd><span class="mono">zmo-design-baseline.md</span></dd></div>
+      </dl>
+    </header>
+
+    <!-- ================= 00 定位 ================= -->
+    <section class="sec" id="s0">
+      <div class="sec-head">
+        <div class="idx">00 / 09</div>
+        <div>
+          <h2>设计定位</h2>
+          <p>产品是"口袋里能跑 Agent 的工作台"，界面首先是仪表，其次才是聊天框。三个原则决定所有取舍：状态永远可见、占用先说清、出错必有出口。</p>
+        </div>
+      </div>
+      <div class="pagenotes" style="margin-top:0">
+        <div>
+          <h4>气质 / Character</h4>
+          <ul>
+            <li><b>中性底 + 细描边</b>：页面底 <span class="mono">#F5F6F8</span>，卡片纯白，1px 描边承担 90% 分隔。</li>
+            <li><b>单点强调</b>：靛蓝 <span class="mono">#2F55D4</span> 只给主操作、选中态、进度与链接。</li>
+            <li><b>密度对齐桌面</b>：15/23 正文、13/18 辅助、等宽数字，信息不靠字号放大来表达层级。</li>
+            <li><b>零装饰</b>：不做玻璃、渐变铺底、插画空态与循环动画（呼吸点除外）。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>明暗策略 / Theme</h4>
+          <ul>
+            <li>两套完整 token，不做纯反色；默认跟随系统，设置内三选。</li>
+            <li>深色页面底 <span class="mono">#0E1013</span>，卡片 <span class="mono">#171B21</span>，靠提亮与描边分层，<b>不用阴影</b>。</li>
+            <li>深色主按钮是"亮蓝底 + 深色字"，避免大块高亮刺眼。</li>
+            <li>语义色在明暗下各自取对比达标值，不共用同一 hex。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>与参考对象的关系</h4>
+          <ul>
+            <li>取桌面端：表面层级、字阶角色、圆角嵌套、克制阴影、90–340ms 动效。</li>
+            <li>取 DSH Go：状态胶囊、对话分块（思考/工具/diff/摘要）、审批三操作、空态"一句 + 一个按钮"。</li>
+            <li>不取：桌面三栏、玻璃模糊、六套配色、壁纸染色、品牌吉祥物与图标字体。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 01 色彩 ================= -->
+    <section class="sec" id="s1">
+      <div class="sec-head">
+        <div class="idx">01 / 09</div>
+        <div>
+          <h2>色彩</h2>
+          <p>同一套语义角色在明暗两套主题下各有一组值。页面只用语义角色，不写裸色；语义色只表达真实语义。右上角切换明暗可对照。</p>
+        </div>
+      </div>
+
+      <div class="sub"><span class="k">Light</span><h3>浅色基础色板</h3><span class="rule"></span></div>
+      <div class="swatches">
+        <div class="sw"><div class="swatch" style="background:#f5f6f8"></div><div class="body"><span class="name">bg</span><span class="hex">#F5F6F8</span><div class="use">页面底、抽屉底</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#edeff3"></div><div class="body"><span class="name">bgSubtle</span><span class="hex">#EDEFF3</span><div class="use">代码块、输入内衬、骨架</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#ffffff;box-shadow:inset 0 0 0 1px #e2e5eb"></div><div class="body"><span class="name">surface</span><span class="hex">#FFFFFF</span><div class="use">卡片、列表、顶栏</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#e2e5eb"></div><div class="body"><span class="name">border</span><span class="hex">#E2E5EB</span><div class="use">默认分隔与描边</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#c9cfd9"></div><div class="body"><span class="name">borderStrong</span><span class="hex">#C9CFD9</span><div class="use">次要按钮描边</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#111418"></div><div class="body"><span class="name">text</span><span class="hex">#111418</span><div class="use">正文与标题</div><span class="contrast">对白 17.9:1</span></div></div>
+        <div class="sw"><div class="swatch" style="background:#525a67"></div><div class="body"><span class="name">textSecondary</span><span class="hex">#525A67</span><div class="use">说明与副标题</div><span class="contrast">对白 7.4:1</span></div></div>
+        <div class="sw"><div class="swatch" style="background:#878f9d"></div><div class="body"><span class="name">textTertiary</span><span class="hex">#878F9D</span><div class="use">占位符、时间戳</div><span class="contrast">对白 3.6:1 · 仅 12sp 元信息</span></div></div>
+        <div class="sw"><div class="swatch" style="background:#2f55d4"></div><div class="body"><span class="name">accent</span><span class="hex">#2F55D4</span><div class="use">主操作、链接、选中</div><span class="contrast">对白 5.9:1</span></div></div>
+        <div class="sw"><div class="swatch" style="background:#ebeffc"></div><div class="body"><span class="name">accentSoft</span><span class="hex">#EBEFFC</span><div class="use">选中底、进行中胶囊</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#2545b0"></div><div class="body"><span class="name">accentPressed</span><span class="hex">#2545B0</span><div class="use">按下态</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#147f44"></div><div class="body"><span class="name">success</span><span class="hex">#147F44</span><div class="use">运行中、通过</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#e6f4ec"></div><div class="body"><span class="name">successSurface</span><span class="hex">#E6F4EC</span><div class="use">成功底 / 胶囊</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#97600b"></div><div class="body"><span class="name">warning</span><span class="hex">#97600B</span><div class="use">空间不足、离线</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#fbf0da"></div><div class="body"><span class="name">warningSurface</span><span class="hex">#FBF0DA</span><div class="use">警告底</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#c02a2a"></div><div class="body"><span class="name">danger</span><span class="hex">#C02A2A</span><div class="use">异常、失败、删除</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#fbeae9"></div><div class="body"><span class="name">dangerSurface</span><span class="hex">#FBEAE9</span><div class="use">危险底</div></div></div>
+      </div>
+
+      <div class="sub"><span class="k">Dark</span><h3>深色基础色板</h3><span class="rule"></span></div>
+      <div class="swatches">
+        <div class="sw"><div class="swatch" style="background:#0e1013"></div><div class="body"><span class="name">bg</span><span class="hex">#0E1013</span><div class="use">页面底（非纯黑）</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#15181d"></div><div class="body"><span class="name">bgSubtle</span><span class="hex">#15181D</span><div class="use">代码块、输入内衬</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#171b21"></div><div class="body"><span class="name">surface</span><span class="hex">#171B21</span><div class="use">卡片、列表、顶栏</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#1e232b"></div><div class="body"><span class="name">surfaceRaised</span><span class="hex">#1E232B</span><div class="use">弹层、菜单</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#272d37"></div><div class="body"><span class="name">border</span><span class="hex">#272D37</span><div class="use">默认分隔与描边</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#3a424e"></div><div class="body"><span class="name">borderStrong</span><span class="hex">#3A424E</span><div class="use">次要按钮描边</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#e9ecf1"></div><div class="body"><span class="name">text</span><span class="hex">#E9ECF1</span><div class="use">正文与标题</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#a6aebb"></div><div class="body"><span class="name">textSecondary</span><span class="hex">#A6AEBB</span><div class="use">说明与副标题</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#737c8b"></div><div class="body"><span class="name">textTertiary</span><span class="hex">#737C8B</span><div class="use">占位符、时间戳</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#8aa2ff"></div><div class="body"><span class="name">accent</span><span class="hex">#8AA2FF</span><div class="use">主操作字/图标、链接</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#1b2338"></div><div class="body"><span class="name">accentSoft</span><span class="hex">#1B2338</span><div class="use">选中底、进行中胶囊</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#54c97c"></div><div class="body"><span class="name">success</span><span class="hex">#54C97C</span><div class="use">运行中、通过</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#12291c"></div><div class="body"><span class="name">successSurface</span><span class="hex">#12291C</span><div class="use">成功底</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#e8b25c"></div><div class="body"><span class="name">warning</span><span class="hex">#E8B25C</span><div class="use">空间/离线</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#2a2113"></div><div class="body"><span class="name">warningSurface</span><span class="hex">#2A2113</span><div class="use">警告底</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#ff7369"></div><div class="body"><span class="name">danger</span><span class="hex">#FF7369</span><div class="use">异常、失败</div></div></div>
+        <div class="sw"><div class="swatch" style="background:#2c1616"></div><div class="body"><span class="name">dangerSurface</span><span class="hex">#2C1616</span><div class="use">危险底</div></div></div>
+      </div>
+
+      <div class="sub"><span class="k">State Map</span><h3>状态映射</h3><span class="rule"></span></div>
+      <table class="spec">
+        <thead><tr><th>状态</th><th>顶栏胶囊</th><th>底色 / 文字</th><th>出现位置</th></tr></thead>
+        <tbody>
+          <tr><td>准备中</td><td>准备中 62%</td><td>accentSoft / accent，点呼吸</td><td>首启准备页、首页</td></tr>
+          <tr><td>启动中</td><td>启动中</td><td>accentSoft / accent，点呼吸</td><td>首页、对话页</td></tr>
+          <tr><td>运行中</td><td>运行中</td><td>successSurface / success</td><td>顶栏常驻、引擎页</td></tr>
+          <tr><td>已停止</td><td>已停止</td><td>bgSubtle / textSecondary</td><td>首页、引擎页</td></tr>
+          <tr><td>异常</td><td>异常</td><td>dangerSurface / danger</td><td>顶栏、首页、提示条</td></tr>
+          <tr><td>离线</td><td>—（走提示条）</td><td>warningSurface / warning</td><td>对话页、输入区上方</td></tr>
+          <tr><td>待审批</td><td>等待你确认 1</td><td>warningSurface / warning</td><td>输入区上方、会话列表</td></tr>
+        </tbody>
+      </table>
+      <p class="note"><b>对比度口径：</b>正文/标题对底 ≥ 7:1；辅助文字 ≥ 4.5:1；textTertiary 仅 12sp 元信息且不单独承载语义；状态不能只靠颜色，必须配文字。</p>
+    </section>
+
+    <!-- ================= 02 字阶 ================= -->
+    <section class="sec" id="s2">
+      <div class="sec-head">
+        <div class="idx">02 / 09</div>
+        <div>
+          <h2>字阶</h2>
+          <p>系统字体，不打包中文；技术信息用等宽 + 表格数字。八个角色覆盖全部界面，字号三档只缩放字号不缩放间距。</p>
+        </div>
+      </div>
+      <div class="type-spec">
+        <div class="type-row">
+          <div class="label"><b>type.display</b>28 / 36 · 600<br>首启标题、救援页</div>
+          <div class="sample t-display">在手机上运行 ZCode</div>
+        </div>
+        <div class="type-row">
+          <div class="label"><b>type.h1</b>24 / 32 · 600<br>页面标题</div>
+          <div class="sample t-h1">检查这台设备</div>
+        </div>
+        <div class="type-row">
+          <div class="label"><b>type.h2</b>19 / 26 · 600<br>区块 / 弹层标题</div>
+          <div class="sample t-h2">选择模型</div>
+        </div>
+        <div class="type-row">
+          <div class="label"><b>type.title</b>16 / 22 · 600<br>卡片与顶栏标题</div>
+          <div class="sample t-title">本机引擎</div>
+        </div>
+        <div class="type-row">
+          <div class="label"><b>type.body</b>15 / 23 · 400<br>正文、消息、表单</div>
+          <div class="sample t-body" style="max-width:30em">运行时已就绪，可以开始输入。Agent 会在本机执行工具，涉及写入的步骤会先向你确认。</div>
+        </div>
+        <div class="type-row">
+          <div class="label"><b>type.label</b>13 / 18 · 500<br>按钮、副标题、胶囊</div>
+          <div class="sample t-label">保存并生效 · 待确认 1 · 运行中</div>
+        </div>
+        <div class="type-row">
+          <div class="label"><b>type.caption</b>12 / 17 · 400<br>时间戳、脚注</div>
+          <div class="sample t-caption">3 分钟前 · 账号模型 · 解包后约占 300MB</div>
+        </div>
+        <div class="type-row">
+          <div class="label"><b>type.mono</b>13 / 20 · 400<br>命令、路径、统计</div>
+          <div class="sample t-mono">flutter test test/approval_state_test.dart · 8.2K tokens · 01:24</div>
+        </div>
+      </div>
+      <p class="note" style="margin-top:18px"><b>字号三档：</b>标准 1.0 / 大 1.15 / 特大 1.3，只作用于 type.* 角色；1.3 倍下 360dp 不横向滚动，按钮组允许纵向堆叠，首页指标行由三列降为两列。</p>
+    </section>
+
+    <!-- ================= 03 间距 · 圆角 · 层级 ================= -->
+    <section class="sec" id="s3">
+      <div class="sec-head">
+        <div class="idx">03 / 09</div>
+        <div>
+          <h2>间距 · 圆角 · 层级</h2>
+          <p>4dp 栅格，页面左右边距 16，卡片内 16，列表行 56/72。圆角只用六档，按嵌套递减；层级靠表面与描边，不靠阴影。</p>
+        </div>
+      </div>
+
+      <div class="sub"><span class="k">Spacing</span><h3>间距刻度</h3><span class="rule"></span></div>
+      <div class="scale-list">
+        <div class="scale-row"><span class="k">space.2</span><span class="v">2</span><span class="bar" style="width:2px"></span></div>
+        <div class="scale-row"><span class="k">space.4</span><span class="v">4</span><span class="bar" style="width:4px"></span></div>
+        <div class="scale-row"><span class="k">space.8</span><span class="v">8</span><span class="bar" style="width:8px"></span></div>
+        <div class="scale-row"><span class="k">space.12</span><span class="v">12</span><span class="bar" style="width:12px"></span></div>
+        <div class="scale-row"><span class="k">space.16</span><span class="v">16</span><span class="bar" style="width:16px"></span></div>
+        <div class="scale-row"><span class="k">space.20</span><span class="v">20</span><span class="bar" style="width:20px"></span></div>
+        <div class="scale-row"><span class="k">space.24</span><span class="v">24</span><span class="bar" style="width:24px"></span></div>
+        <div class="scale-row"><span class="k">space.32</span><span class="v">32</span><span class="bar" style="width:32px"></span></div>
+        <div class="scale-row"><span class="k">space.40</span><span class="v">40</span><span class="bar" style="width:40px"></span></div>
+      </div>
+      <table class="spec" style="margin-top:22px">
+        <thead><tr><th>场景</th><th>规格</th><th>说明</th></tr></thead>
+        <tbody>
+          <tr><td>页面边距</td><td>16（叙事页 20）</td><td>左右一致；弹层与抽屉内 20</td></tr>
+          <tr><td>顶栏</td><td>56 高</td><td>右侧最多 2 个 44 触控盒图标</td></tr>
+          <tr><td>卡片</td><td>padding 16，卡间距 12</td><td>卡内条目 12 分隔，不用分割线</td></tr>
+          <tr><td>列表项</td><td>56 / 72</td><td>分割线 inset 56 或 16，最后一行不画</td></tr>
+          <tr><td>输入区</td><td>左右 12，距安全区 8</td><td>输入条 48–120（6 行封顶）</td></tr>
+          <tr><td>触控</td><td>≥ 48 × 48（最小 44）</td><td>相邻可点元素间距 ≥ 8</td></tr>
+        </tbody>
+      </table>
+
+      <div class="sub"><span class="k">Radius</span><h3>圆角六档</h3><span class="rule"></span></div>
+      <div class="radius-grid">
+        <div class="radius-cell"><div class="box" style="border-radius:6px"></div><div class="k">radius.xs · 6</div><div class="u">行内代码、角标、进度端头</div></div>
+        <div class="radius-cell"><div class="box" style="border-radius:10px"></div><div class="k">radius.sm · 10</div><div class="u">Chip、工具图标底、代码块</div></div>
+        <div class="radius-cell"><div class="box" style="border-radius:14px"></div><div class="k">radius.md · 14</div><div class="u">卡片、输入框、按钮</div></div>
+        <div class="radius-cell"><div class="box" style="border-radius:20px"></div><div class="k">radius.lg · 20</div><div class="u">用户气泡、审批卡、分组卡</div></div>
+        <div class="radius-cell"><div class="box" style="border-radius:28px"></div><div class="k">radius.xl · 28</div><div class="u">输入条、弹层顶部、对话框</div></div>
+        <div class="radius-cell"><div class="box" style="border-radius:999px"></div><div class="k">radius.pill</div><div class="u">状态/模型胶囊、标签、发送键</div></div>
+      </div>
+      <p class="note" style="margin-top:12px">嵌套规则：卡片（14）内控件用 10，10 内用 6；胶囊只给状态与标签，不因"重要"而用更大圆角。</p>
+
+      <div class="sub"><span class="k">Elevation</span><h3>表面层级与描边</h3><span class="rule"></span></div>
+      <div class="elev-grid">
+        <div class="elev"><div class="cap">L0 · 页面底</div><div class="t">bg</div><div class="d">无描边、无阴影，页面根节点</div></div>
+        <div class="elev"><div class="cap">L1 · 卡片 / 列表</div><div class="t">surface + 1px border</div><div class="d">浅深两套都无阴影，层级靠表面差</div></div>
+        <div class="elev raised"><div class="cap">L2 · 浮层</div><div class="t">surfaceRaised + 阴影</div><div class="d">浅色：0 8 24 / 8%；深色：仅描边，无阴影</div></div>
+        <div class="elev" style="border-color:var(--z-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--z-accent) 20%,transparent)"><div class="cap">Focus · 焦点</div><div class="t">accent 外环</div><div class="d">2px 20% 外环 + 1px accent 描边</div></div>
+      </div>
+      <p class="note" style="margin-top:12px">禁止：彩色投影、玻璃模糊、渐变铺底、用大面积阴影造层级。首启页允许一层 accent 4% 的极淡径向光，仅作装饰。</p>
+    </section>
+
+    <!-- ================= 04 图标 · 动效 ================= -->
+    <section class="sec" id="s4">
+      <div class="sec-head">
+        <div class="idx">04 / 09</div>
+        <div>
+          <h2>图标与动效</h2>
+          <p>统一 Material 线性图标，只经角色常量使用；动效 90–340ms，短、直接、不复述状态。减少动态时全部归零。</p>
+        </div>
+      </div>
+
+      <div class="sub"><span class="k">Icons</span><h3>角色映射</h3><span class="rule"></span></div>
+      <div class="icon-grid">
+        <div class="icon-cell"><svg><use href="#i-engine"/></svg><span class="n">engine</span><span class="u">引擎 / 运行时</span></div>
+        <div class="icon-cell"><svg><use href="#i-forum"/></svg><span class="n">sessions</span><span class="u">会话</span></div>
+        <div class="icon-cell"><svg><use href="#i-newchat"/></svg><span class="n">newChat</span><span class="u">新对话</span></div>
+        <div class="icon-cell"><svg><use href="#i-tune"/></svg><span class="n">model</span><span class="u">模型 / 深度</span></div>
+        <div class="icon-cell"><svg><use href="#i-shield"/></svg><span class="n">approval</span><span class="u">审批</span></div>
+        <div class="icon-cell"><svg><use href="#i-help"/></svg><span class="n">question</span><span class="u">提问</span></div>
+        <div class="icon-cell"><svg><use href="#i-storage"/></svg><span class="n">storage</span><span class="u">存储</span></div>
+        <div class="icon-cell"><svg><use href="#i-rescue"/></svg><span class="n">rescue</span><span class="u">救援</span></div>
+        <div class="icon-cell"><svg><use href="#i-settings"/></svg><span class="n">settings</span><span class="u">设置</span></div>
+        <div class="icon-cell"><svg><use href="#i-wifi-off"/></svg><span class="n">offline</span><span class="u">离线</span></div>
+        <div class="icon-cell"><svg><use href="#i-think"/></svg><span class="n">thinking</span><span class="u">思考块</span></div>
+        <div class="icon-cell"><svg><use href="#i-terminal"/></svg><span class="n">tool</span><span class="u">工具调用</span></div>
+        <div class="icon-cell"><svg><use href="#i-diff"/></svg><span class="n">diff</span><span class="u">改动</span></div>
+        <div class="icon-cell"><svg><use href="#i-clock"/></svg><span class="n">time</span><span class="u">时间戳</span></div>
+        <div class="icon-cell"><svg><use href="#i-key"/></svg><span class="n">credential</span><span class="u">凭据 / Key</span></div>
+        <div class="icon-cell"><svg><use href="#i-lock"/></svg><span class="n">readonly</span><span class="u">只读 / 救援</span></div>
+      </div>
+      <p class="note" style="margin-top:12px">尺寸：行内 16 / 列表 20 / 按钮 18 / 顶栏 24；激活态才用 filled。纯图标按钮必须有 <span class="mono">tooltip</span> 与语义标签。</p>
+
+      <div class="sub"><span class="k">Motion</span><h3>时长与红线</h3><span class="rule"></span></div>
+      <div class="motion-grid">
+        <div class="motion-demo"><div class="cap"><span>motion.standard</span><span>240ms</span></div><div class="track"><i class="fill"></i></div></div>
+        <div class="motion-demo"><div class="cap"><span>motion.breath</span><span>2400ms</span></div><div class="breath"><i></i><span>运行中状态点</span></div></div>
+      </div>
+      <table class="spec motion-table" style="margin-top:18px">
+        <thead><tr><th>token</th><th>时长</th><th>用途</th></tr></thead>
+        <tbody>
+          <tr><td>motion.press</td><td>90ms</td><td>按压缩放 0.98、水波起点</td></tr>
+          <tr><td>motion.quick</td><td>160ms</td><td>淡入淡出、图标切换、复制成功</td></tr>
+          <tr><td>motion.standard</td><td>240ms</td><td>列表项进出、小块展开、胶囊内容替换</td></tr>
+          <tr><td>motion.collapse</td><td>280ms</td><td>思考块 / 工具行折叠（大块高度变化）</td></tr>
+          <tr><td>motion.emphasized</td><td>340ms</td><td>抽屉落位、弹层进出、胶囊变形</td></tr>
+          <tr><td>motion.route</td><td>300ms</td><td>页面 push / pop</td></tr>
+          <tr><td>motion.breath</td><td>2400ms</td><td>运行中状态点、准备进度点</td></tr>
+        </tbody>
+      </table>
+      <p class="note" style="margin-top:12px"><b>红线：</b>不用回弹曲线、不做视差与循环装饰、动画不引起布局抖动；减少动态时全部时长归 0，呼吸点变静态；流式正文不用打字光标，等待用呼吸点。</p>
+    </section>
+
+    <!-- ================= 05 组件 ================= -->
+    <section class="sec" id="s5">
+      <div class="sec-head">
+        <div class="idx">05 / 09</div>
+        <div>
+          <h2>基础组件</h2>
+          <p>12 个组件覆盖全部页面。页面只做组合，不新造控件；下面每一格都是可落地的规格，含变体与禁用/加载态。</p>
+        </div>
+      </div>
+
+      <div class="gallery">
+        <!-- 状态胶囊 -->
+        <div class="gal">
+          <div class="lab"><span class="n">ZmoStatusCapsule</span><span class="c">H 26 · pill · dot 6</span></div>
+          <div class="stage">
+            <div class="demo-line">
+              <span class="caps run"><i></i>运行中</span>
+              <span class="caps start"><i></i>准备中 62%</span>
+              <span class="caps"><i></i>已停止</span>
+              <span class="caps err"><i></i>异常</span>
+              <span class="caps warn"><i></i>离线</span>
+            </div>
+          </div>
+          <div class="desc"><b>点 + 文案 + 可选百分比</b>，12/500，内边距 10。启动与准备中点呼吸 2400ms；触控盒扩到 44 高，点击进引擎页。</div>
+        </div>
+
+        <!-- 提示条 -->
+        <div class="gal">
+          <div class="lab"><span class="n">ZmoBanner</span><span class="c">radius 14 · padding 12</span></div>
+          <div class="stage">
+            <div class="row-demo">
+              <div class="banner"><svg><use href="#i-storage"/></svg><span class="txt">可用空间不足 1 GB，发送已被拦截</span><button class="act">清理</button></div>
+              <div class="banner warn"><svg><use href="#i-wifi-off"/></svg><span class="txt">当前离线，模型不可用</span><button class="act">重试</button></div>
+              <div class="banner info"><svg><use href="#i-engine"/></svg><span class="txt">引擎启动中，可先浏览会话</span></div>
+            </div>
+          </div>
+          <div class="desc"><b>同屏最多一条</b>，优先级：空间不足 &gt; 引擎异常 &gt; 离线 &gt; 只读。恢复后自动消失。</div>
+        </div>
+
+        <!-- 卡片 -->
+        <div class="gal">
+          <div class="lab"><span class="n">ZmoCard</span><span class="c">radius 14 · border 1px · pad 16</span></div>
+          <div class="stage">
+            <div class="card">
+              <div class="card-h"><span class="ic"><svg><use href="#i-engine"/></svg></span><span class="t">本机引擎</span><span class="v">运行中</span></div>
+              <div class="gap10"></div>
+              <div style="font-size:24px;font-weight:600;line-height:32px;letter-spacing:-.02em">运行中</div>
+              <div class="muted" style="margin-top:2px">已运行 12 分钟 · 前台服务保活中</div>
+              <div class="gap12"></div>
+              <div class="kpi">
+                <div><div class="k">运行时长</div><div class="v">12:04</div></div>
+                <div><div class="k">运行时</div><div class="v">4.2.0</div></div>
+                <div><div class="k">占用</div><div class="v">312 MB</div></div>
+              </div>
+              <div class="gap14"></div>
+              <div class="btn-group"><span class="btn secondary sm">重启</span><span class="btn ghost sm">查看日志</span></div>
+            </div>
+          </div>
+          <div class="desc">无阴影，<b>标题行 + 主状态 + 说明 + 指标 + 操作</b>。指标数字用等宽，360dp 时降为两列。</div>
+        </div>
+
+        <!-- 列表项 -->
+        <div class="gal">
+          <div class="lab"><span class="n">ZmoListRow</span><span class="c">56 / 72 · divider inset</span></div>
+          <div class="stage surface" style="padding:0;overflow:hidden">
+            <div class="rows" style="border:0;border-radius:0">
+              <div class="row">
+                <span class="ic"><svg><use href="#i-engine"/></svg></span>
+                <span class="main"><span class="t">引擎详情</span></span>
+                <span class="val">运行中</span><span class="chev"><svg><use href="#i-chev"/></svg></span>
+              </div>
+              <div class="row">
+                <span class="ic"><svg><use href="#i-storage"/></svg></span>
+                <span class="main"><span class="t">存储与空间</span></span>
+                <span class="val">1.8 GB 可用</span><span class="chev"><svg><use href="#i-chev"/></svg></span>
+              </div>
+              <div class="row tall">
+                <span class="main"><span class="t">重构审批卡片的状态机</span><span class="s">3 分钟前 · 运行中 · 第 3 步</span></span>
+                <span class="more" style="color:var(--z-text-3)"><svg width="18" height="18"><use href="#i-more"/></svg></span>
+              </div>
+              <div class="row danger">
+                <span class="ic"><svg><use href="#i-x"/></svg></span>
+                <span class="main"><span class="t">删除会话</span><span class="s">工作区文件不受影响</span></span>
+              </div>
+            </div>
+          </div>
+          <div class="desc">设置行右值 + chevron；会话行 72 带状态点与预览；危险行仅危险文字，点击后仍要二次确认。</div>
+        </div>
+
+        <!-- 按钮 -->
+        <div class="gal">
+          <div class="lab"><span class="n">Buttons</span><span class="c">48 / 40 · radius 14</span></div>
+          <div class="stage">
+            <div class="row-demo">
+              <span class="btn primary lg block">继续</span>
+              <div class="btn-group"><span class="btn secondary">重新检查</span><span class="btn secondary">测试连接</span></div>
+              <div class="demo-line">
+                <span class="btn ghost">跳过</span>
+                <span class="btn danger">拒绝</span>
+                <span class="btn secondary dis">已禁用</span>
+                <span class="btn primary dis" style="min-width:96px"><span class="spin"></span>保存中</span>
+              </div>
+            </div>
+          </div>
+          <div class="desc"><b>同屏一个 primary</b>；加载时宽度不变；禁用不用整体透明度，填充降到 12% + 三级文字。</div>
+        </div>
+
+        <!-- 标签 -->
+        <div class="gal">
+          <div class="lab"><span class="n">ZmoTag / FilterChip</span><span class="c">24 / 32 · pill</span></div>
+          <div class="stage">
+            <div class="row-demo">
+              <div class="demo-line">
+                <span class="chip">Hy4.1-flash</span>
+                <span class="chip acc">账号</span>
+                <span class="chip ok">已连接</span>
+                <span class="chip warn">部分工具不可用</span>
+                <span class="chip err">已失效</span>
+              </div>
+              <div class="demo-line">
+                <span class="chip line on">全部 <span class="n">12</span></span>
+                <span class="chip line">运行中 <span class="n">1</span></span>
+                <span class="chip line">待处理 <span class="n">2</span></span>
+                <span class="chip line">未读 <span class="n">3</span></span>
+              </div>
+            </div>
+          </div>
+          <div class="desc">标签表达状态，筛选 chip 表达范围；数字等宽。不要用标签替代标题，也不要彩色标签堆叠超过两个。</div>
+        </div>
+
+        <!-- 空态 / 错误态 -->
+        <div class="gal">
+          <div class="lab"><span class="n">ZmoStateView</span><span class="c">empty / loading / error</span></div>
+          <div class="stage" style="display:flex;flex-direction:column;gap:18px">
+            <div class="empty">
+              <div class="art"><svg><use href="#i-forum"/></svg></div>
+              <div class="t">还没有会话</div>
+              <div class="d">发出第一条消息后才会出现在这里</div>
+              <span class="btn primary sm a">新对话</span>
+            </div>
+            <div class="empty">
+              <div class="art" style="background:var(--z-danger-bg);color:var(--z-danger)"><svg><use href="#i-err"/></svg></div>
+              <div class="t">加载失败</div>
+              <div class="d">引擎在启动时退出，端口未就绪</div>
+              <span class="btn secondary sm a">重试</span>
+            </div>
+          </div>
+          <div class="desc">一句说明 + 至多一个动作；错误必须写真实原因，不用"未知错误"；搜索无结果改用一行文字 + 文字按钮。</div>
+        </div>
+
+        <!-- 审批卡 -->
+        <div class="gal">
+          <div class="lab"><span class="n">ZmoApprovalCard</span><span class="c">radius 20 · 三操作 · 回执</span></div>
+          <div class="stage" style="display:flex;flex-direction:column;gap:14px">
+            <div class="approval">
+              <div class="h"><span class="ic"><svg><use href="#i-shield"/></svg></span><span class="t">需要你的确认</span><span class="chip small">Bash</span></div>
+              <div class="cmd">flutter test test/approval_state_test.dart</div>
+              <div class="meta"><b>影响范围：</b>本会话工作区 · 只读执行<br><b>理由：</b>验证刚才的改动没有破坏现有用例</div>
+              <div class="btns">
+                <span class="btn danger">拒绝</span>
+                <span class="btn secondary">本会话允许</span>
+                <span class="btn primary">允许一次</span>
+              </div>
+            </div>
+            <div class="approval stale" style="padding:14px">
+              <div style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500"><span class="chip err">已失效</span><span style="color:var(--z-text-2);font-size:12.5px">引擎已重启，需 Agent 重新发起</span></div>
+              <div class="cmd" style="margin-top:10px;opacity:.7">git reset --hard HEAD~1</div>
+              <div class="receipt" style="margin-top:10px"><svg><use href="#i-x"/></svg>未提交 · 14:31 引擎退出</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 提问卡 -->
+        <div class="gal">
+          <div class="lab"><span class="n">ZmoQuestionCard</span><span class="c">options 44 · submit</span></div>
+          <div class="stage">
+            <div class="approval">
+              <div style="font-size:15px;font-weight:600;line-height:22px">要保留旧的 provider_config 作为回退吗？</div>
+              <div class="weak" style="margin-top:4px">Agent 需要你选择后继续</div>
+              <div class="opt on">保留，作为回退<div class="rad"></div></div>
+              <div class="opt">直接覆盖<div class="rad"></div></div>
+              <div class="opt" style="color:var(--z-text-3)">其他答案…<div class="rad"></div></div>
+              <div class="btns"><span class="btn primary block">提交</span></div>
+            </div>
+          </div>
+          <div class="desc">选中用强调底 + 描边 + 实心点；提交后收束为一行"已回答 · 保留"。仅一个待答问题时可直接在输入框回答。</div>
+        </div>
+
+        <!-- 输入区 -->
+        <div class="gal">
+          <div class="lab"><span class="n">ZmoComposer</span><span class="c">radius 28 · 36 send</span></div>
+          <div class="stage">
+            <div class="queue"><b>3 条待发送</b><span class="acts"><span>立即发送</span><span>撤回</span></span></div>
+            <div class="composer" style="margin:0">
+              <div class="top">
+                <span class="iconbtn"><svg><use href="#i-plus"/></svg></span>
+                <span class="ph filled">把审批卡的状态机拆出来</span>
+                <span class="send stop"><svg><use href="#i-stop"/></svg></span>
+              </div>
+            </div>
+            <div class="composer-meta" style="padding:8px 2px 0">
+              <span class="chip acc"><svg><use href="#i-tune"/></svg>Hy4.1-flash</span>
+              <span class="chip">标准</span>
+              <span class="chip"><svg><use href="#i-shield"/></svg>需确认</span>
+            </div>
+          </div>
+          <div class="desc">运行中发送键变停止；上方常驻排队条与权限胶囊；下方模型与深度胶囊。引擎未就绪整条置灰并说明原因。</div>
+        </div>
+
+        <!-- 进度 -->
+        <div class="gal">
+          <div class="lab"><span class="n">ZmoStepProgress</span><span class="c">determinate only</span></div>
+          <div class="stage">
+            <div style="display:flex;align-items:baseline;gap:8px">
+              <span class="mono" style="font-size:24px;font-weight:600">62%</span>
+              <span class="weak">解包运行时 · 186 MB / 300 MB</span>
+            </div>
+            <div class="gap10"></div>
+            <div class="bar"><i style="width:62%"></i></div>
+            <div class="steps">
+              <div class="step"><span class="st done"><svg><use href="#i-check"/></svg></span><span class="n">校验安装包</span><span class="pct">100%</span></div>
+              <div class="step"><span class="st cur"><span class="ring"></span></span><span class="n">解包运行时</span><span class="pct on">62%</span></div>
+              <div class="step"><span class="st"><svg><use href="#i-clock"/></svg></span><span class="n dim">初始化配置</span><span class="pct">—</span></div>
+            </div>
+          </div>
+          <div class="desc">只给确定进度：步骤名 + 百分比 + 已写入大小；失败给"重试本步 / 清理空间 / 重装 APK"。</div>
+        </div>
+
+        <!-- 骨架 -->
+        <div class="gal">
+          <div class="lab"><span class="n">ZmoSkeleton</span><span class="c">1200ms shimmer</span></div>
+          <div class="stage">
+            <div class="sk" style="height:14px;width:58%"></div>
+            <div class="gap8"></div>
+            <div class="sk" style="height:11px;width:82%"></div>
+            <div class="gap12"></div>
+            <div class="sk" style="height:56px;border-radius:10px"></div>
+          </div>
+          <div class="desc">用于列表与卡片首屏；按钮内不铺骨架，改 16 圆环；减少动态时静止。</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 06 页面 ================= -->
+    <section class="sec" id="s6">
+      <div class="sec-head">
+        <div class="idx">06 / 09</div>
+        <div>
+          <h2>八个关键页面</h2>
+          <p>390 × 844 稿面，真实中文文案与真实状态。每个页面给出主态与关键变体，配布局、状态与验收要点；所有页面共用第 05 节组件。</p>
+        </div>
+      </div>
+
+      <!-- ---------- P1 首页 / 引擎 ---------- -->
+      <div class="sub"><span class="k">P1</span><h3>首页 / 引擎状态</h3><span class="rule"></span></div>
+      <div class="screens">
+
+        <div class="device">
+          <div class="cap"><span class="code">P1-A</span><span class="name">首页 · 引擎运行中</span><span class="st">默认态</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar">
+                <span class="iconbtn"><svg><use href="#i-menu"/></svg></span>
+                <span class="title">ZCode</span>
+                <span class="caps run"><i></i>运行中</span>
+                <span class="iconbtn"><svg><use href="#i-newchat"/></svg></span>
+              </div>
+              <div class="body">
+                <div style="height:16px"></div>
+                <div class="card">
+                  <div class="card-h"><span class="ic"><svg><use href="#i-engine"/></svg></span><span class="t">本机引擎</span><span class="v">v4.2.0</span></div>
+                  <div style="height:10px"></div>
+                  <div style="font-size:24px;font-weight:600;line-height:32px;letter-spacing:-.02em">运行中</div>
+                  <div class="muted" style="margin-top:2px">已运行 12 分钟 · 前台服务保活中</div>
+                  <div style="height:12px"></div>
+                  <div class="kpi">
+                    <div><div class="k">运行时长</div><div class="v">12:04</div></div>
+                    <div><div class="k">运行时</div><div class="v">4.2.0</div></div>
+                    <div><div class="k">占用</div><div class="v">312 MB</div></div>
+                  </div>
+                  <div style="height:14px"></div>
+                  <div class="btn-group"><span class="btn secondary sm">重启</span><span class="btn ghost sm">查看日志</span></div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="card">
+                  <div class="card-h"><span class="ic"><svg><use href="#i-tune"/></svg></span><span class="t">模型</span><span class="chip acc">账号</span></div>
+                  <div style="height:10px"></div>
+                  <div class="mono" style="font-size:14px">Hy4.1-flash</div>
+                  <div class="weak" style="margin-top:2px">ZCode 账号 · 默认凭据 · 标准深度</div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="card tight">
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <div style="flex:1;min-width:0">
+                      <div style="font-size:15px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">重构审批卡片的状态机</div>
+                      <div class="weak" style="margin-top:2px">3 分钟前 · 运行中 · 第 3 步</div>
+                    </div>
+                    <span class="chev" style="color:var(--z-text-3);width:16px;height:16px"><svg width="16" height="16"><use href="#i-chev"/></svg></span>
+                  </div>
+                </div>
+                <div style="height:20px"></div>
+                <div class="rows">
+                  <div class="row"><span class="ic"><svg><use href="#i-engine"/></svg></span><span class="main"><span class="t">引擎详情</span></span><span class="val">运行中</span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row"><span class="ic"><svg><use href="#i-storage"/></svg></span><span class="main"><span class="t">存储与空间</span></span><span class="val">1.8 GB 可用</span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row"><span class="ic"><svg><use href="#i-settings"/></svg></span><span class="main"><span class="t">设置</span></span><span class="val">外观 · 权限</span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                </div>
+                <div style="height:16px"></div>
+                <div class="rightnote">本机会话与工作区只存在这台设备</div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+
+        <div class="device">
+          <div class="cap"><span class="code">P1-B</span><span class="name">引擎状态 · 详情</span><span class="st">含部分工具缺失</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar">
+                <span class="iconbtn"><svg><use href="#i-back"/></svg></span>
+                <span class="title">引擎</span>
+                <span class="iconbtn"><svg><use href="#i-more"/></svg></span>
+              </div>
+              <div class="body">
+                <div style="height:16px"></div>
+                <div class="card hero">
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <span class="caps run"><i></i>运行中</span>
+                    <span class="weak" style="margin-left:auto">已运行 12 分钟</span>
+                  </div>
+                  <div style="height:10px"></div>
+                  <div style="font-size:26px;font-weight:600;line-height:34px;letter-spacing:-.02em">一切正常</div>
+                  <div class="muted" style="margin-top:2px">本机端口由系统分配，仅监听 127.0.0.1</div>
+                  <div style="height:14px"></div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 12px">
+                    <div><div class="k" style="font-size:11.5px;color:var(--z-text-3)">运行时版本</div><div class="mono" style="font-size:13px">4.2.0-arm64</div></div>
+                    <div><div class="k" style="font-size:11.5px;color:var(--z-text-3)">准备时间</div><div class="mono" style="font-size:13px">12-27 09:12</div></div>
+                    <div><div class="k" style="font-size:11.5px;color:var(--z-text-3)">引擎占用</div><div class="mono" style="font-size:13px">312 MB</div></div>
+                    <div><div class="k" style="font-size:11.5px;color:var(--z-text-3)">本次启动</div><div class="mono" style="font-size:13px">1.8 s</div></div>
+                  </div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="card tight">
+                  <div class="card-h" style="margin-bottom:8px"><span class="ic"><svg><use href="#i-terminal"/></svg></span><span class="t" style="font-size:15px">工具环境</span><span class="chip warn">部分缺失</span></div>
+                  <div style="display:flex;align-items:center;gap:8px;height:32px;font-size:13px"><svg width="16" height="16" style="stroke:var(--z-success);fill:none;stroke-width:2"><use href="#i-check"/></svg><span class="mono-sm">bfs</span><span class="weak" style="margin-left:auto">可用</span></div>
+                  <div style="display:flex;align-items:center;gap:8px;height:32px;font-size:13px"><svg width="16" height="16" style="stroke:var(--z-success);fill:none;stroke-width:2"><use href="#i-check"/></svg><span class="mono-sm">rg</span><span class="weak" style="margin-left:auto">可用</span></div>
+                  <div style="display:flex;align-items:center;gap:8px;height:32px;font-size:13px"><svg width="16" height="16" style="stroke:var(--z-success);fill:none;stroke-width:2"><use href="#i-check"/></svg><span class="mono-sm">ugrep</span><span class="weak" style="margin-left:auto">可用</span></div>
+                  <div style="display:flex;align-items:center;gap:8px;height:32px;font-size:13px"><svg width="16" height="16" style="stroke:var(--z-warning);fill:none;stroke-width:2"><use href="#i-warn"/></svg><span class="mono-sm">git / bash</span><span class="weak" style="margin-left:auto;color:var(--z-warning)">未安装</span></div>
+                  <div class="weak" style="margin-top:6px;line-height:1.5">缺少 git 与 bash 时，依赖它们的任务会失败，搜索与文本处理不受影响。</div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="rows">
+                  <div class="row"><span class="ic"><svg><use href="#i-refresh"/></svg></span><span class="main"><span class="t">重启引擎</span><span class="s">保留当前会话与排队状态</span></span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row"><span class="ic"><svg><use href="#i-clock"/></svg></span><span class="main"><span class="t">查看日志</span><span class="s">最近 7 天，不含正文与凭据</span></span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row"><span class="ic"><svg><use href="#i-share"/></svg></span><span class="main"><span class="t">导出诊断包</span></span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="rows">
+                  <div class="row danger"><span class="ic"><svg><use href="#i-stop"/></svg></span><span class="main"><span class="t">停止引擎</span><span class="s">停止后无法发送，历史仍可查看</span></span></div>
+                </div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pagenotes">
+        <div>
+          <h4>布局 / Layout</h4>
+          <ul>
+            <li>顶栏 56：菜单 · 标题 · <b>状态胶囊</b> · 新对话；胶囊点击进详情。</li>
+            <li>引擎卡是首屏重心：状态词 24/600 + 一句说明 + 三项等宽指标 + 次级操作。</li>
+            <li>模型卡右上是凭据方式标签（账号 / BYOK），未配置时整卡改为 primary「配置模型」。</li>
+            <li>入口组固定三项：引擎详情、存储、设置；不再堆叠一排不同尺寸按钮。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>状态 / States</h4>
+          <div class="state-chips">
+            <span>加载·骨架</span><span>未准备</span><span>启动中</span><span>运行中</span><span>已停止</span><span>异常+提示条</span><span>离线</span><span>未配置模型</span>
+          </div>
+        </div>
+        <div>
+          <h4>交互与验收</h4>
+          <ul>
+            <li>冷启动 5 秒内可交互，胶囊不允许空白；状态变化 1 秒内反映。</li>
+            <li>异常态必须给原因一句 + 「重新启动」+「进入救援」。</li>
+            <li>下拉刷新重拉状态与模型摘要；返回首页刷新模型行。</li>
+            <li>360dp + 1.3 字号：指标行降两列，卡内按钮允许堆叠。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- ---------- P2 首启与设备检查 ---------- -->
+      <div class="sub"><span class="k">P2</span><h3>首启与设备检查</h3><span class="rule"></span></div>
+      <div class="screens">
+
+        <div class="device">
+          <div class="cap"><span class="code">P2-A</span><span class="name">侧载与数据说明</span><span class="st">首启第 1 步</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="body" style="display:flex;flex-direction:column">
+                <div style="height:44px"></div>
+                <div style="width:56px;height:56px;border-radius:18px;background:var(--z-accent-soft);color:var(--z-accent);display:flex;align-items:center;justify-content:center">
+                  <svg width="28" height="28" style="stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"><use href="#i-engine"/></svg>
+                </div>
+                <div style="height:22px"></div>
+                <div class="t-display" style="max-width:9em">在手机上运行 ZCode</div>
+                <div style="height:10px"></div>
+                <div style="font-size:15px;line-height:23px;color:var(--z-text-2);max-width:22em">无需电脑。运行时随安装包内置，首次打开解包即用，之后每次启动直接进工作台。</div>
+                <div style="height:30px"></div>
+                <div style="display:flex;gap:12px"><svg width="20" height="20" style="flex:0 0 20px;stroke:var(--z-text-2);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><use href="#i-folder"/></svg><div><div style="font-size:15px;font-weight:600">侧载安装</div><div class="muted" style="margin-top:2px">不经过应用商店，也不会自动更新；新版本重新安装 APK。</div></div></div>
+                <div style="height:18px"></div>
+                <div style="display:flex;gap:12px"><svg width="20" height="20" style="flex:0 0 20px;stroke:var(--z-text-2);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><use href="#i-lock"/></svg><div><div style="font-size:15px;font-weight:600">数据只在本机</div><div class="muted" style="margin-top:2px">会话、工作区、凭据存在应用私有目录；卸载会一并删除。</div></div></div>
+                <div style="height:18px"></div>
+                <div style="display:flex;gap:12px"><svg width="20" height="20" style="flex:0 0 20px;stroke:var(--z-text-2);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><use href="#i-storage"/></svg><div><div style="font-size:15px;font-weight:600">约占 300 MB</div><div class="muted" style="margin-top:2px">这是解包后的设备占用；安装包体积以实际 APK 为准。</div></div></div>
+                <div style="flex:1;min-height:16px"></div>
+                <span class="btn primary lg block">继续</span>
+                <div style="height:10px"></div>
+                <div class="rightnote">已安装 ZCode 桌面端？本机版是独立应用</div>
+                <div style="height:20px"></div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+
+        <div class="device">
+          <div class="cap"><span class="code">P2-B</span><span class="name">设备检查</span><span class="st">空间不足 · 阻断</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="iconbtn"><svg><use href="#i-back"/></svg></span><span class="title">设备检查</span></div>
+              <div class="body">
+                <div style="height:14px"></div>
+                <div class="t-h1">检查这台设备</div>
+                <div style="height:6px"></div>
+                <div class="muted">安装运行时前，先确认这台设备满足条件。</div>
+                <div style="height:18px"></div>
+                <div class="rows">
+                  <div class="row tall"><span class="ic" style="color:var(--z-success)"><svg><use href="#i-check"/></svg></span><span class="main"><span class="t">Android 版本</span><span class="s">13 · API 33，满足 Android 10+</span></span></div>
+                  <div class="row tall"><span class="ic" style="color:var(--z-success)"><svg><use href="#i-check"/></svg></span><span class="main"><span class="t">CPU 架构</span><span class="s">arm64-v8a</span></span></div>
+                  <div class="row tall"><span class="ic" style="color:var(--z-danger)"><svg><use href="#i-err"/></svg></span><span class="main"><span class="t">可用空间</span><span class="s" style="color:var(--z-danger);white-space:normal;line-height:16px">可用 820 MB，至少需要 2 GB</span></span><span class="btn ghost sm" style="color:var(--z-danger)">清理</span></div>
+                  <div class="row tall"><span class="ic" style="color:var(--z-warning)"><svg><use href="#i-warn"/></svg></span><span class="main"><span class="t">内存</span><span class="s" style="color:var(--z-warning)">3.6 GB · 偏低，可用但可能被系统回收</span></span></div>
+                </div>
+                <div style="height:14px"></div>
+                <div class="banner warn"><svg><use href="#i-info"/></svg><span class="txt">清理出 2 GB 以上空间后重新检查即可继续</span></div>
+                <div style="flex:1;min-height:16px"></div>
+                <span class="btn secondary block">重新检查</span>
+                <div style="height:10px"></div>
+                <span class="btn primary lg block dis">继续</span>
+                <div style="height:8px"></div>
+                <div class="rightnote">硬性检查未通过时无法继续</div>
+                <div style="height:18px"></div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+
+        <div class="device">
+          <div class="cap"><span class="code">P2-C</span><span class="name">运行时准备</span><span class="st">确定进度 · 可暂停</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="title">准备运行时</span><span class="iconbtn"><svg><use href="#i-info"/></svg></span></div>
+              <div class="body">
+                <div style="height:8px"></div>
+                <div class="muted">校验 → 解包 → 初始化 · 全程不联网</div>
+                <div style="height:22px"></div>
+                <div style="display:flex;align-items:baseline;gap:10px">
+                  <span class="mono" style="font-size:28px;font-weight:600;letter-spacing:-.02em">62%</span>
+                  <span class="weak">186 MB / 300 MB</span>
+                </div>
+                <div style="height:10px"></div>
+                <div class="bar"><i style="width:62%"></i></div>
+                <div style="height:22px"></div>
+                <div class="steps">
+                  <div class="step"><span class="st done"><svg><use href="#i-check"/></svg></span><span class="n">校验安装包</span><span class="pct">100%</span></div>
+                  <div class="step"><span class="st cur"><span class="ring"></span></span><span class="n">解包运行时</span><span class="pct on">62%</span></div>
+                  <div class="step"><span class="st" style="opacity:.5"><svg><use href="#i-clock"/></svg></span><span class="n dim">初始化配置</span><span class="pct">—</span></div>
+                </div>
+                <div style="flex:1;min-height:20px"></div>
+                <div class="card" style="background:var(--z-bg-subtle);border-color:transparent">
+                  <div style="font-size:13px;font-weight:600">准备期间请保持应用在前台</div>
+                  <div class="weak" style="margin-top:4px;line-height:1.55">切到后台或锁屏会自动暂停，回到应用继续；意外退出后从断点续传，不会重复解包。</div>
+                  <div class="mono-sm" style="margin-top:8px;color:var(--z-text-3)">安装包 128 MB · 解包后 300 MB</div>
+                </div>
+                <div style="height:12px"></div>
+                <span class="btn secondary block">暂停</span>
+                <div style="height:8px"></div>
+                <div class="rightnote">解包后设备占用约 300 MB</div>
+                <div style="height:18px"></div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pagenotes">
+        <div>
+          <h4>布局 / Layout</h4>
+          <ul>
+            <li>三步共用外壳：页边距 20、顶部 44 留白、底部固定动作区（48 + 说明）。</li>
+            <li>说明页三个要点行：图标 20 + 15/600 标题 + 13 说明；不堆插画。</li>
+            <li>检查行 64，失败项在行内给具体数字与「清理」。</li>
+            <li>准备页：总进度 28/等宽 + 已写入大小 + 三步列表 + 中断说明卡。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>状态 / States</h4>
+          <div class="state-chips">
+            <span>检查中</span><span>通过</span><span>空间不足</span><span>架构不支持</span><span>准备中</span><span>已暂停</span><span>失败·三类</span><span>完成</span>
+          </div>
+        </div>
+        <div>
+          <h4>交互与验收</h4>
+          <ul>
+            <li>飞行模式可完成准备，全程无网络请求。</li>
+            <li>不出现无限转圈；百分比只在真实写入变化时更新（≤200ms 节流）。</li>
+            <li>杀进程重进从断点续传；失败不进半可用状态。</li>
+            <li>三类失败各有动作：重试本步 / 清理空间 / 重新安装 APK。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- ---------- P3 模型设置 ---------- -->
+      <div class="sub"><span class="k">P3</span><h3>模型设置（账号 + BYOK）</h3><span class="rule"></span></div>
+      <div class="screens">
+
+        <div class="device">
+          <div class="cap"><span class="code">P3-A</span><span class="name">账号生效</span><span class="st">默认路径</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="iconbtn"><svg><use href="#i-back"/></svg></span><span class="title">模型</span></div>
+              <div class="body">
+                <div style="height:12px"></div>
+                <div class="seg"><button class="on">ZCode 账号</button><button>自带 API Key</button></div>
+                <div style="height:16px"></div>
+                <div class="card">
+                  <div style="display:flex;align-items:center;gap:12px">
+                    <span class="avatar">L</span>
+                    <div style="flex:1;min-width:0">
+                      <div style="font-size:15px;font-weight:500">lin@example.com</div>
+                      <div class="weak" style="margin-top:2px">已登录 · 浏览器授权</div>
+                    </div>
+                    <span class="chip acc">生效中</span>
+                  </div>
+                  <div class="weak" style="margin-top:10px;line-height:1.5">账号模型由服务端下发，切换只影响新消息，已发送内容不变。</div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="card">
+                  <div class="card-h"><span class="ic"><svg><use href="#i-tune"/></svg></span><span class="t">账号可用模型</span><span class="v">3 个</span></div>
+                  <div style="height:4px"></div>
+                  <div class="mrow"><span class="mm"><span class="n">Hy4.1-flash</span><span class="s">快速 · 适合小改动与问答</span></span><span class="ck"><svg><use href="#i-check"/></svg></span></div>
+                  <div class="mrow"><span class="mm"><span class="n">Hy4.1-pro</span><span class="s">标准 · 复杂重构</span></span></div>
+                  <div class="mrow"><span class="mm"><span class="n">Qwen3.8-Flash-Next</span><span class="s">长上下文</span></span></div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="weak" style="line-height:1.55">登录通过浏览器完成，授权链接 5 分钟内有效；引擎未运行时也能登录与切换。</div>
+                <div style="flex:1;min-height:16px"></div>
+                <span class="btn secondary block">重新登录</span>
+                <div style="height:6px"></div>
+                <span class="btn danger block" style="height:36px">退出登录</span>
+                <div style="height:6px"></div>
+                <div class="rightnote">退出后回退到 BYOK 或未配置</div>
+                <div style="height:16px"></div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+
+        <div class="device">
+          <div class="cap"><span class="code">P3-B</span><span class="name">自带 Key（BYOK）</span><span class="st">校验成功</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="iconbtn"><svg><use href="#i-back"/></svg></span><span class="title">模型</span><span class="btn ghost sm">保存</span></div>
+              <div class="body">
+                <div style="height:12px"></div>
+                <div class="seg"><button>ZCode 账号</button><button class="on">自带 API Key</button></div>
+                <div style="height:14px"></div>
+                <div class="field"><div class="l">Base URL</div><div class="v">https://api.example.com/v1</div></div>
+                <div style="height:8px"></div>
+                <div class="field"><div class="l">API Key · 已保存，留空沿用</div><div class="row-in"><span class="v">••••••••••••••••</span><svg width="18" height="18" style="stroke:var(--z-text-3);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round"><use href="#i-eye"/></svg></div></div>
+                <div style="height:8px"></div>
+                <div class="field"><div class="l">供应商名称（可选）</div><div class="v plain">My Provider</div></div>
+                <div style="height:8px"></div>
+                <div class="field"><div class="l">协议类型</div><div class="row-in"><span class="v plain" style="flex:1">OpenAI Chat Completions</span><svg width="16" height="16" style="stroke:var(--z-text-3);fill:none;stroke-width:1.8"><use href="#i-down"/></svg></div></div>
+                <div style="height:14px"></div>
+                <div class="card tight">
+                  <div style="display:flex;align-items:center;gap:8px;margin-bottom:2px"><span style="font-size:14px;font-weight:600;flex:1">模型</span><span class="weak">2 个</span></div>
+                  <div class="mrow" style="padding:8px 0"><span class="mm"><span class="n mono" style="font-size:13.5px">Hy4.1-flash</span></span><span class="chip acc">默认</span><svg width="16" height="16" style="stroke:var(--z-text-3);fill:none;stroke-width:1.8"><use href="#i-x"/></svg></div>
+                  <div class="mrow" style="padding:8px 0"><span class="mm"><span class="n mono" style="font-size:13.5px">Qwen3.8-Flash-Next</span></span><svg width="16" height="16" style="stroke:var(--z-text-3);fill:none;stroke-width:1.8"><use href="#i-x"/></svg></div>
+                  <div style="display:flex;align-items:center;gap:8px;margin-top:6px"><span class="weak" style="flex:1">添加模型 ID…</span><span class="btn ghost sm">添加</span></div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="banner" style="background:var(--z-success-bg);color:var(--z-success)"><svg><use href="#i-check"/></svg><span class="txt">连接成功 · GET /models · HTTP 200 · 340 ms</span></div>
+                <div style="flex:1;min-height:16px"></div>
+                <span class="btn primary lg block">保存并生效</span>
+                <div style="height:8px"></div>
+                <span class="btn secondary block">测试连接</span>
+                <div style="height:8px"></div>
+                <div class="rightnote">保存后自动重启引擎；Key 存系统安全存储，不回显</div>
+                <div style="height:16px"></div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pagenotes">
+        <div>
+          <h4>布局 / Layout</h4>
+          <ul>
+            <li>顶部两段切换（账号 / 自带 Key），默认按当前生效方式落位。</li>
+            <li>账号：账号卡 + 可用模型列表（单选 ✓）+ 重新登录 / 退出登录。</li>
+            <li>BYOK：四个字段一列到底，模型列表就地增删，校验结果用一条成功/失败条。</li>
+            <li>主操作固定在底部：保存并生效（primary）+ 测试连接（secondary）。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>状态 / States</h4>
+          <div class="state-chips">
+            <span>加载</span><span>未登录</span><span>等待授权</span><span>登录成功待重启</span><span>校验成功</span><span>校验失败·三类</span><span>保存中</span><span>引擎未运行</span>
+          </div>
+        </div>
+        <div>
+          <h4>交互与验收</h4>
+          <ul>
+            <li>账号与 BYOK 互切必须二次确认，文案含"只影响新消息"。</li>
+            <li>校验失败保留旧配置，不清空；Key 永不回显，保存后输入框清空。</li>
+            <li>引擎停止时模型列表照常可浏览与切换，不显示"无数据"。</li>
+            <li>切换后重新拉取列表并校验一次，失败给三类原因 + 重试。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- ---------- P4 会话列表 ---------- -->
+      <div class="sub"><span class="k">P4</span><h3>会话列表</h3><span class="rule"></span></div>
+      <div class="screens">
+
+        <div class="device">
+          <div class="cap"><span class="code">P4-A</span><span class="name">抽屉 · 会话有数据</span><span class="st">含待处理与中断</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="title">会话</span><span class="iconbtn"><svg><use href="#i-search"/></svg></span><span class="iconbtn"><svg><use href="#i-newchat"/></svg></span></div>
+              <div class="body flush">
+                <div style="padding:16px 16px 0">
+                  <div class="search"><svg><use href="#i-search"/></svg>搜索会话标题</div>
+                  <div style="height:10px"></div>
+                  <div class="filters">
+                    <span class="chip line on">全部 <span class="n">12</span></span>
+                    <span class="chip line">运行中 <span class="n">1</span></span>
+                    <span class="chip line">待处理 <span class="n">2</span></span>
+                    <span class="chip line">未读 <span class="n">3</span></span>
+                  </div>
+                  <div style="height:14px"></div>
+                  <div class="group-label"><svg><use href="#i-pin"/></svg>置顶</div>
+                </div>
+                <div style="padding:0 16px">
+                  <div class="rows">
+                    <div class="srow"><span class="st run"></span><span class="sm"><span class="t">审批卡状态机重构</span><span class="s">刚刚 · Hy4.1-flash · 正在写入第 3 个文件</span></span><span class="more"><svg><use href="#i-more"/></svg></span></div>
+                    <div class="srow"><span class="st wait"></span><span class="sm"><span class="t">修复 CI 缓存导致的构建失败</span><span class="s">8 分钟前 · 待确认 1</span></span><span class="more"><svg><use href="#i-more"/></svg></span></div>
+                  </div>
+                  <div style="height:14px"></div>
+                  <div class="group-label">最近</div>
+                  <div class="rows">
+                    <div class="srow"><span class="st"></span><span class="sm"><span class="t">把 provider_config 迁到 v2</span><span class="s">昨天 · 上次运行中断 · 可重发</span></span><span class="more"><svg><use href="#i-more"/></svg></span></div>
+                    <div class="srow"><span class="st"></span><span class="sm"><span class="t">运行时解包进度停在 0%</span><span class="s">昨天 · Hy4.1-pro</span></span><span class="more"><svg><use href="#i-more"/></svg></span></div>
+                    <div class="srow"><span class="st"></span><span class="sm"><span class="t">minSdk 29 的构建变体方案</span><span class="s">12-25 · 已完成 · 8 步</span></span><span class="more"><svg><use href="#i-more"/></svg></span></div>
+                    <div class="srow"><span class="st"></span><span class="sm"><span class="t">给审批卡补回执与失效态</span><span class="s">12-24 · 已完成 · 12 步</span></span><span class="more"><svg><use href="#i-more"/></svg></span></div>
+                  </div>
+                  <div style="height:14px"></div>
+                  <div class="rows">
+                    <div class="row"><span class="ic"><svg><use href="#i-settings"/></svg></span><span class="main"><span class="t">设置</span></span><span class="val">外观 · 权限</span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+
+        <div class="device">
+          <div class="cap"><span class="code">P4-B</span><span class="name">空态与归档撤销</span><span class="st">首次使用 / 归档</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="title">会话</span><span class="iconbtn"><svg><use href="#i-search"/></svg></span><span class="iconbtn"><svg><use href="#i-newchat"/></svg></span></div>
+              <div class="body flush" style="display:flex;flex-direction:column">
+                <div style="padding:16px 16px 0">
+                  <div class="search"><svg><use href="#i-search"/></svg>搜索会话标题</div>
+                  <div style="height:10px"></div>
+                  <div class="filters">
+                    <span class="chip line on">全部 <span class="n">0</span></span>
+                    <span class="chip line">运行中 <span class="n">0</span></span>
+                    <span class="chip line">待处理 <span class="n">0</span></span>
+                    <span class="chip line">未读 <span class="n">0</span></span>
+                  </div>
+                </div>
+                <div style="flex:1;display:flex;align-items:center;justify-content:center">
+                  <div class="empty">
+                    <div class="art"><svg><use href="#i-forum"/></svg></div>
+                    <div class="t">还没有会话</div>
+                    <div class="d">发出第一条消息后才会出现在这里；新对话不会留下空记录。</div>
+                    <span class="btn primary a">新对话</span>
+                  </div>
+                </div>
+                <div class="snack">已归档「旧会话」<span class="undo">撤销</span></div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pagenotes">
+        <div>
+          <h4>布局 / Layout</h4>
+          <ul>
+            <li>整页抽屉（宽屏 P1 才常驻 320），顶部标题 + 搜索 + 新对话。</li>
+            <li>搜索框 40 高胶囊；过滤 chip 32 高、横向滚动、数字等宽。</li>
+            <li>会话行 72：状态点 6 + 标题 15/500 + 次行 12 + 更多按钮 44 命中区。</li>
+            <li>分组用 14 间距 + 12 标签，不用双分割线。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>状态 / States</h4>
+          <div class="state-chips">
+            <span>加载·骨架</span><span>空</span><span>无搜索结果</span><span>运行中</span><span>待处理</span><span>中断·可重发</span><span>归档撤销</span><span>失败·重试</span>
+          </div>
+        </div>
+        <div>
+          <h4>交互与验收</h4>
+          <ul>
+            <li>四个过滤数字与引擎实时一致，回合结束 2 秒内从运行中消失。</li>
+            <li>归档 4 秒内可撤销；删除二次确认并说明工作区文件不受影响。</li>
+            <li>运行中或待审批的会话删除被拒绝，提示先停止。</li>
+            <li>长按行出底部操作表；搜索 200ms 防抖，输入即查。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- ---------- P5 对话流 ---------- -->
+      <div class="sub"><span class="k">P5</span><h3>对话流</h3><span class="rule"></span></div>
+      <div class="screens">
+
+        <div class="device">
+          <div class="cap"><span class="code">P5-A</span><span class="name">运行中 · 思考 / 工具 / diff</span><span class="st">主态</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="iconbtn"><svg><use href="#i-menu"/></svg></span><span class="title">审批卡状态机重构</span><span class="caps start"><i></i>运行中</span><span class="iconbtn"><svg><use href="#i-newchat"/></svg></span></div>
+              <div class="body">
+                <div style="height:14px"></div>
+                <div style="display:flex;flex-direction:column">
+                  <div class="msg-user">把审批卡的状态机拆成可测试的独立模块，并补上失效态。</div>
+                  <div class="weak" style="align-self:flex-end;margin-top:4px;font-family:var(--mono);font-size:11px">14:32</div>
+                  <div style="height:10px"></div>
+                  <div class="think"><span class="ic"><svg><use href="#i-think"/></svg></span><span class="t">思考 12 秒</span><span class="dotbreath" style="margin-right:4px"></span><span class="chev"><svg><use href="#i-down"/></svg></span></div>
+                  <div class="tool"><span class="ic"><svg><use href="#i-terminal"/></svg></span><span class="n">Read</span><span class="p">lib/features/chat/approval_card.dart</span><span class="d">212 行</span></div>
+                  <div class="tool"><span class="ic"><svg><use href="#i-terminal"/></svg></span><span class="n">Edit</span><span class="p">lib/features/chat/approval_state.dart</span><span class="d"><span class="add">+86</span> <span class="del">−14</span></span></div>
+                  <div style="height:12px"></div>
+                  <div style="font-size:15px;line-height:23px">把状态收敛成 <span class="mono" style="font-size:12.5px;background:var(--z-bg-subtle);border-radius:6px;padding:1px 5px">ApprovalState</span> 一个枚举，卡片只负责渲染与回调。失效态由引擎重启事件驱动，客户端不缓存旧的审批结果。</div>
+                  <div style="height:12px"></div>
+                  <div class="diff">
+                    <div class="h"><svg width="16" height="16" style="stroke:var(--z-text-2);fill:none;stroke-width:1.7"><use href="#i-diff"/></svg><span class="t">改动了 2 个文件</span><span class="mono-sm"><span style="color:var(--z-success)">+86</span> <span style="color:var(--z-danger)">−14</span></span></div>
+                    <div class="f"><span class="p">approval_state.dart</span><span style="color:var(--z-success)">+64</span><span style="color:var(--z-danger)">−6</span></div>
+                    <div class="f"><span class="p">approval_card.dart</span><span style="color:var(--z-success)">+22</span><span style="color:var(--z-danger)">−8</span></div>
+                  </div>
+                  <div style="height:10px"></div>
+                  <div class="summary">正在运行 · 已用 1 分 12 秒 · 3.4K tokens</div>
+                </div>
+              </div>
+              <div class="composer-area">
+                <div class="pillbar"><span class="chip"><svg><use href="#i-shield"/></svg>需确认</span><span class="chip">标准</span></div>
+                <div class="composer">
+                  <div class="top">
+                    <span class="iconbtn"><svg><use href="#i-plus"/></svg></span>
+                    <span class="ph">插入指令，不打断当前任务</span>
+                    <span class="send stop"><svg><use href="#i-stop"/></svg></span>
+                  </div>
+                </div>
+                <div class="composer-meta"><span class="chip acc"><svg><use href="#i-tune"/></svg>Hy4.1-flash</span><span class="chip">标准</span></div>
+              </div>
+              <div class="backbottom"><svg><use href="#i-down"/></svg>新消息</div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+
+        <div class="device">
+          <div class="cap"><span class="code">P5-B</span><span class="name">失败与中断</span><span class="st">离线 · 可重试</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="iconbtn"><svg><use href="#i-menu"/></svg></span><span class="title">审批卡状态机重构</span><span class="caps err"><i></i>异常</span><span class="iconbtn"><svg><use href="#i-newchat"/></svg></span></div>
+              <div class="body">
+                <div style="height:12px"></div>
+                <div class="banner warn"><svg><use href="#i-wifi-off"/></svg><span class="txt">当前离线，模型不可用；历史与审批仍可读</span><button class="act">重试</button></div>
+                <div style="height:14px"></div>
+                <div style="display:flex;flex-direction:column">
+                  <div class="msg-user">把审批卡的状态机拆成可测试的独立模块，并补上失效态。</div>
+                  <div style="height:12px"></div>
+                  <div style="font-size:15px;line-height:23px;color:var(--z-text-2)">把状态收敛成独立枚举，卡片只负责渲染与回调。失效态由引擎重启事件驱动……</div>
+                  <div style="height:12px"></div>
+                  <div class="card" style="background:var(--z-danger-bg);border-color:transparent">
+                    <div style="display:flex;align-items:center;gap:8px"><svg width="18" height="18" style="stroke:var(--z-danger);fill:none;stroke-width:1.8"><use href="#i-err"/></svg><span style="font-size:14px;font-weight:600;color:var(--z-danger)">本轮生成中断</span></div>
+                    <div class="muted" style="margin-top:6px;line-height:1.55">引擎在写入第 3 个文件时退出，已产出的内容保留。</div>
+                    <div style="display:flex;gap:8px;margin-top:12px"><span class="btn secondary sm" style="background:transparent">查看详情</span><span class="btn primary sm">重试</span></div>
+                  </div>
+                  <div style="height:12px"></div>
+                  <div class="card">
+                    <div style="display:flex;align-items:center;gap:8px"><span class="chip err">已中断</span><span class="weak">引擎重启后无法续跑</span></div>
+                    <div class="muted" style="margin-top:8px;line-height:1.55">重新发送会作为一条新消息重新执行，不继承原进度，也不伪造成功。</div>
+                    <span class="btn primary sm block" style="margin-top:12px">重新发送</span>
+                  </div>
+                  <div style="height:12px"></div>
+                  <div class="summary">已产出 3.4K tokens · 中断于 14:36</div>
+                </div>
+              </div>
+              <div class="composer-area">
+                <div class="composer" style="background:var(--z-bg-subtle);border-color:transparent">
+                  <div class="top">
+                    <span class="iconbtn" style="opacity:.45"><svg><use href="#i-plus"/></svg></span>
+                    <span class="ph">引擎异常，重启后可发送</span>
+                    <span class="send dis"><svg><use href="#i-send"/></svg></span>
+                  </div>
+                </div>
+                <div class="composer-meta"><span class="chip"><svg><use href="#i-tune"/></svg>Hy4.1-flash</span><span class="chip">标准</span></div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pagenotes">
+        <div>
+          <h4>布局 / Layout</h4>
+          <ul>
+            <li>用户消息右对齐浅气泡（20/6 圆角），助手正文满宽无气泡，行宽更接近桌面阅读。</li>
+            <li>思考折叠行 40、工具行 42、diff 卡 14 圆角、完成摘要 12 等宽。</li>
+            <li>流式只在末尾追加；等待用 6dp 呼吸点，不做打字光标。</li>
+            <li>回到底部胶囊距输入区 12，出现时机为"上滑且仍在生成"。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>状态 / States</h4>
+          <div class="state-chips">
+            <span>空对话·建议</span><span>启动中</span><span>运行中</span><span>待审批</span><span>完成</span><span>失败·重试</span><span>已中断</span><span>离线</span>
+          </div>
+        </div>
+        <div>
+          <h4>交互与验收</h4>
+          <ul>
+            <li>流式 30 秒掉帧 &lt;5%，只重建尾部；上滑立即交出滚动控制。</li>
+            <li>思考/工具折叠 280ms，不引起布局跳动与滚动位置跳变。</li>
+            <li>失败保留已产出内容；重试不产生重复消息。</li>
+            <li>中断不展示"继续跑"；重新发送前说明将作为新消息执行。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- ---------- P6 输入区 + 模型弹层 ---------- -->
+      <div class="sub"><span class="k">P6</span><h3>输入区 + 模型弹层</h3><span class="rule"></span></div>
+      <div class="screens">
+
+        <div class="device">
+          <div class="cap"><span class="code">P6-A</span><span class="name">运行中 · 排队与自动批准</span><span class="st">Steer 默认</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="iconbtn"><svg><use href="#i-menu"/></svg></span><span class="title">审批卡状态机重构</span><span class="caps start"><i></i>运行中</span><span class="iconbtn"><svg><use href="#i-newchat"/></svg></span></div>
+              <div class="body">
+                <div style="height:14px"></div>
+                <div style="display:flex;flex-direction:column">
+                  <div class="msg-user">先跑一遍测试，确认这次重构没有回归。</div>
+                  <div class="weak" style="align-self:flex-end;margin-top:4px;font-family:var(--mono);font-size:11px">14:26</div>
+                  <div style="height:12px"></div>
+                  <div style="font-size:15px;line-height:23px">26 个用例全部通过。失效态还缺一个「引擎重启」的用例，要我补上吗？</div>
+                  <div style="height:12px"></div>
+                  <div class="msg-user">补上，顺手把文案统一成"已失效"。</div>
+                  <div class="weak" style="align-self:flex-end;margin-top:4px;font-family:var(--mono);font-size:11px">14:31</div>
+                  <div style="height:12px"></div>
+                  <div style="font-size:15px;line-height:23px">已把状态收敛为 <span class="mono" style="font-size:12.5px;background:var(--z-bg-subtle);border-radius:6px;padding:1px 5px">ApprovalState</span>，接下来补失效态的测试。</div>
+                  <div style="height:12px"></div>
+                  <div class="tool"><span class="ic"><svg><use href="#i-terminal"/></svg></span><span class="n">Write</span><span class="p">test/approval_state_test.dart</span><span class="d"><span class="add">+128</span></span></div>
+                  <div style="height:12px"></div>
+                  <div class="think"><span class="ic"><svg><use href="#i-think"/></svg></span><span class="t">思考 6 秒</span><span class="dotbreath" style="margin-right:4px"></span><span class="chev"><svg><use href="#i-down"/></svg></span></div>
+                  <div style="height:10px"></div>
+                  <div class="diff">
+                    <div class="h"><svg width="16" height="16" style="stroke:var(--z-text-2);fill:none;stroke-width:1.7"><use href="#i-diff"/></svg><span class="t">改动了 1 个文件</span><span class="mono-sm"><span style="color:var(--z-success)">+128</span></span></div>
+                    <div class="f"><span class="p">test/approval_state_test.dart</span><span style="color:var(--z-success)">+128</span></div>
+                  </div>
+                  <div style="height:10px"></div>
+                  <div class="summary">5 步 · 已用 48 秒 · 2.1K tokens</div>
+                </div>
+              </div>
+              <div class="composer-area">
+                <div class="pillbar">
+                  <span class="chip ok"><svg><use href="#i-check"/></svg>自动批准中</span>
+                  <span class="chip"><svg><use href="#i-shield"/></svg>完全访问</span>
+                </div>
+                <div class="queue"><b>2 条待发送</b><span class="acts"><span>立即发送</span><span>撤回</span></span></div>
+                <div class="composer focus">
+                  <div class="top">
+                    <span class="iconbtn"><svg><use href="#i-plus"/></svg></span>
+                    <span class="ph filled">顺便把失效态的文案统一成"已失效"</span>
+                    <span class="send"><svg><use href="#i-send"/></svg></span>
+                  </div>
+                </div>
+                <div class="composer-meta">
+                  <span class="chip acc"><svg><use href="#i-tune"/></svg>Hy4.1-flash</span>
+                  <span class="chip">标准</span>
+                  <span class="chip">2 个附件</span>
+                </div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+
+        <div class="device">
+          <div class="cap"><span class="code">P6-B</span><span class="name">模型与深度弹层</span><span class="st">引擎停止也可用</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="iconbtn"><svg><use href="#i-menu"/></svg></span><span class="title">审批卡状态机重构</span><span class="caps"><i></i>已停止</span><span class="iconbtn"><svg><use href="#i-newchat"/></svg></span></div>
+              <div class="body">
+                <div style="height:14px"></div>
+                <div style="font-size:15px;line-height:23px;color:var(--z-text-2)">引擎已停止。会话内容仍可浏览，启动后即可继续发送。</div>
+                <div style="height:16px"></div>
+                <div class="card"><div class="weak">模型列表来自 Host 服务面，不依赖引擎进程；停止状态下仍可浏览与切换。</div></div>
+              </div>
+              <div class="composer-area" style="opacity:.55">
+                <div class="composer"><div class="top"><span class="iconbtn"><svg><use href="#i-plus"/></svg></span><span class="ph">引擎未运行，无法发送</span><span class="send dis"><svg><use href="#i-send"/></svg></span></div></div>
+                <div class="composer-meta"><span class="chip acc"><svg><use href="#i-tune"/></svg>Hy4.1-flash</span><span class="chip">标准</span></div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+            <div class="sheet-wrap" style="inset:34px 0 0 0">
+              <div class="sheet">
+                <div class="grab"></div>
+                <div class="sh"><span class="t">选择模型</span><span class="chip acc">账号</span><span class="iconbtn" style="margin-right:-8px"><svg><use href="#i-x"/></svg></span></div>
+                <div style="margin-top:2px">
+                  <div class="mrow"><span class="mm"><span class="n">Hy4.1-flash</span><span class="s">快速 · 适合小改动与问答</span></span><span class="ck"><svg><use href="#i-check"/></svg></span></div>
+                  <div class="mrow"><span class="mm"><span class="n">Hy4.1-pro</span><span class="s">标准 · 复杂重构</span></span></div>
+                  <div class="mrow"><span class="mm"><span class="n">Qwen3.8-Flash-Next</span><span class="s">长上下文</span></span></div>
+                </div>
+                <div style="height:14px"></div>
+                <div style="font-size:12px;color:var(--z-text-3);margin-bottom:6px">思考深度</div>
+                <div class="seg" style="padding:3px"><button>快</button><button class="on">标准</button><button>深</button></div>
+                <div class="weak" style="margin-top:6px">深：更慢，适合跨文件的复杂改动</div>
+                <div style="height:10px"></div>
+                <div class="rightnote" style="text-align:left">作用于下一条消息；已发送内容不变。引擎未运行时也可切换。</div>
+                <div style="height:6px"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pagenotes">
+        <div>
+          <h4>布局 / Layout</h4>
+          <ul>
+            <li>输入条 28 圆角，左 + 40、文本 15/23、右发送 36 圆；上下留 8/12。</li>
+            <li>上方胶囊行：自动批准中（成功底）、权限（中性）、排队条（12 圆角）。</li>
+            <li>下方模型胶囊 + 深度 + 附件缩略；横向滚动，不做换行。</li>
+            <li>弹层顶部 28 圆角、把手 32×4，最大高 70%，单选行 57。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>状态 / States</h4>
+          <div class="state-chips">
+            <span>空闲</span><span>运行中·停止键</span><span>正在停止</span><span>引擎未就绪</span><span>离线</span><span>发送失败</span><span>弹层加载</span><span>弹层失败</span>
+          </div>
+        </div>
+        <div>
+          <h4>交互与验收</h4>
+          <ul>
+            <li>引擎未运行时弹层仍可打开与切换，不显示"无数据"。</li>
+            <li>长按发送键出三模式：Steer（默认）/ Interrupt / Queue，当前项打勾。</li>
+            <li>中文组合输入期间不触发发送；发送失败保留草稿。</li>
+            <li>弹层单手下滑可关，命中区 ≥48；切换后输入区 160ms 内更新。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- ---------- P7 审批 / 提问 ---------- -->
+      <div class="sub"><span class="k">P7</span><h3>审批 / 提问</h3><span class="rule"></span></div>
+      <div class="screens">
+
+        <div class="device">
+          <div class="cap"><span class="code">P7-A</span><span class="name">审批卡 · 待处理</span><span class="st">三操作一次可达</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="iconbtn"><svg><use href="#i-menu"/></svg></span><span class="title">审批卡状态机重构</span><span class="caps warn"><i></i>待确认 1</span><span class="iconbtn"><svg><use href="#i-newchat"/></svg></span></div>
+              <div class="body">
+                <div style="height:14px"></div>
+                <div style="display:flex;flex-direction:column">
+                  <div class="think"><span class="ic"><svg><use href="#i-think"/></svg></span><span class="t">思考 9 秒</span><span class="chev"><svg><use href="#i-down"/></svg></span></div>
+                  <div class="tool"><span class="ic"><svg><use href="#i-terminal"/></svg></span><span class="n">Bash</span><span class="p">test/approval_state_test.dart</span><span class="d">运行测试</span></div>
+                  <div style="height:12px"></div>
+                  <div class="approval">
+                    <div class="h"><span class="ic"><svg><use href="#i-shield"/></svg></span><span class="t">需要你的确认</span><span class="chip">Bash</span></div>
+                    <div class="cmd">flutter test test/approval_state_test.dart</div>
+                    <div class="meta"><b>影响范围：</b>本会话工作区 · 只读执行<br><b>理由：</b>验证刚才的状态机改动没有破坏现有用例</div>
+                    <div class="btns"><span class="btn danger">拒绝</span><span class="btn secondary">本会话允许</span><span class="btn primary">允许一次</span></div>
+                    <div class="weak" style="margin-top:8px;line-height:1.5">本会话允许只覆盖普通工具；密钥读写、删除文件等敏感操作仍会逐次确认。</div>
+                  </div>
+                  <div style="height:12px"></div>
+                  <div class="weak">审批由本机引擎处理，断网时仍可提交；结果会留在卡片下方作为回执。</div>
+                </div>
+              </div>
+              <div class="composer-area">
+                <div class="pillbar"><span class="chip warn"><svg><use href="#i-shield"/></svg>等待你确认 1</span><span class="chip">完全访问</span></div>
+                <div class="composer"><div class="top"><span class="iconbtn"><svg><use href="#i-plus"/></svg></span><span class="ph">处理审批后可继续输入</span><span class="send dis"><svg><use href="#i-send"/></svg></span></div></div>
+                <div class="composer-meta"><span class="chip acc"><svg><use href="#i-tune"/></svg>Hy4.1-flash</span><span class="chip">标准</span></div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+
+        <div class="device">
+          <div class="cap"><span class="code">P7-B</span><span class="name">提问卡 + 审批已失效</span><span class="st">重启后</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="iconbtn"><svg><use href="#i-menu"/></svg></span><span class="title">审批卡状态机重构</span><span class="caps err"><i></i>异常</span><span class="iconbtn"><svg><use href="#i-newchat"/></svg></span></div>
+              <div class="body">
+                <div style="height:14px"></div>
+                <div style="display:flex;flex-direction:column">
+                  <div class="approval" style="padding:14px">
+                    <div style="display:flex;align-items:center;gap:8px"><span class="chip err">已失效</span><span class="weak">引擎已重启，需 Agent 重新发起</span></div>
+                    <div class="cmd" style="margin-top:10px;opacity:.75">flutter test test/approval_state_test.dart</div>
+                    <div class="receipt"><svg><use href="#i-x"/></svg>未提交 · 14:31 引擎退出</div>
+                  </div>
+                  <div style="height:12px"></div>
+                  <div class="approval">
+                    <div class="h"><span class="ic" style="color:var(--z-accent)"><svg><use href="#i-help"/></svg></span><span class="t">要保留旧的 provider_config 作为回退吗？</span></div>
+                    <div class="weak" style="margin-top:-4px;margin-bottom:4px">Agent 需要你选择后继续</div>
+                    <div class="opt on">保留，作为回退<div class="rad"></div></div>
+                    <div class="opt">直接覆盖<div class="rad"></div></div>
+                    <div class="opt" style="color:var(--z-text-3)">其他答案…<div class="rad"></div></div>
+                    <span class="btn primary block" style="margin-top:12px">提交</span>
+                  </div>
+                  <div style="height:12px"></div>
+                  <div class="weak" style="line-height:1.5">仅一个待答问题时，可直接在下方输入框回答，无需展开选项。</div>
+                </div>
+              </div>
+              <div class="composer-area">
+                <div class="pillbar"><span class="chip acc"><svg><use href="#i-help"/></svg>待回答 1</span></div>
+                <div class="composer focus"><div class="top"><span class="iconbtn"><svg><use href="#i-plus"/></svg></span><span class="ph">输入文字作为回答</span><span class="send"><svg><use href="#i-send"/></svg></span></div></div>
+                <div class="composer-meta"><span class="chip acc"><svg><use href="#i-tune"/></svg>Hy4.1-flash</span><span class="chip">标准</span></div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pagenotes">
+        <div>
+          <h4>布局 / Layout</h4>
+          <ul>
+            <li>审批卡 20 圆角：头（图标 + "需要你的确认" + 工具标签）+ 命令块 + 影响范围/理由 + 三按钮。</li>
+            <li>命令块 10 圆角、等宽 12、最多 4 行；文件型审批显示路径与 +/− 行数。</li>
+            <li>三按钮同排：拒绝（左，危险文字）/ 本会话允许 / 允许一次（右，实心）。</li>
+            <li>处理后在原位留一行回执；失效卡整体降级并禁用全部按钮。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>状态 / States</h4>
+          <div class="state-chips">
+            <span>待处理</span><span>处理中</span><span>已允许·回执</span><span>已拒绝·回执</span><span>提交失败·重试</span><span>已失效</span><span>已回答</span><span>断网可提交</span>
+          </div>
+        </div>
+        <div>
+          <h4>交互与验收</h4>
+          <ul>
+            <li>三种结果都只提交一次；处理后按钮立即禁用并显示处理中。</li>
+            <li>引擎重启后旧卡不可提交，文案说明需 Agent 重新发起。</li>
+            <li>自动批准胶囊常驻输入区上方，关闭即失效，重启重置。</li>
+            <li>审批与提问只在消息流原位出现，不放进通知。</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- ---------- P8 救援 / 存储 ---------- -->
+      <div class="sub"><span class="k">P8</span><h3>救援 / 存储</h3><span class="rule"></span></div>
+      <div class="screens">
+
+        <div class="device">
+          <div class="cap"><span class="code">P8-A</span><span class="name">救援模式</span><span class="st">连续启动失败</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="iconbtn"><svg><use href="#i-back"/></svg></span><span class="title">救援模式</span><span class="iconbtn"><svg><use href="#i-more"/></svg></span></div>
+              <div class="body">
+                <div style="height:12px"></div>
+                <div class="banner"><svg><use href="#i-err"/></svg><span class="txt">引擎连续 3 次启动失败</span><button class="act">查看日志</button></div>
+                <div style="height:12px"></div>
+                <div class="card">
+                  <div style="font-size:15px;font-weight:600">运行时无法启动，会话没有丢失</div>
+                  <div class="muted" style="margin-top:6px;line-height:1.55">可以只读查看历史会话、导出诊断包，或重启引擎。重装运行时只替换运行时文件，保留会话与工作区。</div>
+                  <div class="mono-sm" style="margin-top:8px;color:var(--z-text-3)">E_RUNTIME_EXIT · 0x1F</div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="rows">
+                  <div class="row tall"><span class="ic"><svg><use href="#i-forum"/></svg></span><span class="main"><span class="t">只读查看会话</span><span class="s">12 个历史会话，可读不可发</span></span><span class="val">12</span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row tall"><span class="ic"><svg><use href="#i-share"/></svg></span><span class="main"><span class="t">导出诊断包</span><span class="s">含日志，不含消息正文与凭据</span></span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row tall"><span class="ic"><svg><use href="#i-refresh"/></svg></span><span class="main"><span class="t">重启引擎</span><span class="s">先尝试恢复，不改变运行时</span></span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row tall danger"><span class="ic"><svg><use href="#i-engine"/></svg></span><span class="main"><span class="t">重装运行时</span><span class="s">保留会话，重新占用约 300 MB</span></span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                </div>
+                <div style="height:14px"></div>
+                <div class="group-label"><svg><use href="#i-lock"/></svg>只读会话</div>
+                <div class="rows">
+                  <div class="srow"><span class="st"></span><span class="sm"><span class="t">审批卡状态机重构</span><span class="s">今天 14:32 · 已中断</span></span><span class="chip small">只读</span></div>
+                  <div class="srow"><span class="st"></span><span class="sm"><span class="t">修复 CI 缓存导致的构建失败</span><span class="s">昨天 · 已完成</span></span><span class="chip small">只读</span></div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="rightnote">重装需要重新下载 APK 时，请从官网安装</div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+
+        <div class="device">
+          <div class="cap"><span class="code">P8-B</span><span class="name">存储管理</span><span class="st">接近 1 GB 阈值</span></div>
+          <div class="phone">
+            <div class="sbar"><span>9:41</span><span class="sys"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="bat"></span></span></div>
+            <div class="scr">
+              <div class="appbar"><span class="iconbtn"><svg><use href="#i-back"/></svg></span><span class="title">存储</span></div>
+              <div class="body">
+                <div style="height:12px"></div>
+                <div class="banner warn"><svg><use href="#i-storage"/></svg><span class="txt">可用空间低于 1 GB，发送已被拦截</span><button class="act">清理</button></div>
+                <div style="height:12px"></div>
+                <div class="card">
+                  <div style="display:flex;align-items:baseline;gap:8px">
+                    <span class="mono" style="font-size:24px;font-weight:600;letter-spacing:-.02em">820 MB</span>
+                    <span class="weak">可用 / 共 64 GB</span>
+                  </div>
+                  <div style="height:10px"></div>
+                  <div class="stackbar">
+                    <i style="width:35%;background:var(--z-accent)"></i>
+                    <i style="width:10%;background:var(--z-success)"></i>
+                    <i style="width:27%;background:var(--z-warning)"></i>
+                    <i style="width:3%;background:var(--z-border-strong)"></i>
+                    <i style="width:5%;background:var(--z-text-3)"></i>
+                  </div>
+                  <div class="legend">
+                    <div><i style="background:var(--z-accent)"></i>运行时<span class="v">312 MB</span></div>
+                    <div><i style="background:var(--z-success)"></i>工作区<span class="v">86 MB</span></div>
+                    <div><i style="background:var(--z-warning)"></i>缓存<span class="v">240 MB</span></div>
+                    <div><i style="background:var(--z-border-strong)"></i>日志<span class="v">18 MB</span></div>
+                    <div><i style="background:var(--z-text-3)"></i>其他<span class="v">42 MB</span></div>
+                  </div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="rows">
+                  <div class="row"><span class="ic"><svg><use href="#i-engine"/></svg></span><span class="main"><span class="t">运行时</span></span><span class="val">312 MB</span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row"><span class="ic"><svg><use href="#i-folder"/></svg></span><span class="main"><span class="t">工作区</span></span><span class="val">86 MB</span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row"><span class="ic"><svg><use href="#i-storage"/></svg></span><span class="main"><span class="t">缓存</span></span><span class="val">240 MB</span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row"><span class="ic"><svg><use href="#i-file"/></svg></span><span class="main"><span class="t">日志</span></span><span class="val">18 MB</span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row"><span class="ic"><svg><use href="#i-more"/></svg></span><span class="main"><span class="t">其他</span></span><span class="val">42 MB</span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                </div>
+                <div style="height:12px"></div>
+                <div class="rows">
+                  <div class="row"><span class="ic"><svg><use href="#i-x"/></svg></span><span class="main"><span class="t">清理缓存</span><span class="s">可随时清理，不影响会话</span></span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row"><span class="ic"><svg><use href="#i-file"/></svg></span><span class="main"><span class="t">清理日志</span><span class="s">需确认，保留最近 7 天</span></span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                  <div class="row danger"><span class="ic"><svg><use href="#i-engine"/></svg></span><span class="main"><span class="t">重装运行时</span><span class="s">预计释放 300 MB，重新占用 300 MB</span></span><span class="chev"><svg><use href="#i-chev"/></svg></span></div>
+                </div>
+                <div style="height:10px"></div>
+                <div class="rightnote">低于 300 MB 将进入只读模式，禁止写入文件</div>
+              </div>
+            </div>
+            <div class="hbar"><i></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pagenotes">
+        <div>
+          <h4>布局 / Layout</h4>
+          <ul>
+            <li>救援模式先说明"会话没有丢失"，再给四个动作：只读 / 导出 / 重启 / 重装。</li>
+            <li>救援页不显示引擎状态胶囊，避免二次焦虑；所有写入入口隐藏。</li>
+            <li>存储总览：可用空间 24/600 + 分段占用条 8dp + 五项图例（名称 + 等宽数值）。</li>
+            <li>分项 5 行 + 清理 3 行；重装用危险文字并写清释放与重新占用。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>状态 / States</h4>
+          <div class="state-chips">
+            <span>救援加载</span><span>诊断导出中</span><span>空间不足·拦截</span><span>只读模式</span><span>清理中</span><span>清理完成</span><span>工作区被引用</span><span>失败</span>
+          </div>
+        </div>
+        <div>
+          <h4>交互与验收</h4>
+          <ul>
+            <li>救援页 3 秒内打开；能只读查看会话并导出诊断包。</li>
+            <li>五项占用与系统统计误差 ≤10%；阈值文案与行为一致（1 GB / 300 MB）。</li>
+            <li>清理有确认与结果提示；被会话引用的工作区拒绝删除并列出会话。</li>
+            <li>清理后自动复检并解除只读，用 240ms 过渡更新数值。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 07 跨页规则 ================= -->
+    <section class="sec" id="s7">
+      <div class="sec-head">
+        <div class="idx">07 / 09</div>
+        <div>
+          <h2>跨页规则</h2>
+          <p>这些规则与页面无关，所有页面共用。违反其中任何一条，视为设计系统缺陷而不是风格差异。</p>
+        </div>
+      </div>
+      <div class="pagenotes" style="margin-top:0">
+        <div>
+          <h4>状态与提示</h4>
+          <ul>
+            <li>提示条同屏最多一条：<b>空间不足 &gt; 引擎异常 &gt; 离线 &gt; 只读/准备中</b>。</li>
+            <li>引擎四态在三处一致：顶栏胶囊、首页引擎卡、引擎详情页。</li>
+            <li>离线不塞进引擎胶囊；它属于模型连通性，走提示条。</li>
+            <li>加载用骨架，按钮内用 16 圆环；不用整屏转圈。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>文案与三态</h4>
+          <ul>
+            <li>按钮 2–4 字：继续 / 重试 / 允许一次 / 保存并生效。</li>
+            <li>空态一句说明 + 至多一个动作；错误一句原因 + 下一步。</li>
+            <li>不出现"未知错误"、端口号、令牌、完整文件路径。</li>
+            <li>失败态必须有出口：重试 / 重启 / 清理 / 救援 / 重装之一。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>输入与无障碍</h4>
+          <ul>
+            <li>触控 ≥48（最小 44）；相邻可点区域间距 ≥8。</li>
+            <li>状态不能只靠颜色；图标按钮必须有语义标签与 tooltip。</li>
+            <li>中文组合输入期间不触发发送；Enter 换行、Ctrl/⌘+Enter 发送。</li>
+            <li>流式输出按块播报；进度与图表提供语义值。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>安全区与手势</h4>
+          <ul>
+            <li>底部手势条上方留 8；键盘弹出时输入条上移，不遮发送键。</li>
+            <li>抽屉从左缘 20 内起手；左滑归档仅在行真的产生位移时触发。</li>
+            <li>大字号 1.3 倍：不横向滚动，按钮组允许纵向堆叠。</li>
+            <li>系统减少动态时全部时长归 0，布局不跳变。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= 08 验收 ================= -->
+    <section class="sec" id="s8">
+      <div class="sec-head">
+        <div class="idx">08 / 09</div>
+        <div>
+          <h2>走查与验收清单</h2>
+          <p>每个页面合入前逐条自查；括号内是对应的产品验收口径来源。</p>
+        </div>
+      </div>
+      <table class="spec">
+        <thead><tr><th>#</th><th>验收项</th><th>通过标准</th></tr></thead>
+        <tbody>
+          <tr><td>01</td><td>Token 收敛</td><td>全局搜索无页面级裸值（<span class="mono">Color(0x</span> / <span class="mono">fontSize:</span> / <span class="mono">milliseconds:</span>），组件只读 token。</td></tr>
+          <tr><td>02</td><td>明暗双套</td><td>浅色/深色各走查一遍；深色无阴影、无低于 4.5:1 的辅助文字。</td></tr>
+          <tr><td>03</td><td>三态齐备</td><td>内容页（首页/会话/对话/模型/存储/救援）具备加载、空、失败；流程页（首启/审批）具备加载、处理中、失败；失败均有出口。</td></tr>
+          <tr><td>04</td><td>状态一致</td><td>引擎四态 + 离线在顶栏、首页、引擎页表达一致；待处理与列表数字 2 秒内同步。</td></tr>
+          <tr><td>05</td><td>审批闭环</td><td>三操作一次可达；处理后回执常驻；引擎重启后标"已失效"且不可提交。</td></tr>
+          <tr><td>06</td><td>模型可用性</td><td>引擎停止时模型弹层可开、可切，不出现"无数据"。</td></tr>
+          <tr><td>07</td><td>存储阈值</td><td>1 GB 拦截、300 MB 只读的文案与行为一致，阈值不可在设置修改。</td></tr>
+          <tr><td>08</td><td>进度可信</td><td>准备页三步有名称与百分比，无无限转圈；杀进程后从断点续传。</td></tr>
+          <tr><td>09</td><td>窄屏与大字号</td><td>360dp + 1.3 字号无溢出、无横向滚动；触控 ≥48。</td></tr>
+          <tr><td>10</td><td>减少动态</td><td>开启后过渡为 0，呼吸点静态，滚动与布局不跳变。</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- ================= 09 取舍与待确认 ================= -->
+    <section class="sec" id="s9">
+      <div class="sec-head">
+        <div class="idx">09 / 09</div>
+        <div>
+          <h2>关键取舍与待确认</h2>
+          <p>已知会与参考对象或直觉不同的地方，以及必须由产品/开发拍板的开放项。</p>
+        </div>
+      </div>
+      <div class="pagenotes" style="margin-top:0">
+        <div>
+          <h4>取舍 01 / 颜色</h4>
+          <ul>
+            <li>强调色用沉稳靛蓝 <span class="mono">#2F55D4</span>（白底 5.9:1），可同时承担链接、选中与主按钮，避免再造一套"ink 按钮"。</li>
+            <li>品牌 hex 若另有定义，只换 accent 三值（accent / soft / pressed），其余不动。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>取舍 02 / 主题</h4>
+          <ul>
+            <li>不做玻璃与多配色：低端机模糊掉帧，且 P0 要求流式掉帧 &lt;5%。</li>
+            <li>只保留明暗 + 字号 + 动效开关，减少设计系统面。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>取舍 03 / 信息结构</h4>
+          <ul>
+            <li>引擎状态放首页（顶栏 + 卡片），独立引擎页只做诊断，减少一次跳转。</li>
+            <li>助手正文满宽无气泡；用户消息浅气泡右对齐，保证长回答行宽。</li>
+            <li>离线不占用引擎胶囊，避免误读为"引擎挂了"。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>取舍 04 / 安全交互</h4>
+          <ul>
+            <li>审批三按钮同排，优先一次可达；用颜色与左右位置防误触，而不是把拒绝藏进菜单。</li>
+            <li>本会话允许不弹二次确认，但必须留回执与常驻胶囊。</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="sub"><span class="k">Open</span><h3>待确认项</h3><span class="rule"></span></div>
+      <table class="spec">
+        <thead><tr><th>#</th><th>问题</th><th>建议默认</th></tr></thead>
+        <tbody>
+          <tr><td>01</td><td>品牌强调色是否沿用桌面端（纯黑 / 品牌蓝）？</td><td>先用 #2F55D4，确认后只改三个 token</td></tr>
+          <tr><td>02</td><td>首页是否保留"上次会话卡"，还是直接进入上次会话？</td><td>保留卡片（引擎异常时更安全）</td></tr>
+          <tr><td>03</td><td>引擎状态页是否展示端口？</td><td>不展示，仅日志/详情折叠区</td></tr>
+          <tr><td>04</td><td>会话行是否显示"最后一句预览"？</td><td>显示，第三段 1 行省略</td></tr>
+          <tr><td>05</td><td>"本会话允许"是否要二次确认？</td><td>不需要，回执与胶囊必须可见</td></tr>
+          <tr><td>06</td><td>是否随包引入等宽字体？</td><td>P0 用系统等宽，P1 再评估</td></tr>
+          <tr><td>07</td><td>深色默认跟随系统还是固定浅色？</td><td>跟随系统</td></tr>
+          <tr><td>08</td><td>360dp 下三项指标是否降为两列？</td><td>是，390dp 以上恢复三列</td></tr>
+          <tr><td>09</td><td>空态是否配插画？</td><td>P0 仅图标，不引入插画资源</td></tr>
+          <tr><td>10</td><td>多语言是否在 M2 前接入？</td><td>先定中文，布局按 1.3 倍文本预留</td></tr>
+        </tbody>
+      </table>
+      <p class="note" style="margin-top:20px">完整布局、状态、交互与 Flutter 落地建议见配套文档 <span class="mono">zmo-design-baseline.md</span>；本页只做视觉与规格对照，不含应用代码改动。</p>
+    </section>
+
+    <footer style="padding:40px 0 0;display:flex;justify-content:space-between;gap:24px;flex-wrap:wrap;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--ink-3);border-top:1px solid var(--rule);margin-top:24px">
+      <span>Z-mo Design Baseline · v1.0 · 2026-12-27</span>
+      <span>390 × 844 · Flutter Material 3 · Light / Dark</span>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function(){
+  var root=document.documentElement, btn=document.getElementById('themeToggle'), label=document.getElementById('themeLabel');
+  function set(t){root.setAttribute('data-theme',t);label.textContent=t==='dark'?'Dark':'Light';}
+  btn.addEventListener('click',function(){set(root.getAttribute('data-theme')==='dark'?'light':'dark');});
+  if(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches){set('dark');}
+  var links=[].slice.call(document.querySelectorAll('#railNav a'));
+  var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'));});
+  function onScroll(){
+    var y=window.scrollY+140, idx=0;
+    secs.forEach(function(s,i){if(s && s.offsetTop<=y) idx=i;});
+    links.forEach(function(a,i){a.classList.toggle('on',i===idx);});
+  }
+  window.addEventListener('scroll',onScroll,{passive:true}); onScroll();
+})();
+</script>
+</body>
+</html>
