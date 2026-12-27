@@ -240,12 +240,37 @@ def sha256_file(path):
     return digest.hexdigest()
 
 
+def verify_builtin_provider(archive_path, runtime):
+    """归档里必须带 CLI 内置 provider 配置，且与 staging 记录的源文件 sha256 一致。"""
+    meta = runtime.get("builtinProviderConfig")
+    if not meta or not meta.get("path") or not meta.get("sha256"):
+        raise SystemExit("runtime-asset.json 缺少 builtinProviderConfig（先在官方树重跑 staging）")
+    rel = meta["path"]
+    with tarfile.open(archive_path, "r:gz") as tar:
+        names = {f"./{rel}", rel}
+        try:
+            member = next(m for m in tar.getmembers() if m.name in names)
+        except StopIteration:
+            raise SystemExit(f"运行时归档缺少 {rel}（CLI 登录会报无法定位内置 provider 配置）") from None
+        if member.size != meta.get("sizeBytes"):
+            raise SystemExit(f"{rel} 大小不一致: {member.size} != {meta.get('sizeBytes')}")
+        digest = hashlib.sha256()
+        handle = tar.extractfile(member)
+        if handle is None:
+            raise SystemExit(f"{rel} 不是普通文件")
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != meta["sha256"]:
+        raise SystemExit(f"{rel} sha256 不一致: {digest.hexdigest()} != {meta['sha256']}")
+
+
 def write_manifest(assets, rootfs_path, runtime_stage):
     runtime_json = os.path.join(runtime_stage, "runtime-asset.json")
     with open(runtime_json, encoding="utf-8") as fh:
         runtime = json.load(fh)
     asset_name = RUNTIME_ASSET
     asset_source = os.path.join(runtime_stage, "zmo-runtime-arm64.tgz.bin")
+    verify_builtin_provider(asset_source, runtime)
     shutil.copyfile(asset_source, os.path.join(assets, asset_name))
     if sha256_file(os.path.join(assets, asset_name)) != runtime["archiveSha256"]:
         raise SystemExit("runtime asset copy does not match staged sha256")

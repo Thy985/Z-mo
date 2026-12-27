@@ -51,6 +51,9 @@ const agentBundlePath = resolve(
   arg("agent-bundle", join(repoRoot, "apps/zcode-cli/packages/cli/dist/zcode.cjs")),
 );
 const bundledSkillsDir = join(repoRoot, "apps/zcode-cli/packages/bundled-skills");
+// CLI 登录/账号 provider 需要随包的内置 provider 配置；CLI 按
+// `<zcode.cjs 所在目录>/provider/zcode-builtin.json` 定位（provider-runtime-env.ts）。
+const builtinProviderConfigPath = join(repoRoot, "config/provider/zcode-builtin.json");
 
 const stageDeps = await import(
   pathToFileURL(join(packageRoot, "src/packaging/stageDependencies.ts")).href
@@ -175,6 +178,28 @@ try {
   );
 }
 await cp(agentBundlePath, join(runtimeDir, "zcode.cjs"), { dereference: true });
+// 内置 provider 配置：CLI 的 login/tui/app-server 都会读；缺失即失败，不打残缺包。
+// 只放 CLI 期望的 `runtime/provider/` 一处，不复制第二份。
+let builtinProviderConfigSha256;
+try {
+  await access(builtinProviderConfigPath);
+} catch {
+  throw new Error(`缺少内置 provider 配置: ${builtinProviderConfigPath}`);
+}
+await mkdir(join(runtimeDir, "provider"), { recursive: true });
+await cp(builtinProviderConfigPath, join(runtimeDir, "provider/zcode-builtin.json"), {
+  dereference: true,
+});
+builtinProviderConfigSha256 = await sha256File(builtinProviderConfigPath);
+const stagedBuiltinSha256 = await sha256File(join(runtimeDir, "provider/zcode-builtin.json"));
+if (stagedBuiltinSha256 !== builtinProviderConfigSha256) {
+  throw new Error(
+    `内置 provider 配置复制后 sha256 不一致: ${stagedBuiltinSha256} != ${builtinProviderConfigSha256}`,
+  );
+}
+log(
+  `builtin provider config staged: ${(await stat(join(runtimeDir, "provider/zcode-builtin.json"))).size} bytes sha256=${builtinProviderConfigSha256.slice(0, 12)}`,
+);
 // dynamic-workflows 已迁出插件，必须随 agent-runtime 独立交付；缺文件即失败，不打残缺包。
 for (const file of ["SKILL.md", "patterns.md", "examples.md"]) {
   const skillPath = join(bundledSkillsDir, "skills/dynamic-workflows", file);
@@ -283,7 +308,12 @@ for (const component of [
   },
   {
     id: "agent-runtime",
-    paths: ["runtime/zcode.cjs", "runtime/packages/bundled-skills", "runtime/licenses/agent"],
+    paths: [
+      "runtime/zcode.cjs",
+      "runtime/provider",
+      "runtime/packages/bundled-skills",
+      "runtime/licenses/agent",
+    ],
   },
 ]) {
   components.push({ ...component, ...(await hashPaths(releaseDir, component.paths)) });
@@ -291,6 +321,10 @@ for (const component of [
 const manifest = createRuntimeManifest(target, appVersion, { components });
 manifest.m0 = {
   agentStaged: true,
+  builtinProviderConfig: {
+    path: "runtime/provider/zcode-builtin.json",
+    sha256: builtinProviderConfigSha256,
+  },
   note: "M0 组装服务端运行时与 agent bundle；未带官方插件与 native search tools。",
 };
 await writeFile(
@@ -323,6 +357,11 @@ const summary = {
   agentBundle: {
     sizeBytes: (await stat(join(runtimeDir, "zcode.cjs"))).size,
     sha256: await sha256File(join(runtimeDir, "zcode.cjs")),
+  },
+  builtinProviderConfig: {
+    path: "runtime/provider/zcode-builtin.json",
+    sizeBytes: (await stat(join(runtimeDir, "provider/zcode-builtin.json"))).size,
+    sha256: builtinProviderConfigSha256,
   },
 };
 await writeFile(join(outDir, "runtime-asset.json"), `${JSON.stringify(summary, null, 2)}\n`, "utf8");
