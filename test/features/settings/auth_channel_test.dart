@@ -127,6 +127,64 @@ void main() {
     expect(status.accountError, isEmpty);
   });
 
+  test('flowId：旧流程 failed 晚到不影响新流程的 URL', () async {
+    int nextFlow = 1;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _channel,
+      (MethodCall call) async => call.method == 'start' ? nextFlow++ : true,
+    );
+    final AuthChannel auth = AuthChannel(channel: _channel, urlTimeout: const Duration(seconds: 2));
+
+    await auth.start(); // flow 1
+    await auth.cancel();
+
+    final Future<String> waiting = auth.startAndWaitForUrl(); // flow 2
+    // 旧流程的取消终态/失败晚到，不能当成新流程的终态。
+    await _emit(<String, Object?>{
+      'event': 'state',
+      'state': 'failed',
+      'message': '已取消登录',
+      'flowId': 1,
+    });
+    await _emit(<String, Object?>{
+      'event': 'line',
+      'line': 'https://zcode.z.ai/oauth/authorize?flow=new',
+      'flowId': 2,
+    });
+
+    expect(await waiting, contains('flow=new'));
+  });
+
+  test('canceled 状态抛 AuthCanceledException，与失败区分', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _channel,
+      (MethodCall call) async => call.method == 'start' ? 5 : true,
+    );
+    final AuthChannel auth = AuthChannel(channel: _channel, urlTimeout: const Duration(seconds: 2));
+
+    final Future<String> waiting = auth.startAndWaitForUrl();
+    await _emit(<String, Object?>{
+      'event': 'state',
+      'state': 'canceled',
+      'message': '已取消登录',
+      'flowId': 5,
+    });
+
+    await expectLater(waiting, throwsA(isA<AuthCanceledException>()));
+  });
+
+  test('status 解析流程代次', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _channel,
+      (MethodCall call) async => <String, Object?>{'state': 'running', 'flowId': 7},
+    );
+
+    final AuthStatus status = await AuthChannel(channel: _channel).status();
+
+    expect(status.state, AuthState.running);
+    expect(status.flowId, 7);
+  });
+
   test('status 区分凭据缺失与读取失败', () async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       _channel,

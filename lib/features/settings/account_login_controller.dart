@@ -178,13 +178,21 @@ class AccountLoginController extends ChangeNotifier {
       await backend.cancel();
       await backup.restore();
       _emit(_failed('等待授权链接超时，请重试'));
+    } on AuthCanceledException {
+      if (attempt != _attempt) return;
+      // 取消统一走 idle 已登录态，不显示「登录失败」。
+      await backend.cancel();
+      await backup.restore();
+      _emit(_canceledSnapshot());
     } on AuthStartException catch (error) {
       if (attempt != _attempt) return;
-      // 进程在拿到 URL 前就退出：不再等终态事件，直接判失败。
+      // 进程在拿到 URL 前就退出：结束可能残留的进程树，再恢复配置。
+      await backend.cancel();
       await backup.restore();
       _emit(_failed('登录失败：${_failureText(error.message)}'));
     } on Object catch (error) {
       if (attempt != _attempt) return;
+      await backend.cancel();
       await backup.restore();
       _emit(_failed('登录失败：${_describe(error)}'));
     }
@@ -196,16 +204,10 @@ class AccountLoginController extends ChangeNotifier {
     _attempt++;
     final Completer<AuthStatus>? old = _terminal;
     _terminal = null;
-    old?.complete(const AuthStatus(state: AuthState.failed, message: '已取消登录'));
+    old?.complete(const AuthStatus(state: AuthState.canceled, message: '已取消登录'));
     await backend.cancel();
     await backup.restore();
-    _emit(
-      AccountSnapshot(
-        phase: AccountPhase.idle,
-        message: _baselineLabel == null ? '' : '已取消登录，仍保持已登录',
-        accountLabel: _baselineLabel,
-      ),
-    );
+    _emit(_canceledSnapshot());
   }
 
   /// 重新获取授权链接：作废旧 flow（取消当前进程）后重新跑完整登录。
@@ -239,7 +241,9 @@ class AccountLoginController extends ChangeNotifier {
   }
 
   void _onState(AuthStatus status) {
-    if (status.state == AuthState.success || status.state == AuthState.failed) {
+    if (status.state == AuthState.success ||
+        status.state == AuthState.failed ||
+        status.state == AuthState.canceled) {
       final Completer<AuthStatus>? terminal = _terminal;
       if (terminal != null && !terminal.isCompleted) terminal.complete(status);
     } else if (status.state == AuthState.running && _snapshot.phase == AccountPhase.starting) {
@@ -260,7 +264,19 @@ class AccountLoginController extends ChangeNotifier {
     accountLabel: _baselineLabel,
   );
 
+  /// 取消快照：与失败区分，原本已登录时保留身份。
+  AccountSnapshot _canceledSnapshot() => AccountSnapshot(
+    phase: AccountPhase.idle,
+    message: _baselineLabel == null ? '已取消登录' : '已取消登录（仍保持已登录）',
+    accountLabel: _baselineLabel,
+  );
+
   Future<void> _settle(AuthStatus terminal) async {
+    if (terminal.state == AuthState.canceled) {
+      await backup.restore();
+      _emit(_canceledSnapshot());
+      return;
+    }
     if (terminal.state != AuthState.success) {
       await backup.restore();
       _emit(_failed(terminal.message.isEmpty ? '登录失败' : _failureText(terminal.message)));

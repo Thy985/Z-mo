@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'auth_output.dart';
 
 /// 账号登录的原生状态。
-enum AuthState { idle, running, success, failed }
+enum AuthState { idle, running, success, failed, canceled }
 
 class AuthStatus {
   const AuthStatus({
@@ -19,12 +19,16 @@ class AuthStatus {
     this.defaultModelId,
     this.providerId,
     this.accountActive = false,
+    this.flowId,
   });
 
   final AuthState state;
   final String message;
   final int? exitCode;
   final int elapsedMs;
+
+  /// 原生登录流程代次；旧流程的事件不能作用于新流程。
+  final int? flowId;
 
   /// 从 credentials.json 的 user_info 读到的名称/邮箱；读不到为 null。
   final String? accountLabel;
@@ -50,6 +54,7 @@ class AuthStatus {
     'running' => AuthState.running,
     'success' => AuthState.success,
     'failed' => AuthState.failed,
+    'canceled' || 'cancelled' => AuthState.canceled,
     _ => AuthState.idle,
   };
 
@@ -72,6 +77,7 @@ class AuthStatus {
       defaultModelId: _text(map['defaultModelId']),
       providerId: _text(map['providerId']),
       accountActive: map['accountActive'] == true,
+      flowId: map['flowId'] is int ? map['flowId']! as int : null,
     );
   }
 }
@@ -110,6 +116,14 @@ class AuthStartException implements Exception {
   String toString() => message;
 }
 
+/// 登录在拿到授权链接前被取消（与失败区分，不显示「登录失败」）。
+class AuthCanceledException implements Exception {
+  const AuthCanceledException();
+
+  @override
+  String toString() => '已取消登录';
+}
+
 /// `zmo/auth` 通道实现：原生在 proot 里跑官方 CLI 的 `login zai --no-browser`。
 class AuthChannel implements AuthBackend {
   AuthChannel({MethodChannel? channel, this.urlTimeout = const Duration(seconds: 60)})
@@ -129,13 +143,21 @@ class AuthChannel implements AuthBackend {
   final StringBuffer _raw = StringBuffer();
   Completer<String> _url = Completer<String>();
 
+  /// 原生当前登录流程代次；-1 表示 start 已发出、尚未拿到新代次。
+  int? _activeFlowId;
+
+  /// start 返回前先到达的事件：拿到代次后按代次过滤再分发。
+  final List<({String event, Map<Object?, Object?> args, int? flowId})> _pending =
+      <({String event, Map<Object?, Object?> args, int? flowId})>[];
+
   @override
   Stream<String> get stdout => _stdout.stream;
 
   @override
   Stream<AuthStatus> get states => _states.stream;
 
-  /// 启动登录并等 authorize_url；进程提前结束抛 [AuthStartException]，超时抛 [TimeoutException]。
+  /// 启动登录并等 authorize_url；进程提前结束抛 [AuthStartException]，取消抛
+  /// [AuthCanceledException]，超时抛 [TimeoutException]。
   @override
   Future<String> startAndWaitForUrl() async {
     if (_url.isCompleted) _url = Completer<String>();
@@ -144,7 +166,9 @@ class AuthChannel implements AuthBackend {
     final Completer<AuthStatus> ended = Completer<AuthStatus>();
     final StreamSubscription<AuthStatus> watch = _states.stream.listen((AuthStatus status) {
       if (ended.isCompleted || url.isCompleted) return;
-      if (status.state == AuthState.failed || status.state == AuthState.success) {
+      if (status.state == AuthState.failed ||
+          status.state == AuthState.success ||
+          status.state == AuthState.canceled) {
         ended.complete(status);
       }
     });
@@ -153,6 +177,7 @@ class AuthChannel implements AuthBackend {
       return await Future.any<Object?>(<Future<Object?>>[
             url.future,
             ended.future.then<Object?>((AuthStatus status) {
+              if (status.state == AuthState.canceled) throw const AuthCanceledException();
               throw AuthStartException(status.message.isEmpty ? '登录进程已结束' : status.message);
             }),
           ])
@@ -167,7 +192,19 @@ class AuthChannel implements AuthBackend {
   }
 
   @override
-  Future<void> start() => _channel.invokeMethod<void>('start');
+  Future<void> start() async {
+    // 先让位：旧流程晚到的行/状态不能进入本次流程。
+    _activeFlowId = -1;
+    try {
+      final Object? result = await _channel.invokeMethod<Object?>('start');
+      _activeFlowId = result is int ? result : null;
+      _flushPending();
+    } on Object {
+      _activeFlowId = null;
+      _pending.clear();
+      rethrow;
+    }
+  }
 
   @override
   Future<void> cancel() => _channel.invokeMethod<void>('cancel');
@@ -196,9 +233,20 @@ class AuthChannel implements AuthBackend {
     if (call.method != 'authEvent') return;
     final Object? args = call.arguments;
     if (args is! Map) return;
-    final String event = args['event']?.toString() ?? '';
+    final Map<Object?, Object?> payload = Map<Object?, Object?>.from(args);
+    final String event = payload['event']?.toString() ?? '';
+    final int? flowId = payload['flowId'] is int ? payload['flowId']! as int : null;
+    _dispatch(event, payload, flowId);
+  }
+
+  void _dispatch(String event, Map<Object?, Object?> payload, int? flowId) {
+    if (flowId != null && _activeFlowId == -1) {
+      _pending.add((event: event, args: payload, flowId: flowId));
+      return;
+    }
+    if (!_matchesFlow(flowId)) return;
     if (event == 'line') {
-      final String raw = args['line']?.toString() ?? '';
+      final String raw = payload['line']?.toString() ?? '';
       if (raw.trim().isEmpty) return;
       // URL 提取必须用原文：先脱敏会把 32 位 state 换成 <token>，URL 会停在 state=。
       _raw.writeln(raw);
@@ -212,8 +260,24 @@ class AuthChannel implements AuthBackend {
       return;
     }
     if (event == 'state') {
-      final AuthStatus status = AuthStatus.fromMap(Map<Object?, Object?>.from(args));
+      final AuthStatus status = AuthStatus.fromMap(payload);
       _states.add(status);
+    }
+  }
+
+  /// 旧原生不带 flowId（兼容）；新原生必须与当前代次一致。
+  bool _matchesFlow(int? flowId) {
+    if (flowId == null) return true;
+    final int? active = _activeFlowId;
+    return active != null && active > 0 && active == flowId;
+  }
+
+  void _flushPending() {
+    final List<({String event, Map<Object?, Object?> args, int? flowId})> events =
+        List<({String event, Map<Object?, Object?> args, int? flowId})>.of(_pending);
+    _pending.clear();
+    for (final ({String event, Map<Object?, Object?> args, int? flowId}) entry in events) {
+      _dispatch(entry.event, entry.args, entry.flowId);
     }
   }
 }

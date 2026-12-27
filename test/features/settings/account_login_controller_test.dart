@@ -103,7 +103,7 @@ class _FlowBackend implements AuthBackend {
   @override
   Future<void> cancel() async {
     cancelCalled = true;
-    _states.add(const AuthStatus(state: AuthState.failed, message: '已取消登录'));
+    _states.add(const AuthStatus(state: AuthState.canceled, message: '已取消登录'));
   }
 
   @override
@@ -612,6 +612,52 @@ void main() {
     expect(controller.snapshot.phase, AccountPhase.idle);
     expect(controller.snapshot.signedIn, isTrue);
     expect(controller.snapshot.accountLabel, '星辰远征客');
+    controller.dispose();
+  });
+
+  test('原生 cancel 终态：显示已取消而不是登录失败', () async {
+    final _FlowBackend backend = _FlowBackend();
+    final AccountLoginController controller = AccountLoginController(
+      backend: backend,
+      backup: _FakeBackup(),
+      restartEngine: () async => const EngineStatus(state: EngineState.ready),
+      initialAccountLabel: '星辰远征客',
+      openBrowser: backend.openBrowser,
+    );
+
+    final Future<void> run = controller.login();
+    await _settle();
+    expect(controller.snapshot.phase, AccountPhase.waitingAuth);
+
+    await backend.cancel();
+    await run;
+
+    expect(controller.snapshot.phase, AccountPhase.idle);
+    expect(controller.snapshot.signedIn, isTrue);
+    expect(controller.snapshot.message, '已取消登录（仍保持已登录）');
+    expect(controller.snapshot.message, isNot(contains('登录失败')));
+    controller.dispose();
+  });
+
+  test('启动即失败：结束进程树、恢复备份并保留已登录身份', () async {
+    final _FakeBackend backend = _FakeBackend()..startThrows = AuthStartException('登录进程已结束');
+    final _FakeBackup backup = _FakeBackup();
+    final AccountLoginController controller = AccountLoginController(
+      backend: backend,
+      backup: backup,
+      restartEngine: () async => const EngineStatus(state: EngineState.ready),
+      initialAccountLabel: '星辰远征客',
+    );
+
+    await controller.login();
+    await _settle();
+
+    expect(backend.cancelCalled, isTrue);
+    expect(backup.restores, 1);
+    expect(controller.snapshot.phase, AccountPhase.failed);
+    expect(controller.snapshot.signedIn, isTrue);
+    expect(controller.snapshot.accountLabel, '星辰远征客');
+    expect(controller.snapshot.message, contains('登录进程已结束'));
     controller.dispose();
   });
 }

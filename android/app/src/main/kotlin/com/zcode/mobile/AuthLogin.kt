@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 日志与事件都不输出 token：授权码/密钥由 Dart 侧再统一脱敏，原生侧只回原始行。
  */
 class AuthLogin(private val context: Context, private val channel: MethodChannel) {
-    enum class State { IDLE, RUNNING, SUCCESS, FAILED }
+    enum class State { IDLE, RUNNING, SUCCESS, FAILED, CANCELED }
 
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -41,6 +41,9 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
     @Volatile private var cancelled = false
     @Volatile private var timedOut = false
     @Volatile private var lastCliError: String? = null
+
+    /** 登录流程代次：事件只对当前代次生效，旧进程的终态不能污染新流程。 */
+    @Volatile private var flowId = 0
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -78,6 +81,7 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
                 result.error("runtime-missing", "运行时未安装完整（先启动一次引擎）", null)
                 return
             }
+            val currentFlow = ++flowId
             state = State.RUNNING
             cancelled = false
             timedOut = false
@@ -86,12 +90,12 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             lastMessage = "正在启动登录…"
             startedAt = System.currentTimeMillis()
             emitState()
-            worker.execute { runLogin(node, agentEntry) }
-            result.success(true)
+            worker.execute { runLogin(node, agentEntry, currentFlow) }
+            result.success(currentFlow)
         }
     }
 
-    private fun runLogin(node: File, agentEntry: File) {
+    private fun runLogin(node: File, agentEntry: File, flow: Int) {
         val argv = buildArgv(node, agentEntry)
         Log.i(TAG, "[login] 启动 ${agentEntry.absolutePath}")
         try {
@@ -103,31 +107,41 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             builder.environment().putAll(env)
             val proc = builder.start()
             process = proc
-            val reader = Thread({ pump(proc) }, "zmo-auth-log")
+            val reader = Thread({ pump(proc, flow) }, "zmo-auth-log")
             reader.isDaemon = true
             reader.start()
             val finished = proc.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-            if (!finished) {
+            if (!finished && flow == flowId) {
                 timedOut = true
                 lastMessage = timeoutMessage()
                 killTree()
             }
             val code = runCatching { proc.waitFor(3, TimeUnit.SECONDS); proc.exitValue() }.getOrNull()
-            exitCode = code
-            finish(code)
+            finish(code, flow)
         } catch (error: Throwable) {
             Log.w(TAG, "[login] 启动失败: ${error.javaClass.simpleName}: ${error.message}")
-            exitCode = null
-            lastMessage = "登录进程启动失败：${error.message ?: error.javaClass.simpleName}"
-            finish(null)
+            if (flow == flowId) {
+                exitCode = null
+                lastMessage = "登录进程启动失败：${error.message ?: error.javaClass.simpleName}"
+            }
+            finish(null, flow)
         } finally {
-            process = null
+            if (flow == flowId) process = null
         }
     }
 
-    private fun finish(code: Int?) {
+    private fun finish(code: Int?, flow: Int) {
+        // 旧流程迟到的退出不能改写新流程的状态或 UI。
+        if (flow != flowId) {
+            Log.i(TAG, "[login] 忽略旧流程结束 flow=$flow current=$flowId exit=$code")
+            return
+        }
         val ok = code == 0 && !cancelled
-        state = if (ok) State.SUCCESS else State.FAILED
+        state = when {
+            ok -> State.SUCCESS
+            cancelled -> State.CANCELED
+            else -> State.FAILED
+        }
         if (ok) {
             lastMessage = "登录成功"
         } else if (cancelled) {
@@ -144,7 +158,7 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
                 "登录失败（exit=$code）：$detail"
             }
         }
-        Log.i(TAG, "[login] 结束 state=$state exit=$code")
+        Log.i(TAG, "[login] 结束 state=$state flow=$flow exit=$code")
         emitState()
     }
 
@@ -154,7 +168,7 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             cancelled = true
             lastMessage = "已取消登录"
             killTree()
-            state = State.FAILED
+            state = State.CANCELED
             emitState()
         }
     }
@@ -174,16 +188,19 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
         Log.i(TAG, "[login] 已结束登录进程树 root=$rootPid 子进程=${children.size} 残留=${survivors.size}")
     }
 
-    private fun pump(proc: Process) {
+    private fun pump(proc: Process, flow: Int) {
         try {
             proc.inputStream.bufferedReader().useLines { lines ->
                 lines.forEach { line ->
                     Log.i(TAG, line)
-                    // 只留最后一条 Error/timeout 行，脱敏后随 status 回给 Dart。
-                    if (LoginFailure.isErrorLine(line)) {
-                        lastCliError = LoginFailure.redact(line)
+                    if (flow == flowId) {
+                        // 只留最后一条 Error/timeout 行，脱敏后随 status 回给 Dart。
+                        if (LoginFailure.isErrorLine(line)) {
+                            lastCliError = LoginFailure.redact(line)
+                        }
                     }
-                    emit(mapOf("event" to "line", "line" to line))
+                    // 行事件带 flowId：旧进程的 URL/输出不能进入新流程。
+                    emit(mapOf("event" to "line", "line" to line, "flowId" to flow))
                 }
             }
         } catch (error: Throwable) {
@@ -223,7 +240,9 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
                 State.RUNNING -> "running"
                 State.SUCCESS -> "success"
                 State.FAILED -> "failed"
+                State.CANCELED -> "canceled"
             },
+            "flowId" to flowId,
             "message" to lastMessage,
             "exitCode" to exitCode,
             "elapsedMs" to if (startedAt == 0L) 0L else System.currentTimeMillis() - startedAt,
