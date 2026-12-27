@@ -26,9 +26,9 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 | 命令 | 结果 |
 |---|---|
 | `flutter analyze` | 通过，0 issue |
-| `flutter test` | 通过，47 个测试（设备检查判定/首启门禁、BYOK 表单校验/配置生成/默认模型/回填/外部清理判断/连接测试） |
+| `flutter test` | 通过，63 个测试（设备检查/首启门禁、BYOK 表单与配置、账号登录 URL 解析/脱敏/状态机/备份恢复） |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
-| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-byok-r2-arm64-release.apk`（115,504,767 B，sha256 `411c990d…d6bc79`，minSdk 24 / targetSdk 36） |
+| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-account-auth-arm64-release.apk`（115,522,071 B，sha256 `453d0762…688c4d`，minSdk 24 / targetSdk 36） |
 | rootfs 可执行文件校验 | `tool/m0_assets.py --userland` 输出「补入 0 项」（base 已自带），并断言 `usr/bin/{bash,sh,env,ls,cat,echo,sed,grep,find,tar,mkdir,rm,cp,mv,ln,chmod,date,sleep}` 全在归档内；rootfs sha256 未变（29,050,592 B），设备上不会重复解压 |
 | Manifest 校验（aapt2） | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `POST_NOTIFICATIONS` 已声明；`EngineService` 为 `specialUse`(0x40000000)、`stopWithTask=false`、带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` |
 | APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致（`192600d4…`, 8745 文件） |
@@ -93,6 +93,10 @@ adb logcat -c && adb logcat -s ZmoEngine
 #   之后进「会话验证（E4）」建会话，发 `Read README.md and run echo ok.`，期望 Read/Bash 工具成功并带回正文
 # 错误 Key：填入一个错误 Key 再「测试连接」，应提示 HTTP 401 / 鉴权失败；
 #   同时确认 UI 与 logcat 都不出现该 Key 明文（provider_config.json 里的明文属引擎要求）
+# 账号登录：设置页顶部「ZCode 账号」→ 登录 → 授权页应在浏览器打开（平板）→ 完成后自动返回
+#   adb logcat -s ZmoAuth 可看 CLI 的 stdout；若后端拒绝或 CLI 无法在 proot 无 TTY 下工作，
+#   保留完整 logcat 输出（已脱敏）用于定位
+#   成功后应自动重启引擎并回到「就绪」，首页模型行显示「账号：<邮箱>」；登录取消/失败会恢复原 provider_config.json
 # 之后照旧：停止→启动、建会话、发 `Read README.md and run echo ok`
 # 打开应用 → 等首页显示「就绪」→ 进入「会话验证（E4）」→ 创建会话 → 看到 snapshot 帧
 # 保活验证：Home/返回桌面/锁屏 30s 后回到应用，状态仍是「就绪」；adb shell dumpsys activity services com.zcode.mobile 可看到 EngineService 在前台
@@ -117,6 +121,15 @@ adb logcat -c && adb logcat -s ZmoEngine
 - 原生 `zmo/device`（`android/app/src/main/kotlin/com/zcode/mobile/DeviceCheck.kt`）：`facts` 返回 `Build.VERSION.SDK_INT` / `Build.SUPPORTED_ABIS` / `StatFs(filesDir).availableBytes` / `ActivityManager.MemoryInfo.totalMem`；`isOnboarded`、`markOnboarded` 用 SharedPreferences（`zmo_onboarding`）。
 - 存储取的是应用私有目录所在分区（rootfs 与运行时都解压到这里），不用 `/data` 总量，避免给出过于乐观的结论。
 - 清除数据即模拟首启：`adb shell pm clear com.zcode.mobile`。
+
+### ZCode 账号登录
+
+- 设置页顶部「ZCode 账号」卡：未登录 / 等待授权 / 已登录（账号名从 `credentials.json` 的 `user_info` 读，读不到显示「已登录」），登录与取消都在这里。
+- 登录走的仍是官方实现：原生 `zmo/auth` 在 proot 里跑 `runtime/zcode.cjs login zai --no-browser`，stdout 回传给 Flutter 解析 `authorize_url`，再用 Custom Tabs / 系统浏览器打开；device flow 由 CLI 自己轮询，不做自研 OAuth。
+- 登录前把 `provider_config.json` 备份成同目录 `provider_config.json.zmo-backup`：失败/取消恢复（原来没有就删掉新文件），成功保留官方写入并提示默认模型已切换；BYOK 仍可切回。备份/恢复可重入。
+- 成功后自动 stop→start 引擎并等 ready；若账号没有可用模型（没有 Coding Plan），会如实提示「未检测到默认模型」。
+- 脱敏：stdout 行在 Dart 侧统一打码（JWT / Bearer / access_token / code / 32 位以上 hex），日志与 UI 不出现 token 或授权码。
+- 退出登录的完整清理（清 `oauth:*` 与 `zcodejwttoken`）本轮未做，留 TODO。
 
 ### 应用内模型配置（BYOK）
 

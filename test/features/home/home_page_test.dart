@@ -28,9 +28,20 @@ class _FakeEngineBridge implements EngineBridge {
 
 void main() {
   const MethodChannel byok = MethodChannel('zmo/byok');
+  const MethodChannel auth = MethodChannel('zmo/auth');
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{'state': 'idle'},
+    );
+  });
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       byok,
+      null,
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
       null,
     );
   });
@@ -67,6 +78,20 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('模型：developer.amd.com.cn / Hy4.1-flash'), findsOneWidget);
+  });
+
+  testWidgets('登录后首页模型行显示账号', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'accountLabel': 'dev@example.com',
+      },
+    );
+    await tester.pumpWidget(ZCodeApp(engineBridge: _FakeEngineBridge(EngineStatus.initial)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('模型：账号：dev@example.com'), findsOneWidget);
   });
 
   testWidgets('引擎就绪时展示状态与端口说明', (WidgetTester tester) async {

@@ -39,6 +39,11 @@ class MainActivity : FlutterActivity() {
         val byok = ByokStore(applicationContext)
         byokChannel.setMethodCallHandler(byok::handle)
 
+        // ZCode 账号登录：在 proot 里跑官方 CLI 的 device flow，stdout 经事件通道回传。
+        val authChannel = MethodChannel(messenger, AuthLogin.CHANNEL)
+        val auth = AuthLogin(applicationContext, authChannel)
+        authChannel.setMethodCallHandler(auth::handle)
+
         // 引擎控制器跨 Activity 重建复用；start/stop 都经由前台服务，避免重复拉起 proot supervisor。
         EngineController.obtain(applicationContext)
             .bind(MethodChannel(messenger, EngineController.CHANNEL))

@@ -9,6 +9,7 @@ import '../conversation/conversation_probe_page.dart';
 import '../onboarding/device_check_channel.dart';
 import '../onboarding/device_check_page.dart';
 import '../selfcheck/selfcheck_page.dart';
+import '../settings/auth_channel.dart';
 import '../settings/byok_channel.dart';
 import '../settings/model_settings_page.dart';
 
@@ -16,7 +17,13 @@ import '../settings/model_settings_page.dart';
 ///
 /// 状态由 [EngineBridge] 推送，页面不在本地猜测进度：未安装 → 安装中 → 启动中 → 就绪 / 失败。
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.engineBridge, this.deviceCheckChannel, this.byokChannel});
+  const HomePage({
+    super.key,
+    this.engineBridge,
+    this.deviceCheckChannel,
+    this.byokChannel,
+    this.authBackend,
+  });
 
   /// 测试注入点；缺省使用平台实现。
   final EngineBridge? engineBridge;
@@ -26,6 +33,9 @@ class HomePage extends StatefulWidget {
 
   /// 读取已保存的模型配置摘要（不回传 Key）；测试注入点。
   final ByokChannel? byokChannel;
+
+  /// 账号登录状态（读账号名）；测试注入点。
+  final AuthBackend? authBackend;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -56,9 +66,15 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _start() => _engine.start();
 
-  /// 首页只展示摘要：provider + 默认模型；未配置时由状态卡显示「未配置模型」。
+  /// 首页只展示摘要：优先账号，其次 BYOK 的 provider + 默认模型；都没有则显示未配置。
   Future<void> _loadModelSummary() async {
     try {
+      final String? account = await _accountLabel();
+      if (!mounted) return;
+      if (account != null && account.isNotEmpty) {
+        setState(() => _modelSummary = '账号：$account');
+        return;
+      }
       final ByokStatus status = await (widget.byokChannel ?? ByokChannel()).status();
       if (!mounted) return;
       setState(() {
@@ -73,6 +89,16 @@ class _HomePageState extends State<HomePage> {
       });
     } on Object {
       if (mounted) setState(() => _modelSummary = null);
+    }
+  }
+
+  /// 账号通道可能不存在（桌面/测试），失败就当未登录。
+  Future<String?> _accountLabel() async {
+    try {
+      final AuthStatus status = await (widget.authBackend ?? AuthChannel()).status();
+      return status.accountLabel;
+    } on Object {
+      return null;
     }
   }
 

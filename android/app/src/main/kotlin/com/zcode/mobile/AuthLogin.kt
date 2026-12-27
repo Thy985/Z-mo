@@ -1,0 +1,300 @@
+package com.zcode.mobile
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.zcode.mobile.engine.EnginePaths
+import com.zcode.mobile.engine.ProcessTree
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * ZCode 账号登录通道：在 proot 里跑官方 `zcode.cjs login zai --no-browser`。
+ *
+ * 不做自研 OAuth：CLI 自己完成 device flow 轮询并把凭据写进与引擎同一条路径
+ * （`ZCODE_DATA_BASE_DIR` / `ZCODE_CREDENTIALS_FILE`）。原生只负责：
+ * 起进程、把 stdout 逐行回给 Flutter（由 Dart 解析 authorize_url）、状态机、取消、打开浏览器。
+ *
+ * 日志与事件都不输出 token：授权码/密钥由 Dart 侧再统一脱敏，原生侧只回原始行。
+ */
+class AuthLogin(private val context: Context, private val channel: MethodChannel) {
+    enum class State { IDLE, RUNNING, SUCCESS, FAILED }
+
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadExecutor()
+    private val lock = Any()
+
+    @Volatile private var state: State = State.IDLE
+    @Volatile private var process: Process? = null
+    @Volatile private var lastMessage: String = ""
+    @Volatile private var exitCode: Int? = null
+    @Volatile private var startedAt: Long = 0L
+    @Volatile private var cancelled = false
+
+    fun handle(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "start" -> start(result)
+            "status" -> result.success(status())
+            "cancel" -> {
+                cancel()
+                result.success(true)
+            }
+            "openBrowser" -> {
+                val url = call.argument<String>("url").orEmpty()
+                result.success(openBrowser(url))
+            }
+            "paths" -> result.success(
+                mapOf(
+                    "serverRoot" to EnginePaths.serverRoot(context).absolutePath,
+                    "providerConfig" to providerConfigFile().absolutePath,
+                    "credentials" to credentialsFile().absolutePath,
+                ),
+            )
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun start(result: MethodChannel.Result) {
+        synchronized(lock) {
+            if (state == State.RUNNING) {
+                result.error("login-in-progress", "已有登录正在进行", null)
+                return
+            }
+            val releaseDir = installedReleaseDir()
+            val agentEntry = releaseDir?.let { File(File(it, "runtime"), "zcode.cjs") }
+            val node = releaseDir?.let { File(File(it, "runtime"), "node") }
+            if (releaseDir == null || agentEntry == null || !agentEntry.isFile || node == null || !node.isFile) {
+                result.error("runtime-missing", "运行时未安装完整（先启动一次引擎）", null)
+                return
+            }
+            state = State.RUNNING
+            cancelled = false
+            exitCode = null
+            lastMessage = "正在启动登录…"
+            startedAt = System.currentTimeMillis()
+            emitState()
+            worker.execute { runLogin(node, agentEntry) }
+            result.success(true)
+        }
+    }
+
+    private fun runLogin(node: File, agentEntry: File) {
+        val argv = buildArgv(node, agentEntry)
+        Log.i(TAG, "[login] 启动 ${agentEntry.absolutePath}")
+        try {
+            val builder = ProcessBuilder(argv).directory(context.filesDir).redirectErrorStream(true)
+            builder.environment().clear()
+            builder.environment().putAll(buildEnv())
+            val proc = builder.start()
+            process = proc
+            val reader = Thread({ pump(proc) }, "zmo-auth-log")
+            reader.isDaemon = true
+            reader.start()
+            val finished = proc.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            if (!finished) {
+                lastMessage = "登录超时（${TIMEOUT_SECONDS / 60} 分钟），请重试"
+                killTree()
+            }
+            val code = runCatching { proc.waitFor(3, TimeUnit.SECONDS); proc.exitValue() }.getOrNull()
+            exitCode = code
+            finish(code)
+        } catch (error: Throwable) {
+            Log.w(TAG, "[login] 启动失败: ${error.javaClass.simpleName}: ${error.message}")
+            exitCode = null
+            lastMessage = "登录进程启动失败：${error.message ?: error.javaClass.simpleName}"
+            finish(null)
+        } finally {
+            process = null
+        }
+    }
+
+    private fun finish(code: Int?) {
+        val ok = code == 0 && !cancelled
+        state = if (ok) State.SUCCESS else State.FAILED
+        if (ok) {
+            lastMessage = "登录成功"
+        } else if (cancelled) {
+            lastMessage = "已取消登录"
+        } else if (code == null) {
+            // 保留 start 阶段写的失败原因。
+        } else {
+            lastMessage = "登录失败（exit=$code）"
+        }
+        Log.i(TAG, "[login] 结束 state=$state exit=$code")
+        emitState()
+    }
+
+    private fun cancel() {
+        synchronized(lock) {
+            if (state != State.RUNNING) return
+            cancelled = true
+            lastMessage = "已取消登录"
+            killTree()
+            state = State.FAILED
+            emitState()
+        }
+    }
+
+    /** 只结束「本次登录」的 proot：按 cmdline 里 zcode.cjs 定位直接子进程，避免误杀引擎。 */
+    private fun killTree() {
+        val rootPid = ProcessTree.findChild(android.os.Process.myPid(), "zcode.cjs") ?: -1
+        val children = if (rootPid > 0) runCatching { ProcessTree.descendants(rootPid) }.getOrDefault(emptyList()) else emptyList()
+        for (pid in children.asReversed()) runCatching { android.os.Process.sendSignal(pid, 15) }
+        if (rootPid > 0) runCatching { android.os.Process.sendSignal(rootPid, 15) }
+        process?.let { proc ->
+            proc.destroy()
+            if (!proc.waitFor(2, TimeUnit.SECONDS)) proc.destroyForcibly()
+        }
+        val survivors = children.filter { ProcessTree.isAlive(it) }
+        survivors.forEach { pid -> runCatching { android.os.Process.killProcess(pid) } }
+        Log.i(TAG, "[login] 已结束登录进程树 root=$rootPid 子进程=${children.size} 残留=${survivors.size}")
+    }
+
+    private fun pump(proc: Process) {
+        try {
+            proc.inputStream.bufferedReader().useLines { lines ->
+                lines.forEach { line ->
+                    Log.i(TAG, line)
+                    emit(mapOf("event" to "line", "line" to line))
+                }
+            }
+        } catch (error: Throwable) {
+            Log.w(TAG, "登录输出管道中断: ${error.message}")
+        }
+    }
+
+    private fun status(): Map<String, Any?> = mapOf(
+        "state" to when (state) {
+            State.IDLE -> "idle"
+            State.RUNNING -> "running"
+            State.SUCCESS -> "success"
+            State.FAILED -> "failed"
+        },
+        "message" to lastMessage,
+        "exitCode" to exitCode,
+        "elapsedMs" to if (startedAt == 0L) 0L else System.currentTimeMillis() - startedAt,
+        "accountLabel" to accountLabel(),
+        "credentialsExists" to credentialsFile().isFile,
+    )
+
+    /** 从 credentials.json 的 user_info 读邮箱/名称；读不到就返回 null（UI 显示「已登录」）。 */
+    private fun accountLabel(): String? {
+        val file = credentialsFile()
+        if (!file.isFile) return null
+        return runCatching {
+            val record = JSONObject(file.readText())
+            val raw = record.optString("oauth:zai:user_info").ifEmpty {
+                record.optString("oauth:bigmodel:user_info")
+            }
+            if (raw.isEmpty()) return@runCatching null
+            val user = JSONObject(raw)
+            listOf("email", "name", "username", "displayName")
+                .mapNotNull { key -> user.optString(key).takeIf { it.isNotBlank() } }
+                .firstOrNull()
+        }.getOrNull()
+    }
+
+    private fun openBrowser(url: String): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return false
+        return runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            true
+        }.getOrElse {
+            Log.w(TAG, "打开浏览器失败: ${it.javaClass.simpleName}")
+            false
+        }
+    }
+
+    private fun emitState() {
+        val snapshot = status()
+        emit(mapOf("event" to "state") + snapshot)
+    }
+
+    private fun emit(payload: Map<String, Any?>) {
+        main.post { runCatching { channel.invokeMethod("authEvent", payload) } }
+    }
+
+    private fun buildArgv(node: File, agentEntry: File): List<String> {
+        val nativeDir = context.applicationInfo.nativeLibraryDir
+        val filesDir = context.filesDir.absolutePath
+        return listOf(
+            File(nativeDir, "libproot.so").absolutePath,
+            "--kill-on-exit",
+            "--link2symlink",
+            "-0",
+            "-r",
+            rootfsDir().absolutePath,
+            "-w",
+            "/",
+            "-b",
+            "/dev",
+            "-b",
+            "/proc",
+            "-b",
+            "/sys",
+            "-b",
+            filesDir,
+            "/usr/bin/env",
+            "-i",
+            "HOME=/root",
+            "PATH=/usr/local/bin:/usr/bin:/bin",
+            "TERM=dumb",
+            "TMPDIR=/tmp",
+            "ZCODE_DATA_BASE_DIR=${EnginePaths.serverRoot(context).absolutePath}",
+            "ZCODE_SERVER_ROOT=${EnginePaths.serverRoot(context).absolutePath}",
+            "ZCODE_CREDENTIALS_FILE=${credentialsFile().absolutePath}",
+            "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE=${providerConfigFile().absolutePath}",
+            "ZCODE_SERVER_SKIP_SERVICE_REGISTRATION=1",
+            node.absolutePath,
+            agentEntry.absolutePath,
+            "login",
+            "zai",
+            "--no-browser",
+        )
+    }
+
+    private fun buildEnv(): Map<String, String> {
+        val nativeDir = context.applicationInfo.nativeLibraryDir
+        val tmp = File(context.filesDir, "tmp").apply { mkdirs() }
+        return mapOf(
+            "PATH" to "/system/bin:/system/xbin",
+            "TMPDIR" to tmp.absolutePath,
+            "LD_LIBRARY_PATH" to nativeDir,
+        )
+    }
+
+    private fun installedReleaseDir(): File? {
+        val current = File(EnginePaths.serverRoot(context), "current.json")
+        if (!current.isFile) return null
+        val releaseId = runCatching { JSONObject(current.readText()).optString("releaseId") }.getOrNull()
+        if (releaseId.isNullOrEmpty()) return null
+        val dir = File(File(EnginePaths.serverRoot(context), "releases"), releaseId)
+        return dir.takeIf { it.isDirectory }
+    }
+
+    private fun rootfsDir(): File = com.zcode.mobile.engine.Rootfs.dir(context)
+
+    private fun providerConfigFile(): File =
+        File(File(EnginePaths.serverRoot(context), ".zcode/v2"), "provider_config.json")
+
+    private fun credentialsFile(): File =
+        File(File(EnginePaths.serverRoot(context), ".zcode/v2"), "credentials.json")
+
+    companion object {
+        const val CHANNEL = "zmo/auth"
+        private const val TAG = "ZmoAuth"
+        private const val TIMEOUT_SECONDS = 600L
+    }
+}

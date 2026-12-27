@@ -1,22 +1,35 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../engine/engine_bridge.dart';
 import '../../engine/platform_engine_bridge.dart';
+import 'account_login_controller.dart';
+import 'auth_channel.dart';
 import 'byok_channel.dart';
 import 'connection_tester.dart';
 import 'provider_config.dart';
+import 'provider_config_backup.dart';
 
 /// 应用内模型配置（BYOK）：状态、表单、连接测试、保存并重启引擎。
 ///
 /// Key 输入默认遮蔽；页面不打印、不回显 Key，原生侧加密后只存密文。
 class ModelSettingsPage extends StatefulWidget {
-  const ModelSettingsPage({super.key, this.engineBridge, this.byokChannel, this.connectionTester});
+  const ModelSettingsPage({
+    super.key,
+    this.engineBridge,
+    this.byokChannel,
+    this.connectionTester,
+    this.authBackend,
+  });
 
   final EngineBridge? engineBridge;
   final ByokChannel? byokChannel;
   final ConnectionTester? connectionTester;
+
+  /// 账号登录后端（测试注入点）；缺省用 `zmo/auth` 通道。
+  final AuthBackend? authBackend;
 
   @override
   State<ModelSettingsPage> createState() => _ModelSettingsPageState();
@@ -26,6 +39,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
   late final EngineBridge _engine = widget.engineBridge ?? defaultEngineBridge;
   late final ByokChannel _byok = widget.byokChannel ?? ByokChannel();
   late final ConnectionTester _tester = widget.connectionTester ?? ConnectionTester();
+  late final AuthBackend _authBackend = widget.authBackend ?? AuthChannel();
 
   final TextEditingController _baseUrl = TextEditingController();
   final TextEditingController _apiKey = TextEditingController();
@@ -43,6 +57,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
   ProviderFormErrors? _errors;
   String? _notice;
   String? _noticeError;
+  AccountLoginController? _account;
+  AccountSnapshot _accountSnapshot = const AccountSnapshot();
+  AuthStatus _authStatus = AuthStatus.idle;
 
   @override
   void initState() {
@@ -52,10 +69,68 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
       if (mounted) setState(() => _engineStatus = EngineViewStatus.of(status));
     });
     unawaited(_loadStatus());
+    unawaited(_initAccount());
+  }
+
+  /// ZCode 账号卡片：状态机与备份都在 Dart 侧，原生只跑登录进程。
+  Future<void> _initAccount() async {
+    try {
+      final AuthStatus status = await _authBackend.status();
+      final String path = await _authBackend.providerConfigPath();
+      if (path.isEmpty) throw StateError('未拿到 provider_config.json 路径');
+      final AccountLoginController controller = AccountLoginController(
+        backend: _authBackend,
+        backup: ProviderConfigBackup(configFile: File(path)),
+        restartEngine: _restartEngine,
+        readDefaultModelId: () async => (await _byok.status()).defaultModelId,
+        openBrowser: _authBackend.openBrowser,
+      );
+      controller.addListener(() {
+        if (mounted) setState(() => _accountSnapshot = controller.snapshot);
+      });
+      controller.attach();
+      if (!mounted) {
+        controller.dispose();
+        return;
+      }
+      setState(() {
+        _authStatus = status;
+        _account = controller;
+        if (status.accountLabel != null) {
+          _accountSnapshot = AccountSnapshot(
+            phase: AccountPhase.success,
+            message: '已登录（${status.accountLabel}）',
+            accountLabel: status.accountLabel,
+          );
+        }
+      });
+    } on Object catch (error) {
+      if (mounted) {
+        setState(
+          () => _accountSnapshot = AccountSnapshot(
+            phase: AccountPhase.failed,
+            message: '账号通道不可用：$error',
+          ),
+        );
+      }
+    }
+  }
+
+  /// 重启引擎并等终态（ready / failed）。
+  Future<EngineStatus> _restartEngine() async {
+    final Future<EngineStatus> settle = _engine.statusStream
+        .firstWhere(
+          (EngineStatus s) => s.state == EngineState.ready || s.state == EngineState.failed,
+        )
+        .timeout(const Duration(seconds: 180));
+    await _engine.stop();
+    await _engine.start();
+    return settle;
   }
 
   @override
   void dispose() {
+    _account?.dispose();
     _baseUrl.dispose();
     _apiKey.dispose();
     _providerName.dispose();
@@ -239,12 +314,24 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final String? authUrl = _accountSnapshot.authorizeUrl;
+    final Future<void> Function()? openAuthUrl = authUrl == null
+        ? null
+        : () => _authBackend.openBrowser(authUrl);
     return Scaffold(
       appBar: AppBar(title: const Text('模型设置')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           children: <Widget>[
+            _AccountCard(
+              snapshot: _accountSnapshot,
+              accountLabel: _authStatus.accountLabel,
+              onLogin: _account?.login,
+              onCancel: _accountSnapshot.busy ? _account?.cancel : null,
+              onOpenUrl: openAuthUrl,
+            ),
+            const SizedBox(height: 16),
             _StatusCard(status: _status, engine: _engineStatus),
             const SizedBox(height: 20),
             TextField(
@@ -403,6 +490,96 @@ class EngineViewStatus {
   final String label;
   final String detail;
   final bool busy;
+}
+
+class _AccountCard extends StatelessWidget {
+  const _AccountCard({
+    required this.snapshot,
+    required this.accountLabel,
+    required this.onLogin,
+    required this.onCancel,
+    required this.onOpenUrl,
+  });
+
+  final AccountSnapshot snapshot;
+  final String? accountLabel;
+  final Future<void> Function()? onLogin;
+  final Future<void> Function()? onCancel;
+  final Future<void> Function()? onOpenUrl;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final bool loggedIn =
+        snapshot.phase == AccountPhase.success ||
+        (snapshot.phase == AccountPhase.idle && accountLabel != null);
+    final String status = switch (snapshot.phase) {
+      AccountPhase.idle =>
+        loggedIn ? '已登录（${snapshot.accountLabel ?? accountLabel}）' : '未登录（可登录 ZCode 账号，默认使用账号模型）',
+      AccountPhase.starting => '正在启动登录…',
+      AccountPhase.waitingAuth => snapshot.message.isEmpty ? '等待浏览器授权…' : snapshot.message,
+      AccountPhase.restarting => snapshot.message.isEmpty ? '正在重启引擎…' : snapshot.message,
+      AccountPhase.success => snapshot.message.isEmpty ? '已登录' : snapshot.message,
+      AccountPhase.failed => snapshot.message.isEmpty ? '登录失败' : snapshot.message,
+    };
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(
+                  loggedIn ? Icons.verified_user_outlined : Icons.person_outline,
+                  size: 18,
+                  color: loggedIn ? Colors.green : theme.hintColor,
+                ),
+                const SizedBox(width: 8),
+                Text('ZCode 账号', style: theme.textTheme.titleSmall),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              status,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: snapshot.phase == AccountPhase.failed ? theme.colorScheme.error : null,
+              ),
+            ),
+            if (snapshot.authorizeUrl != null && snapshot.phase == AccountPhase.waitingAuth)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  '若浏览器没自动打开，点「打开授权页」重试。',
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
+                ),
+              ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: <Widget>[
+                if (onLogin != null && !snapshot.busy && snapshot.phase != AccountPhase.success)
+                  OutlinedButton.icon(
+                    onPressed: () => onLogin!.call(),
+                    icon: const Icon(Icons.login, size: 18),
+                    label: Text(loggedIn ? '重新登录' : '登录'),
+                  ),
+                if (onCancel != null)
+                  TextButton(onPressed: () => onCancel!.call(), child: const Text('取消')),
+                if (onOpenUrl != null && snapshot.phase == AccountPhase.waitingAuth)
+                  TextButton(onPressed: () => onOpenUrl!.call(), child: const Text('打开授权页')),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '登录成功后会自动重启引擎；BYOK 仍作为备选保留。退出登录的完整清理在后续批次。',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _StatusCard extends StatelessWidget {
