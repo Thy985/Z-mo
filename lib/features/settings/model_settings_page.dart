@@ -398,14 +398,10 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final String? authUrl = _accountSnapshot.authorizeUrl;
     final AccountDisplay account = AccountDisplay.from(
       _authStatus,
       fallbackModelId: _status.defaultModelId,
     );
-    final Future<void> Function()? openAuthUrl = authUrl == null
-        ? null
-        : () => _authBackend.openBrowser(authUrl);
     return Scaffold(
       appBar: AppBar(title: const Text('模型设置')),
       body: SafeArea(
@@ -417,8 +413,8 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
               accountLabel: _authStatus.accountLabel,
               onLogin: _account?.login,
               onRetryRestart: _account?.retryRestart,
+              onRefreshAuth: _account?.refreshAuthorization,
               onCancel: _accountSnapshot.busy ? _account?.cancel : null,
-              onOpenUrl: openAuthUrl,
             ),
             const SizedBox(height: 16),
             _StatusCard(status: _status, engine: _engineStatus, account: account),
@@ -588,16 +584,18 @@ class _AccountCard extends StatelessWidget {
     required this.accountLabel,
     required this.onLogin,
     required this.onRetryRestart,
+    required this.onRefreshAuth,
     required this.onCancel,
-    required this.onOpenUrl,
   });
 
   final AccountSnapshot snapshot;
   final String? accountLabel;
   final Future<void> Function()? onLogin;
   final Future<void> Function()? onRetryRestart;
+
+  /// 重新获取授权链接：作废旧 flow 后重跑登录，不能重开旧 URL。
+  final Future<void> Function()? onRefreshAuth;
   final Future<void> Function()? onCancel;
-  final Future<void> Function()? onOpenUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -648,7 +646,7 @@ class _AccountCard extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
-                  '若浏览器没自动打开，点「打开授权页」重试。',
+                  '若浏览器没自动打开或链接已过期，点「重新获取授权链接」。',
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
                 ),
               ),
@@ -673,8 +671,8 @@ class _AccountCard extends StatelessWidget {
                   ),
                 if (onCancel != null)
                   TextButton(onPressed: () => onCancel!.call(), child: const Text('取消')),
-                if (onOpenUrl != null && snapshot.phase == AccountPhase.waitingAuth)
-                  TextButton(onPressed: () => onOpenUrl!.call(), child: const Text('打开授权页')),
+                if (onRefreshAuth != null && snapshot.phase == AccountPhase.waitingAuth)
+                  TextButton(onPressed: () => onRefreshAuth!.call(), child: const Text('重新获取授权链接')),
               ],
             ),
             const SizedBox(height: 4),
@@ -704,7 +702,7 @@ class _StatusCard extends StatelessWidget {
     final String models = status.modelIds.isEmpty ? '—' : status.modelIds.join('、');
     final String? effectiveModel = accountActive ? account.defaultModelId : status.defaultModelId;
     final String provider = accountActive
-        ? '当前使用：ZCode 账号${account.providerId == null ? '' : '（${account.providerId}）'}'
+        ? '当前使用：ZCode 账号${account.label == null ? '' : '（${account.label}）'}'
         : '供应商：${status.providerName ?? '—'}';
     final String title = accountActive
         ? '模型配置：ZCode 账号生效'

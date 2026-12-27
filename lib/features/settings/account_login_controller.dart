@@ -68,7 +68,7 @@ class AccountLoginController extends ChangeNotifier {
     this.readDefaultModelId,
     this.openBrowser,
     this.isAppInForeground,
-    this.terminalTimeout = const Duration(minutes: 11),
+    this.terminalTimeout = const Duration(seconds: 330),
   });
 
   final AuthBackend backend;
@@ -90,6 +90,9 @@ class AccountLoginController extends ChangeNotifier {
 
   StreamSubscription<AuthStatus>? _subscription;
   Completer<AuthStatus>? _terminal;
+
+  /// 登录流程代次：重新获取授权链接会让旧流程的终态/超时不再落到 UI。
+  int _attempt = 0;
   bool _restartInFlight = false;
 
   bool get _foreground => isAppInForeground?.call() ?? true;
@@ -114,42 +117,60 @@ class AccountLoginController extends ChangeNotifier {
   Future<void> login() async {
     if (_snapshot.busy) return;
     attach();
+    final int attempt = ++_attempt;
     _emit(const AccountSnapshot(phase: AccountPhase.starting, message: '正在启动登录…'));
-    _terminal = Completer<AuthStatus>();
+    final Completer<AuthStatus> terminal = Completer<AuthStatus>();
+    _terminal = terminal;
     try {
       await backup.backup();
       final String url = await backend.startAndWaitForUrl();
+      if (attempt != _attempt) return;
       _emit(
         AccountSnapshot(
           phase: AccountPhase.waitingAuth,
-          message: '已在浏览器打开，完成后自动返回',
+          message: '已在浏览器打开，链接 5 分钟内有效，完成后自动返回',
           authorizeUrl: url,
         ),
       );
       final Future<bool>? opener = openBrowser?.call(url);
       if (opener != null) {
         final bool opened = await opener;
-        if (!opened) {
+        if (!opened && attempt == _attempt) {
           _emit(
             AccountSnapshot(
               phase: AccountPhase.waitingAuth,
-              message: '无法自动打开浏览器，请手动访问授权链接',
+              message: '无法自动打开浏览器，链接 5 分钟内有效，请手动访问授权链接',
               authorizeUrl: url,
             ),
           );
         }
       }
-      final AuthStatus terminal = await _terminal!.future.timeout(terminalTimeout);
-      await _settle(terminal);
+      AuthStatus terminalStatus;
+      try {
+        terminalStatus = await terminal.future.timeout(terminalTimeout);
+      } on TimeoutException {
+        if (attempt != _attempt) return;
+        await backend.cancel();
+        await backup.restore();
+        _emit(const AccountSnapshot(phase: AccountPhase.failed, message: '授权链接已过期（5 分钟），请重新获取'));
+        return;
+      }
+      if (attempt != _attempt) return;
+      await _settle(terminalStatus);
     } on TimeoutException {
+      if (attempt != _attempt) return;
       await backend.cancel();
       await backup.restore();
-      _emit(const AccountSnapshot(phase: AccountPhase.failed, message: '等待授权超时，请重试'));
+      _emit(const AccountSnapshot(phase: AccountPhase.failed, message: '等待授权链接超时，请重试'));
     } on AuthStartException catch (error) {
+      if (attempt != _attempt) return;
       // 进程在拿到 URL 前就退出：不再等终态事件，直接判失败。
       await backup.restore();
-      _emit(AccountSnapshot(phase: AccountPhase.failed, message: '登录失败：${error.message}'));
+      _emit(
+        AccountSnapshot(phase: AccountPhase.failed, message: '登录失败：${_failureText(error.message)}'),
+      );
     } on Object catch (error) {
+      if (attempt != _attempt) return;
       await backup.restore();
       _emit(AccountSnapshot(phase: AccountPhase.failed, message: '登录失败：${_describe(error)}'));
     }
@@ -158,9 +179,31 @@ class AccountLoginController extends ChangeNotifier {
   /// 取消：结束登录进程、恢复登录前的配置，回到未登录。
   Future<void> cancel() async {
     if (!_snapshot.busy) return;
+    _attempt++;
+    final Completer<AuthStatus>? old = _terminal;
+    _terminal = null;
+    old?.complete(const AuthStatus(state: AuthState.failed, message: '已取消登录'));
     await backend.cancel();
     await backup.restore();
     _emit(const AccountSnapshot(phase: AccountPhase.idle));
+  }
+
+  /// 重新获取授权链接：作废旧 flow（取消当前进程）后重新跑完整登录。
+  ///
+  /// 官方授权链接 5 分钟过期（error 3004/timeout），不能重开旧 URL：必须让 CLI
+  /// 重新生成 poll token/state/authorize_url，再打开新链接。
+  Future<void> refreshAuthorization() async {
+    if (_snapshot.phase != AccountPhase.waitingAuth) return;
+    _attempt++;
+    final Completer<AuthStatus>? old = _terminal;
+    _terminal = null;
+    // 先退订，取消旧进程产生的终态事件不能落到新流程。
+    await _subscription?.cancel();
+    _subscription = null;
+    old?.complete(const AuthStatus(state: AuthState.failed, message: '重新获取授权链接'));
+    await backend.cancel();
+    _emit(const AccountSnapshot(phase: AccountPhase.idle));
+    await login();
   }
 
   /// 应用回到前台：若有「待重启」的登录结果，补做重启并刷新模型/账号状态。
@@ -180,7 +223,9 @@ class AccountLoginController extends ChangeNotifier {
       final Completer<AuthStatus>? terminal = _terminal;
       if (terminal != null && !terminal.isCompleted) terminal.complete(status);
     } else if (status.state == AuthState.running && _snapshot.phase == AccountPhase.starting) {
-      _emit(const AccountSnapshot(phase: AccountPhase.waitingAuth, message: '等待浏览器授权…'));
+      _emit(
+        const AccountSnapshot(phase: AccountPhase.waitingAuth, message: '等待浏览器授权…（链接 5 分钟内有效）'),
+      );
     }
   }
 
@@ -190,7 +235,7 @@ class AccountLoginController extends ChangeNotifier {
       _emit(
         AccountSnapshot(
           phase: AccountPhase.failed,
-          message: terminal.message.isEmpty ? '登录失败' : terminal.message,
+          message: terminal.message.isEmpty ? '登录失败' : _failureText(terminal.message),
         ),
       );
       return;
@@ -276,6 +321,20 @@ class AccountLoginController extends ChangeNotifier {
     } on Object {
       return null;
     }
+  }
+
+  /// CLI 的 3004 / timeout 表示官方 5 分钟授权 flow 已过期：给明确、可操作的文案。
+  String _failureText(String raw) {
+    final String text = raw.trim();
+    final String lower = text.toLowerCase();
+    final bool expired =
+        lower.contains('3004') ||
+        lower.contains('timeout') ||
+        lower.contains('timed out') ||
+        lower.contains('expired') ||
+        text.contains('超时') ||
+        text.contains('过期');
+    return expired ? '授权链接已过期（5 分钟），请重新获取' : text;
   }
 
   String _describe(Object error) {

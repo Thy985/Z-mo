@@ -113,7 +113,9 @@ void main() {
 
     expect(find.text('已登录：星辰远征客 · 默认 GLM-5.4'), findsOneWidget);
     expect(find.text('模型配置：ZCode 账号生效'), findsOneWidget);
-    expect(find.text('当前使用：ZCode 账号（account:zai-start-plan）'), findsOneWidget);
+    // 只展示账号身份，不暴露内部 provider id。
+    expect(find.text('当前使用：ZCode 账号（星辰远征客）'), findsOneWidget);
+    expect(find.textContaining('account:zai-start-plan'), findsNothing);
     expect(find.text('BYOK 模型：Hy4.1-flash、Qwen3.8-Flash-Next'), findsOneWidget);
     expect(find.text('默认：GLM-5.4'), findsOneWidget);
     // BYOK 列表不能挂「默认模型」标签（账号生效时默认以 provider_config 为准）。

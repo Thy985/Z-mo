@@ -39,6 +39,8 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
     @Volatile private var exitCode: Int? = null
     @Volatile private var startedAt: Long = 0L
     @Volatile private var cancelled = false
+    @Volatile private var timedOut = false
+    @Volatile private var lastCliError: String? = null
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -78,6 +80,8 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             }
             state = State.RUNNING
             cancelled = false
+            timedOut = false
+            lastCliError = null
             exitCode = null
             lastMessage = "正在启动登录…"
             startedAt = System.currentTimeMillis()
@@ -104,7 +108,8 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             reader.start()
             val finished = proc.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)
             if (!finished) {
-                lastMessage = "登录超时（${TIMEOUT_SECONDS / 60} 分钟），请重试"
+                timedOut = true
+                lastMessage = timeoutMessage()
                 killTree()
             }
             val code = runCatching { proc.waitFor(3, TimeUnit.SECONDS); proc.exitValue() }.getOrNull()
@@ -127,10 +132,17 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             lastMessage = "登录成功"
         } else if (cancelled) {
             lastMessage = "已取消登录"
+        } else if (timedOut) {
+            lastMessage = timeoutMessage()
         } else if (code == null) {
             // 保留 start 阶段写的失败原因。
         } else {
-            lastMessage = "登录失败（exit=$code）"
+            val detail = lastCliError
+            lastMessage = if (detail.isNullOrBlank()) {
+                "登录失败（exit=$code）"
+            } else {
+                "登录失败（exit=$code）：$detail"
+            }
         }
         Log.i(TAG, "[login] 结束 state=$state exit=$code")
         emitState()
@@ -167,12 +179,22 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             proc.inputStream.bufferedReader().useLines { lines ->
                 lines.forEach { line ->
                     Log.i(TAG, line)
+                    // 只留最后一条 Error/timeout 行，脱敏后随 status 回给 Dart。
+                    if (LoginFailure.isErrorLine(line)) {
+                        lastCliError = LoginFailure.redact(line)
+                    }
                     emit(mapOf("event" to "line", "line" to line))
                 }
             }
         } catch (error: Throwable) {
             Log.w(TAG, "登录输出管道中断: ${error.message}")
         }
+    }
+
+    /** 官方授权 flow 为 5 分钟：超时保留 timeout 关键字，由 Dart 映射为可操作文案。 */
+    private fun timeoutMessage(): String {
+        val detail = lastCliError
+        return if (detail.isNullOrBlank()) "登录超时（timeout）" else "登录超时（timeout）：$detail"
     }
 
     private fun status(): Map<String, Any?> {
@@ -191,6 +213,10 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
                 providerConfigFile().takeIf { it.isFile }?.readText(Charsets.UTF_8),
             )
         }.getOrElse { AccountProfile.ProviderSelection(null, null, false) }
+        if (selection.accountActive && selection.providerId != null) {
+            // 内部 provider id 只留在日志，UI 用账号身份展示。
+            Log.i(TAG, "[account] 当前 Provider=${selection.providerId} model=${selection.defaultModelId}")
+        }
         return mapOf(
             "state" to when (state) {
                 State.IDLE -> "idle"
@@ -300,6 +326,7 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
     companion object {
         const val CHANNEL = "zmo/auth"
         private const val TAG = "ZmoAuth"
-        private const val TIMEOUT_SECONDS = 600L
+        // 官方授权 flow 只有 300 秒；这里只做 6 分钟兜底，真正的 5.5 分钟上限在 Dart。
+        private const val TIMEOUT_SECONDS = 360L
     }
 }
