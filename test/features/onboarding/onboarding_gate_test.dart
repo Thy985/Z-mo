@@ -17,6 +17,9 @@ class _FakeEngineBridge implements EngineBridge {
   Stream<EngineStatus> get statusStream => _controller.stream;
 
   @override
+  Future<EngineStatus> refresh() async => EngineStatus.initial;
+
+  @override
   Future<void> start() async {}
 
   @override
@@ -59,7 +62,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('引擎未安装'), findsOneWidget);
+    expect(find.text('引擎未准备'), findsOneWidget);
     expect(find.text('侧载安装'), findsNothing);
   });
 
@@ -117,7 +120,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(passing.marked, 1);
-    expect(find.text('引擎未安装'), findsOneWidget);
+    expect(find.text('引擎未准备'), findsOneWidget);
   });
 
   testWidgets('回看入口以只读方式展示检查结果', (WidgetTester tester) async {

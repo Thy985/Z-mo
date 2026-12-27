@@ -14,9 +14,10 @@ import '../settings/auth_channel.dart';
 import '../settings/byok_channel.dart';
 import '../settings/model_settings_page.dart';
 
-/// 首页：展示本机引擎的真实安装/启动状态，并提供自检入口。
+/// 首页：展示本机引擎的真实生命周期状态，并提供自检入口。
 ///
-/// 状态由 [EngineBridge] 推送，页面不在本地猜测进度：未安装 → 安装中 → 启动中 → 就绪 / 失败。
+/// 状态由 [EngineBridge] 推送，页面不在本地猜测进度：
+/// 未准备 → 准备中 → 就绪 → 启动中 → 运行中 → 停止中 → 已停止；任一阶段可进入异常。
 class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
@@ -42,7 +43,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   late final EngineBridge _engine = widget.engineBridge ?? defaultEngineBridge;
   late EngineStatus _status = _engine.status;
   StreamSubscription<EngineStatus>? _subscription;
@@ -51,25 +52,52 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _subscription = _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _status = status);
     });
-    // 首启即开始安装；已就绪时原生侧会重播当前状态，不会重复拉起。
-    unawaited(_engine.start());
+    // 先刷新原生实际状态（强停重开不假设上次运行中），再幂等启动。
+    unawaited(_bootstrapEngine());
     unawaited(_loadModelSummary());
+  }
+
+  Future<void> _bootstrapEngine() async {
+    final EngineStatus current = await _engine.refresh();
+    final bool shouldStart =
+        current.state == EngineState.notInstalled ||
+        current.state == EngineState.prepared ||
+        (current.state == EngineState.stopped && current.autoStartAllowed);
+    if (shouldStart) await _engine.start();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _subscription?.cancel();
     super.dispose();
   }
 
+  /// 启动时机：回到前台且运行时已就绪时自动启动；用户手动停止的由原生标记抑制。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_autoStartOnResume());
+  }
+
+  Future<void> _autoStartOnResume() async {
+    final EngineStatus current = await _engine.refresh();
+    final bool canAutoStart =
+        current.state == EngineState.prepared ||
+        (current.state == EngineState.stopped && current.autoStartAllowed);
+    if (canAutoStart) await _engine.start();
+  }
+
   Future<void> _start() => _engine.start();
 
-  /// 运行时已装但引擎已停止时，同样给出「启动引擎」入口。
+  /// 运行时已装但引擎未运行时，同样给出「启动引擎」入口。
   bool get _canStart =>
-      _status.state == EngineState.notInstalled || _status.state == EngineState.stopped;
+      _status.state == EngineState.notInstalled ||
+      _status.state == EngineState.prepared ||
+      _status.state == EngineState.stopped;
 
   /// 首页只展示摘要：账号优先（身份 + 账号默认模型），未登录才退回 BYOK。
   Future<void> _loadModelSummary() async {
@@ -158,22 +186,22 @@ class _HomePageState extends State<HomePage> {
                   label: const Text('启动引擎'),
                 ),
               ],
-              if (!_canStart) ...<Widget>[
+              if (!_canStart && _status.state != EngineState.failed) ...<Widget>[
                 const SizedBox(height: 4),
                 Text(
-                  '已由前台服务托管：切后台、锁屏、划掉最近任务都不会中断',
+                  '前台服务托管：有运行中回合时保持后台执行，无任务切后台满 5 分钟自动停止',
                   style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
                   textAlign: TextAlign.center,
                 ),
                 TextButton.icon(
-                  onPressed: _engine.stop,
+                  onPressed: _status.state == EngineState.stopping ? null : _engine.stop,
                   icon: const Icon(Icons.stop_circle_outlined, size: 18),
-                  label: const Text('停止引擎'),
+                  label: Text(_status.state == EngineState.stopping ? '正在停止…' : '停止引擎'),
                 ),
               ],
               const SizedBox(height: 24),
               FilledButton.icon(
-                onPressed: _status.state == EngineState.ready
+                onPressed: _status.state.isRunning
                     ? () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (BuildContext context) => ConversationProbePage(status: _status),
@@ -228,8 +256,7 @@ class _EngineStatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final bool busy =
-        status.state == EngineState.installing || status.state == EngineState.starting;
+    final bool busy = status.state.isBusy;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -258,6 +285,30 @@ class _EngineStatusCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text(status.detail, style: theme.textTheme.bodySmall, textAlign: TextAlign.center),
             ],
+            if (status.reasonCode != null) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                '原因码：${status.reasonCode}',
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            if (status.turnInterrupted) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                '上次回合已中断（引擎重启或停止），请重新发送；客户端不会自动重放',
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            if (status.runningTaskCount > 0) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                '运行中回合：${status.runningTaskCount}',
+                style: theme.textTheme.bodySmall?.copyWith(color: Colors.green),
+                textAlign: TextAlign.center,
+              ),
+            ],
             const SizedBox(height: 4),
             Text(
               '模型：${modelSummary ?? '未配置模型'}',
@@ -268,6 +319,15 @@ class _EngineStatusCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 'release: ${status.releaseId}',
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            if (status.restartCount > 0) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                '已自动重启 ${status.restartCount} 次'
+                '${status.lastExitReason == null ? '' : '：${status.lastExitReason}'}',
                 style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
                 textAlign: TextAlign.center,
               ),
@@ -283,25 +343,30 @@ class _EngineStatusCard extends StatelessWidget {
   }
 
   String get _label => switch (status.state) {
-    EngineState.notInstalled => '引擎未安装',
-    EngineState.stopped => '引擎已停止',
-    EngineState.installing => '正在安装运行时…',
+    EngineState.notInstalled => '引擎未准备',
+    EngineState.installing => '正在准备运行时…',
+    EngineState.prepared => '运行时已就绪',
     EngineState.starting => '引擎启动中…',
-    EngineState.ready => '引擎已就绪',
-    EngineState.failed => '引擎启动失败',
+    EngineState.ready => '引擎运行中',
+    EngineState.stopping => '引擎停止中…',
+    EngineState.stopped => '引擎已停止',
+    EngineState.failed => '引擎异常',
   };
 
   IconData get _icon => switch (status.state) {
     EngineState.notInstalled => Icons.inventory_2_outlined,
-    EngineState.stopped => Icons.stop_circle_outlined,
     EngineState.installing => Icons.downloading_outlined,
+    EngineState.prepared => Icons.check_circle_outline,
     EngineState.starting => Icons.play_circle_outline,
-    EngineState.ready => Icons.check_circle_outline,
+    EngineState.ready => Icons.check_circle,
+    EngineState.stopping => Icons.timelapse,
+    EngineState.stopped => Icons.stop_circle_outlined,
     EngineState.failed => Icons.error_outline,
   };
 
   Color? _color(ThemeData theme) => switch (status.state) {
     EngineState.ready => Colors.green,
+    EngineState.prepared => theme.colorScheme.primary,
     EngineState.failed => theme.colorScheme.error,
     _ => theme.hintColor,
   };

@@ -36,13 +36,26 @@ class PlatformEngineBridge implements EngineBridge {
     } on MissingPluginException {
       _emit(const EngineStatus(state: EngineState.failed, detail: '当前平台没有本机引擎实现（仅 Android）'));
     } on PlatformException catch (error) {
-      // Android 12+ 在后台禁止 startForegroundService：引擎仍是「已停止」而不是「未安装」。
+      // Android 12+ 在后台禁止 startForegroundService：引擎仍是「已停止」而不是「未准备」。
       if (error.code == 'start-blocked') {
         _emit(EngineStatus(state: EngineState.stopped, detail: error.message ?? '应用在后台，无法启动引擎'));
       } else {
         _emit(EngineStatus(state: EngineState.failed, detail: error.message ?? error.code));
       }
     }
+  }
+
+  @override
+  Future<EngineStatus> refresh() async {
+    try {
+      final Map<Object?, Object?>? raw = await _channel.invokeMapMethod<Object?, Object?>('status');
+      if (raw != null) _emit(EngineStatus.fromNative(raw));
+    } on MissingPluginException {
+      _emit(const EngineStatus(state: EngineState.failed, detail: '当前平台没有本机引擎实现（仅 Android）'));
+    } on PlatformException catch (error) {
+      _emit(EngineStatus(state: EngineState.failed, detail: error.message ?? error.code));
+    }
+    return _status;
   }
 
   @override
@@ -56,19 +69,6 @@ class PlatformEngineBridge implements EngineBridge {
     }
   }
 
-  /// 取一次原生快照（例如热重启后），避免 UI 停在"未安装"。
-  Future<EngineStatus> refresh() async {
-    try {
-      final Map<Object?, Object?>? raw = await _channel.invokeMapMethod<Object?, Object?>('status');
-      if (raw != null) _emit(_decode(raw));
-    } on MissingPluginException {
-      _emit(const EngineStatus(state: EngineState.failed, detail: '当前平台没有本机引擎实现（仅 Android）'));
-    } on PlatformException catch (error) {
-      _emit(EngineStatus(state: EngineState.failed, detail: error.message ?? error.code));
-    }
-    return _status;
-  }
-
   void dispose() {
     _disposed = true;
     _controller.close();
@@ -78,7 +78,7 @@ class PlatformEngineBridge implements EngineBridge {
     switch (call.method) {
       case 'state':
         final Object? arguments = call.arguments;
-        if (arguments is Map<Object?, Object?>) _emit(_decode(arguments));
+        if (arguments is Map<Object?, Object?>) _emit(EngineStatus.fromNative(arguments));
       case 'log':
         // 日志以 logcat 为准，UI 不需要逐行消费。
         return null;
@@ -89,22 +89,6 @@ class PlatformEngineBridge implements EngineBridge {
   void _emit(EngineStatus next) {
     _status = next;
     if (!_disposed) _controller.add(next);
-  }
-
-  EngineStatus _decode(Map<Object?, Object?> map) {
-    return EngineStatus(
-      state: switch ('${map['state']}') {
-        'stopped' => EngineState.stopped,
-        'installing' => EngineState.installing,
-        'starting' => EngineState.starting,
-        'ready' => EngineState.ready,
-        'failed' => EngineState.failed,
-        _ => EngineState.notInstalled,
-      },
-      detail: '${map['detail'] ?? ''}',
-      port: map['port'] is int ? map['port']! as int : null,
-      releaseId: map['releaseId'] is String ? map['releaseId']! as String : null,
-    );
   }
 }
 

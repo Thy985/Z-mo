@@ -18,6 +18,9 @@ class _FakeEngineBridge implements EngineBridge {
   Stream<EngineStatus> get statusStream => _controller.stream;
 
   @override
+  Future<EngineStatus> refresh() async => _status;
+
+  @override
   Future<void> start() async {}
 
   @override

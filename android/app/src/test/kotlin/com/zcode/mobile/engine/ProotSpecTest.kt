@@ -46,6 +46,22 @@ class ProotSpecTest {
     }
 
     @Test
+    fun `引擎端口可由宿主强制为回环随机端口`() {
+        val env = ProotSpec.engineEnv(
+            base(),
+            serverRoot,
+            "$serverRoot/run/core.log",
+            "--require x",
+            forcedPort = 44_329,
+        )
+        assertEquals("44329", env["ZMO_FORCE_PORT"])
+        assertFalse(
+            ProotSpec.engineEnv(base(), serverRoot, "$serverRoot/run/core.log", "--require x")
+                .containsKey("ZMO_FORCE_PORT"),
+        )
+    }
+
+    @Test
     fun `argv 形状固定且不依赖 guest 的 usr bin env`() {
         val argv = ProotSpec.baseArgv(nativeDir, filesDir, rootfs)
         assertEquals("$nativeDir/${ProotSpec.PROOT_LIBRARY_NAME}", argv.first())

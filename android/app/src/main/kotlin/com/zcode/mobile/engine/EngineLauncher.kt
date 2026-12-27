@@ -10,8 +10,24 @@ import java.net.Socket
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** L0 健康结果：status.json 里 state=ready 且端口有效。 */
-internal data class EngineHealth(val port: Int, val pid: Int, val version: String)
+/** L0 健康结果：status.json 里 state=ready 且只监听 127.0.0.1。 */
+internal data class EngineHealth(val host: String, val port: Int, val pid: Int, val version: String)
+
+/** 启动失败分类：端口冲突值得换端口重试，其它失败直接进异常。 */
+internal class EngineStartException(
+    message: String,
+    val reasonCode: String = EngineReason.START_FAILED,
+    val portConflict: Boolean = false,
+) : IllegalStateException(message)
+
+/** status.json 里与生命周期/后台策略相关的实时字段。 */
+internal data class EngineRuntimeStatus(
+    val state: String,
+    val host: String?,
+    val port: Int?,
+    val runningTaskCount: Int,
+    val lastExitReason: String?,
+)
 
 /**
  * E2：在 PRoot 里启动官方 Server CLI 并做 L0 健康检查。
@@ -34,6 +50,7 @@ internal class EngineLauncher(
     private val rootfs: File,
     private val release: InstalledRelease,
     private val log: (String) -> Unit,
+    private val forcedPort: Int? = null,
 ) {
     companion object {
         private const val TAG = "ZmoEngine"
@@ -54,6 +71,11 @@ internal class EngineLauncher(
 
     val isRunning: Boolean get() = process?.isAlive == true
 
+    /** 官方 Supervisor 自愈后 Core 可能换端口；停止时按新端口做释放确认。 */
+    fun adoptPort(port: Int) {
+        if (port > 0) healthPort = port
+    }
+
     fun start(timeoutMillis: Long = 240_000L): EngineHealth {
         if (isRunning) throw IllegalStateException("引擎已在运行")
         // Agent 以默认会话工作目录为 cwd；先建好并放一个 README，避免首次 Read 工具无文件可读。
@@ -64,6 +86,7 @@ internal class EngineLauncher(
 
         val coreLog = CoreLogTap.prepare(root)
         log("[start] Core 日志: ${coreLog.absolutePath}")
+        log("[start] 本机端口: ${forcedPort?.let { "127.0.0.1:$it" } ?: "由 Core 随机分配（仍限回环）"}")
 
         importProviderConfig()
 
@@ -102,31 +125,63 @@ internal class EngineLauncher(
             if (status != null && status.optLong("updatedAt") > baselineUpdatedAt) {
                 val state = status.optString("state")
                 if (state == "ready") {
+                    val host = status.optString("host", LoopbackPorts.HOST)
+                    if (host != LoopbackPorts.HOST) {
+                        throw EngineStartException(
+                            "Server Core 监听了非回环地址 $host，已中止",
+                            EngineReason.NON_LOOPBACK_BIND,
+                        )
+                    }
                     val port = status.optInt("port")
-                    if (port <= 0) throw IllegalStateException("status.json 报 ready 但端口无效: $port")
+                    if (port <= 0) {
+                        throw EngineStartException("status.json 报 ready 但端口无效: $port")
+                    }
+                    if (forcedPort != null && forcedPort != port) {
+                        log("[start] 警告：期望端口 $forcedPort，Core 实际绑定 $port（仍为回环随机端口）")
+                    }
                     val health = EngineHealth(
+                        host = host,
                         port = port,
                         pid = status.optInt("pid"),
                         version = status.optString("version"),
                     )
                     healthPort = port
-                    log("[start] L0 通过: ${status.optString("host")}:$port version=${health.version}")
+                    log("[start] L0 通过: $host:$port version=${health.version}")
                     return health
                 }
                 if (state == "crash-loop-stopped" || state == "stopped" || state == "crashed") {
-                    throw IllegalStateException(
-                        "引擎未能就绪: state=$state ${status.optString("lastExitReason")}${diagSuffix()}",
+                    val reason = status.optString("lastExitReason")
+                    val detail = "引擎未能就绪: state=$state $reason${diagSuffix()}"
+                    throw EngineStartException(
+                        detail,
+                        EngineReason.START_FAILED,
+                        portConflict = LoopbackPorts.looksLikePortConflict("$reason $detail"),
                     )
                 }
             }
             if (!process.isAlive) {
-                throw IllegalStateException(
-                    "引擎进程退出（code=${process.exitValue()}）${diagSuffix()}",
+                val detail = "引擎进程退出（code=${process.exitValue()}）${diagSuffix()}"
+                throw EngineStartException(
+                    detail,
+                    EngineReason.START_FAILED,
+                    portConflict = LoopbackPorts.looksLikePortConflict(detail),
                 )
             }
             Thread.sleep(POLL_INTERVAL_MS)
         }
-        throw IllegalStateException("等待 L0 健康超时 ${timeoutMillis / 1000}s${diagSuffix()}")
+        throw EngineStartException("等待 L0 健康超时 ${timeoutMillis / 1000}s${diagSuffix()}")
+    }
+
+    /** 只读 status.json：completion/controller 用它看 runningTaskCount，不修改引擎。 */
+    fun readRuntimeStatus(): EngineRuntimeStatus? {
+        val status = readStatus(File(File(root, "run"), "status.json")) ?: return null
+        return EngineRuntimeStatus(
+            state = status.optString("state"),
+            host = status.optString("host").takeIf { it.isNotEmpty() },
+            port = if (status.isNull("port")) null else status.optInt("port").takeIf { it > 0 },
+            runningTaskCount = status.optInt("runningTaskCount", 0),
+            lastExitReason = status.optString("lastExitReason").takeIf { it.isNotEmpty() },
+        )
     }
 
     fun stop() {
@@ -281,6 +336,7 @@ internal class EngineLauncher(
             serverRoot = root.absolutePath,
             coreLogPath = coreLog.absolutePath,
             nodeOptions = "--require $shim",
+            forcedPort = forcedPort,
         ).also { log("[start] env=${it.keys.sorted().joinToString(",")}") }
     }
 
@@ -345,13 +401,36 @@ internal class EngineLauncher(
     private fun diagSuffix(): String {
         val exported = exportDiagnostics()
         val lines = synchronized(tail) { tail.toList() }
+        val coreTail = recentCoreLog()
         val hint = if (exported != null) {
             "；诊断已导出: $exported（adb pull 该目录，core.log 含 Core stderr/异常栈）"
         } else {
             "；诊断导出失败，改看 logcat tag $TAG 的 [core] 行"
         }
-        if (lines.isEmpty()) return hint
-        return hint + "；proot 最后输出: " + lines.takeLast(6).joinToString(" | ")
+        val proot = if (lines.isEmpty()) "" else "；proot 最后输出: " + lines.takeLast(6).joinToString(" | ")
+        val core = if (coreTail.isEmpty()) "" else "；core 最后输出: $coreTail"
+        return hint + proot + core
+    }
+
+    /** 只读 core.log 尾部，用来识别 EADDRINUSE 这类只在 Core 里的失败原因。 */
+    private fun recentCoreLog(maxBytes: Long = 4_096): String {
+        val file = CoreLogTap.logFile(root)
+        if (!file.isFile) return ""
+        return runCatching {
+            RandomAccessFile(file, "r").use { handle ->
+                val length = handle.length()
+                val start = (length - maxBytes).coerceAtLeast(0)
+                handle.seek(start)
+                val bytes = ByteArray((length - start).toInt())
+                handle.readFully(bytes)
+                String(bytes, Charsets.UTF_8)
+                    .lineSequence()
+                    .filter { it.isNotBlank() }
+                    .toList()
+                    .takeLast(4)
+                    .joinToString(" | ")
+            }
+        }.getOrDefault("")
     }
 
     private fun readStatus(file: File): JSONObject? {

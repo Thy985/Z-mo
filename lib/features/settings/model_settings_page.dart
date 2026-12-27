@@ -564,15 +564,17 @@ class EngineViewStatus {
 
   factory EngineViewStatus.of(EngineStatus status) => EngineViewStatus(
     label: switch (status.state) {
-      EngineState.notInstalled => '引擎未安装',
-      EngineState.stopped => '引擎已停止',
-      EngineState.installing => '引擎安装中',
+      EngineState.notInstalled => '引擎未准备',
+      EngineState.installing => '引擎准备中',
+      EngineState.prepared => '运行时已就绪',
       EngineState.starting => '引擎启动中',
-      EngineState.ready => '引擎已就绪',
-      EngineState.failed => '引擎启动失败',
+      EngineState.ready => '引擎运行中',
+      EngineState.stopping => '引擎停止中',
+      EngineState.stopped => '引擎已停止',
+      EngineState.failed => '引擎异常',
     },
-    detail: status.detail,
-    busy: status.state == EngineState.installing || status.state == EngineState.starting,
+    detail: status.reasonCode == null ? status.detail : '${status.detail}（${status.reasonCode}）',
+    busy: status.state.isBusy,
   );
 
   final String label;

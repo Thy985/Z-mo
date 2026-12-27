@@ -5,12 +5,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import com.zcode.mobile.engine.EngineController
+import com.zcode.mobile.engine.EngineService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Flutter 壳层：只负责绑定通道与申请通知权限。
+ * Flutter 壳层：只负责绑定通道、通知权限与前后台事件。
  *
  * 引擎生命周期由 `EngineService`（前台服务）托管：Activity 销毁（包括划掉最近任务）不再结束引擎，
  * 控制器是进程内单例，重新打开应用时会通过 `status` 重播当前状态。
@@ -19,6 +20,18 @@ class MainActivity : FlutterActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestNotificationPermission()
+    }
+
+    /** M2 启动时机：应用回到前台且运行时就绪时自动启动（用户手动停止的除外）。 */
+    override fun onResume() {
+        super.onResume()
+        EngineService.setAppForeground(applicationContext, true)
+    }
+
+    /** 切后台/锁屏：有运行中回合保持前台服务；没有则开始 5 分钟空闲计时。 */
+    override fun onPause() {
+        EngineService.setAppForeground(applicationContext, false)
+        super.onPause()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

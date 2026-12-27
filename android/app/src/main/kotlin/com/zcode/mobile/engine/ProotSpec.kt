@@ -64,6 +64,7 @@ internal object ProotSpec {
         serverRoot: String,
         coreLogPath: String,
         nodeOptions: String,
+        forcedPort: Int? = null,
     ): LinkedHashMap<String, String> = LinkedHashMap(base).apply {
         put("HOME", "/root")
         put("TERM", "dumb")
@@ -72,6 +73,8 @@ internal object ProotSpec {
         put("ZCODE_SERVER_SKIP_SERVICE_REGISTRATION", "1")
         put("ZMO_CORE_LOG", coreLogPath)
         put("NODE_OPTIONS", nodeOptions)
+        // Core 默认 listen(0, "127.0.0.1")；由宿主先挑好回环端口，再让 core-tap 强制绑定。
+        if (forcedPort != null) put("ZMO_FORCE_PORT", forcedPort.toString())
     }
 
     /** 登录 guest 环境：与引擎同一份 base，额外指定凭据与个人配置路径。 */
