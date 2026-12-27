@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcode_mobile/app/app.dart';
 import 'package:zcode_mobile/core/config/app_config.dart';
@@ -26,6 +27,14 @@ class _FakeEngineBridge implements EngineBridge {
 }
 
 void main() {
+  const MethodChannel byok = MethodChannel('zmo/byok');
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      null,
+    );
+  });
+
   testWidgets('首页展示应用定位与"未安装"引擎状态', (WidgetTester tester) async {
     await tester.pumpWidget(ZCodeApp(engineBridge: _FakeEngineBridge(EngineStatus.initial)));
     await tester.pumpAndSettle();
@@ -33,6 +42,31 @@ void main() {
     expect(find.text(AppConfig.appName), findsWidgets);
     expect(find.text(AppConfig.tagline), findsOneWidget);
     expect(find.text('引擎未安装'), findsOneWidget);
+    expect(find.text('模型：未配置模型'), findsOneWidget);
+  });
+
+  testWidgets('首页展示已保存的 provider 与默认模型', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async {
+        expect(call.method, 'status');
+        return <String, Object?>{
+          'configured': true,
+          'hasKey': true,
+          'externalImport': false,
+          'providerId': 'byok-developer-amd-com-cn',
+          'providerName': 'developer.amd.com.cn',
+          'baseUrl': 'https://developer.amd.com.cn/radeon/api/v1',
+          'apiType': 'openai-chat-completions',
+          'modelIds': <String>['Hy4.1-flash', 'Qwen3.8-Flash-Next'],
+          'defaultModelId': 'Hy4.1-flash',
+        };
+      },
+    );
+    await tester.pumpWidget(ZCodeApp(engineBridge: _FakeEngineBridge(EngineStatus.initial)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('模型：developer.amd.com.cn / Hy4.1-flash'), findsOneWidget);
   });
 
   testWidgets('引擎就绪时展示状态与端口说明', (WidgetTester tester) async {

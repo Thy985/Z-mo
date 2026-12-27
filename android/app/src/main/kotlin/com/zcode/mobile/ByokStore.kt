@@ -61,6 +61,8 @@ class ByokStore(private val context: Context) {
         val file = configFile()
         var providerId: String? = null
         var providerName: String? = null
+        var baseUrl: String? = null
+        var apiType: String? = null
         var modelIds: List<String> = emptyList()
         var defaultModelId: String? = null
         if (file.isFile && file.length() > 0) {
@@ -71,7 +73,12 @@ class ByokStore(private val context: Context) {
                     .optJSONObject(0)
                 providerId = provider?.optString("providerId")?.takeIf { it.isNotEmpty() }
                 providerName = provider?.optString("providerName")?.takeIf { it.isNotEmpty() }
-                val models = provider?.optJSONObject("config")?.optJSONArray("personalModelIds")
+                val providerConfig = provider?.optJSONObject("config")
+                baseUrl = providerConfig?.optJSONObject("api")
+                    ?.optString("baseUrl")?.takeIf { it.isNotEmpty() }
+                apiType = providerConfig?.optJSONObject("api")
+                    ?.optString("type")?.takeIf { it.isNotEmpty() }
+                val models = providerConfig?.optJSONArray("personalModelIds")
                 if (models != null) {
                     modelIds = (0 until models.length()).map { models.optString(it) }
                 }
@@ -88,13 +95,20 @@ class ByokStore(private val context: Context) {
             "externalImport" to (external?.isFile == true),
             "providerId" to providerId,
             "providerName" to providerName,
+            "baseUrl" to baseUrl,
+            "apiType" to apiType,
             "modelIds" to modelIds,
             "defaultModelId" to defaultModelId,
             "path" to file.absolutePath,
         )
     }
 
-    private fun writeConfig(json: String): String {
+    /**
+     * 写配置，并清理 `/sdcard` 兜底导入（文件 + 变空的目录）。
+     *
+     * 清理失败不影响已写入的配置，只把结果回给 UI 如实提示。
+     */
+    private fun writeConfig(json: String): Map<String, Any?> {
         if (json.isBlank()) throw IllegalArgumentException("配置内容为空")
         // 先解析一次，坏 JSON 不要落盘，否则引擎启动会直接失败。
         JSONObject(json)
@@ -109,7 +123,31 @@ class ByokStore(private val context: Context) {
         }
         prefs().edit().putBoolean(KEY_IN_APP, true).apply()
         Log.i(TAG, "已写入 provider_config.json：${json.toByteArray().size} 字节（应用内配置优先）")
-        return file.absolutePath
+
+        val external = externalSource()
+        val externalExisted = external?.isFile == true
+        var externalRemoved = false
+        var externalNote = ""
+        if (external != null && externalExisted) {
+            externalRemoved = runCatching { external.delete() }.getOrDefault(false)
+            if (externalRemoved) {
+                val parent = external.parentFile
+                if (parent != null && parent.listFiles()?.isEmpty() == true) {
+                    parent.delete()
+                }
+                externalNote = "已清理 /sdcard 导入的旧配置"
+                Log.i(TAG, "已删除外部导入的 provider_config.json")
+            } else {
+                externalNote = "外部导入文件删除失败（不影响生效，可忽略）"
+                Log.w(TAG, "外部导入的 provider_config.json 删除失败")
+            }
+        }
+        return mapOf(
+            "path" to file.absolutePath,
+            "externalExisted" to externalExisted,
+            "externalRemoved" to externalRemoved,
+            "externalNote" to externalNote,
+        )
     }
 
     private fun saveKey(plain: String) {

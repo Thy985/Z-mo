@@ -23,13 +23,36 @@ class ByokChannel {
 
   Future<void> clearKey() => _channel.invokeMethod<void>('clearKey');
 
-  /// 写入 `<serverRoot>/.zcode/v2/provider_config.json`，返回落盘路径。
-  Future<String> writeConfig(String json) async {
-    final String? path = await _channel.invokeMethod<String>('writeConfig', <String, Object?>{
-      'json': json,
-    });
-    return path ?? '';
+  /// 写入 `<serverRoot>/.zcode/v2/provider_config.json`，并清理 `/sdcard` 兜底导入。
+  Future<ByokWriteResult> writeConfig(String json) async {
+    final Map<Object?, Object?>? map = await _channel.invokeMapMethod<Object?, Object?>(
+      'writeConfig',
+      <String, Object?>{'json': json},
+    );
+    return ByokWriteResult.fromMap(map ?? const <Object?, Object?>{});
   }
+}
+
+/// 写配置的结果：落盘位置 + 外部导入清理情况。
+class ByokWriteResult {
+  const ByokWriteResult({
+    required this.path,
+    required this.externalExisted,
+    required this.externalRemoved,
+    required this.externalNote,
+  });
+
+  final String path;
+  final bool externalExisted;
+  final bool externalRemoved;
+  final String externalNote;
+
+  factory ByokWriteResult.fromMap(Map<Object?, Object?> map) => ByokWriteResult(
+    path: map['path']?.toString() ?? '',
+    externalExisted: map['externalExisted'] == true,
+    externalRemoved: map['externalRemoved'] == true,
+    externalNote: map['externalNote']?.toString() ?? '',
+  );
 }
 
 /// 原生侧报告的当前配置状态（不含 Key 明文）。
@@ -40,6 +63,8 @@ class ByokStatus {
     required this.externalImport,
     this.providerId,
     this.providerName,
+    this.baseUrl,
+    this.apiType,
     this.modelIds = const <String>[],
     this.defaultModelId,
     this.path = '',
@@ -52,6 +77,12 @@ class ByokStatus {
   final bool externalImport;
   final String? providerId;
   final String? providerName;
+
+  /// 已保存配置里的 `api.baseUrl`（用于表单回填）。
+  final String? baseUrl;
+
+  /// 已保存配置里的 `api.type`（`openai-chat-completions` / `anthropic-messages`）。
+  final String? apiType;
   final List<String> modelIds;
   final String? defaultModelId;
   final String path;
@@ -70,6 +101,8 @@ class ByokStatus {
       externalImport: map['externalImport'] == true,
       providerId: map['providerId']?.toString(),
       providerName: map['providerName']?.toString(),
+      baseUrl: map['baseUrl']?.toString(),
+      apiType: map['apiType']?.toString(),
       modelIds: models is List
           ? models.map((Object? id) => '$id').toList(growable: false)
           : const <String>[],

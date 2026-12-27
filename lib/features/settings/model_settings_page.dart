@@ -34,6 +34,8 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
 
   final List<String> _models = <String>[];
   ProviderProtocol _protocol = ProviderProtocol.openai;
+  String? _defaultModel;
+  bool _prefilled = false;
   bool _obscure = true;
   bool _busy = false;
   ByokStatus _status = ByokStatus.empty;
@@ -65,10 +67,22 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
     try {
       final ByokStatus status = await _byok.status();
       if (!mounted) return;
+      final ProviderPrefill prefill = prefillFromSaved(
+        baseUrl: status.baseUrl,
+        providerName: status.providerName,
+        modelIds: status.modelIds,
+        apiType: status.apiType,
+        defaultModelId: status.defaultModelId,
+      );
       setState(() {
         _status = status;
-        if (_models.isEmpty && status.modelIds.isNotEmpty) {
-          _models.addAll(status.modelIds);
+        if (!_prefilled && status.configured) {
+          _prefilled = true;
+          if (_baseUrl.text.isEmpty) _baseUrl.text = prefill.baseUrl;
+          if (_providerName.text.isEmpty) _providerName.text = prefill.providerName;
+          if (_models.isEmpty) _models.addAll(prefill.models);
+          _protocol = prefill.protocol;
+          _defaultModel = prefill.defaultModelId;
         }
       });
     } on Object catch (error) {
@@ -100,6 +114,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
     }
     setState(() {
       _models.add(id);
+      _defaultModel ??= id;
       _modelInput.clear();
       _errors = validateDraft(_draft, hasSavedKey: _status.hasKey);
     });
@@ -174,10 +189,17 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
           protocol: _protocol,
           providerName: _providerName.text,
         ),
+        defaultModelId: _defaultModel,
       );
-      final String path = await _byok.writeConfig(encodeProviderConfig(config));
+      final ByokWriteResult saved = await _byok.writeConfig(encodeProviderConfig(config));
+      final String cleanup = externalCleanupNote(
+        existed: saved.externalExisted,
+        removed: saved.externalRemoved,
+      );
       if (!mounted) return;
-      setState(() => _notice = '已写入 $path，正在重启引擎…');
+      // 配置已落盘：Key 输入框清空，避免明文长期停留在界面上。
+      setState(() => _apiKey.clear());
+      setState(() => _notice = '已写入 ${saved.path}，正在重启引擎…');
 
       final Future<EngineStatus> settle = _engine.statusStream
           .firstWhere(
@@ -190,14 +212,18 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _status = _status.copyWithKey();
+        _status = _status.copyWith(
+          configured: true,
+          hasKey: true,
+          externalImport: saved.externalRemoved ? false : _status.externalImport,
+        );
         if (result.state == EngineState.ready) {
-          _notice = '已保存并生效：${_models.length} 个模型，引擎已就绪';
+          _notice = '已保存并生效：${_models.length} 个模型（默认 $_defaultModel），引擎已就绪$cleanup';
           _noticeError = null;
           unawaited(_loadStatus());
         } else {
           _notice = null;
-          _noticeError = '已保存，但重启引擎失败：${result.detail.isEmpty ? '未知错误' : result.detail}';
+          _noticeError = '已保存，但重启引擎失败：${result.detail.isEmpty ? '未知错误' : result.detail}$cleanup';
         }
       });
     } on Object catch (error) {
@@ -286,18 +312,38 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
               ],
             ),
             if (_models.isNotEmpty) ...<Widget>[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: <Widget>[
-                  for (final String model in _models)
-                    InputChip(
-                      label: Text(model),
-                      onDeleted: () => setState(() => _models.remove(model)),
-                    ),
-                ],
+              const SizedBox(height: 4),
+              Text(
+                '点左侧圆点切换默认模型',
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
               ),
+              for (final String model in _models)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: IconButton(
+                    tooltip: '设为默认',
+                    onPressed: () => setState(() => _defaultModel = model),
+                    icon: Icon(
+                      _defaultModel == model
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_unchecked,
+                      size: 20,
+                    ),
+                  ),
+                  title: Text(model),
+                  subtitle: _defaultModel == model ? const Text('默认模型') : null,
+                  trailing: IconButton(
+                    tooltip: '删除',
+                    onPressed: () => setState(() {
+                      _models.remove(model);
+                      if (_defaultModel == model) {
+                        _defaultModel = _models.isEmpty ? null : _models.first;
+                      }
+                    }),
+                    icon: const Icon(Icons.delete_outline, size: 20),
+                  ),
+                ),
             ],
             const SizedBox(height: 20),
             if (_notice != null)
@@ -419,13 +465,15 @@ class _StatusCard extends StatelessWidget {
 }
 
 extension on ByokStatus {
-  /// 保存后本地状态立即标记为已配置，避免等待下一次 status 读取。
-  ByokStatus copyWithKey() => ByokStatus(
-    configured: true,
-    hasKey: true,
-    externalImport: externalImport,
+  /// 保存成功后的本地乐观更新：不必等下一次 status 读取。
+  ByokStatus copyWith({bool? configured, bool? hasKey, bool? externalImport}) => ByokStatus(
+    configured: configured ?? this.configured,
+    hasKey: hasKey ?? this.hasKey,
+    externalImport: externalImport ?? this.externalImport,
     providerId: providerId,
     providerName: providerName,
+    baseUrl: baseUrl,
+    apiType: apiType,
     modelIds: modelIds,
     defaultModelId: defaultModelId,
     path: path,

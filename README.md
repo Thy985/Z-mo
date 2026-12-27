@@ -26,9 +26,9 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 | 命令 | 结果 |
 |---|---|
 | `flutter analyze` | 通过，0 issue |
-| `flutter test` | 通过，37 个测试（设备检查四项判定与首启门禁、BYOK 表单校验/配置生成/连接测试） |
+| `flutter test` | 通过，47 个测试（设备检查判定/首启门禁、BYOK 表单校验/配置生成/默认模型/回填/外部清理判断/连接测试） |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
-| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-byok-arm64-release.apk`（115,492,587 B，sha256 `2f1973c0…9c459f32`，minSdk 24 / targetSdk 36） |
+| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-byok-r2-arm64-release.apk`（115,504,767 B，sha256 `411c990d…d6bc79`，minSdk 24 / targetSdk 36） |
 | rootfs 可执行文件校验 | `tool/m0_assets.py --userland` 输出「补入 0 项」（base 已自带），并断言 `usr/bin/{bash,sh,env,ls,cat,echo,sed,grep,find,tar,mkdir,rm,cp,mv,ln,chmod,date,sleep}` 全在归档内；rootfs sha256 未变（29,050,592 B），设备上不会重复解压 |
 | Manifest 校验（aapt2） | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `POST_NOTIFICATIONS` 已声明；`EngineService` 为 `specialUse`(0x40000000)、`stopWithTask=false`、带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` |
 | APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致（`192600d4…`, 8745 文件） |
@@ -121,13 +121,16 @@ adb logcat -c && adb logcat -s ZmoEngine
 ### 应用内模型配置（BYOK）
 
 - 入口：首页「模型设置」。设置页显示当前配置状态（已配置/未配置、provider、模型、默认模型）与引擎实时状态。
-- 表单：Base URL、API Key（默认遮蔽，可切换显示）、模型 ID（可添加多个，列表展示）、协议类型（`openai-chat-completions` 默认 / `anthropic-messages`）、供应商名称（留空按域名自动生成）。
+- 表单：Base URL、API Key（默认遮蔽，可切换显示）、模型 ID（可添加多个，列表展示，每项可「设为默认」）、协议类型（`openai-chat-completions` 默认 / `anthropic-messages`）、供应商名称（留空按域名自动生成）。
+- 保存成功后清空 API Key 输入框；重开设置页会按已保存配置回填 Base URL、模型列表、协议、供应商名与默认模型，Key 留空并提示「已保存，留空则沿用」。
+- 首页状态卡展示「模型：provider / 默认模型」（如 `developer.amd.com.cn / Hy4.1-flash`），未配置时显示「未配置模型」。
+- 保存成功会删除 `/sdcard/Android/data/com.zcode.mobile/files/zmo-provider/provider_config.json` 及变空的目录（清理失败不阻断生效，提示里如实说明）；「检测到外部导入」只在该文件真实存在时显示。
 - 「测试连接」：先 `GET {base}/models`，401/403 直接提示鉴权失败；其它失败退化一次极小 chat（OpenAI 走 `/chat/completions`，Anthropic 走 `/messages`），展示阶段、HTTP 状态、耗时与错误摘要。任何日志与 UI 都不回显 API Key。
 - 「保存并生效」：校验表单 → Key 交原生加密保存 → 生成并写入 `<serverRoot>/.zcode/v2/provider_config.json` → 用 `EngineController` 走 stop→start 重启引擎并等 ready；重启失败会把引擎真实 `detail` 显示出来。
 - 生成结构（每个模型都显式关推理，避免 E4 的 `reasoning_effort` + `reasoning.effort` 双写 400）：`modelConfigRules.providerModelRules[].config.optionSpecs` 为
   `reasoningLevel = {values:["disabled"], map:'{"reasoning_effort": "none"}'}`、
   `maxOutputTokens = {max:8192, map:'{"max_tokens": maxOutputTokens}'}`；
-  `defaultModelSelection` 指向第一个模型且 `options.reasoningLevel='disabled'`。
+  `defaultModelSelection` 指向所选默认模型（未选则第一个）且 `options.reasoningLevel='disabled'`。
 - 安全：API Key 用 Android Keystore 的 AES-256-GCM 密钥加密，SharedPreferences 只存 IV 与密文；**`provider_config.json` 是引擎读取的正式文件，必须明文落盘**（`access.apiKey`），这是官方约定，不是本应用额外引入的明文。
 - `/sdcard` 导入（`files/zmo-provider/provider_config.json`）仍是兜底通道；应用内保存过配置后，引擎启动会跳过外部导入，以应用内为准（设置页会提示检测到外部导入）。
 - Keystore 加解密只在原生侧（`ByokStore.kt`），Dart/JVM 单测拿不到 AndroidKeyStore Provider，所以 round-trip 不放进 Dart 单测；真机验证方式：保存后不重填 Key 直接「测试连接」应成功（证明解密可用），杀进程重开后再测一次同样应成功。Dart 单测覆盖表单校验、配置生成与连接测试（本地 HttpServer 假端点）。

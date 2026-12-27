@@ -108,12 +108,18 @@ String deriveProviderId({required String providerName, required String baseUrl})
 /// 重点在 `modelConfigRules.providerModelRules`：每个模型都显式关闭推理
 /// （`reasoningLevel.values=['disabled']` + `map`），并声明 `maxOutputTokens` 的映射，
 /// 这样内置 option map 不会同时写 `reasoning_effort` 与 `reasoning.effort`（E4 的 400 根因）。
+///
+/// [defaultModelId] 不在模型列表里时退回第一个模型。
 Map<String, Object?> buildProviderConfig({
   required ProviderDraft draft,
   String? providerId,
   String? providerName,
+  String? defaultModelId,
 }) {
   final List<String> models = _normalizedModels(draft.modelIds);
+  final String defaultModel = defaultModelId != null && models.contains(defaultModelId)
+      ? defaultModelId
+      : models.first;
   final String id =
       providerId ??
       deriveProviderId(providerName: providerName ?? draft.providerName, baseUrl: draft.baseUrl);
@@ -163,7 +169,7 @@ Map<String, Object?> buildProviderConfig({
       },
       'defaultModelSelection': <String, Object?>{
         'providerId': id,
-        'modelId': models.first,
+        'modelId': defaultModel,
         'options': <String, Object?>{'reasoningLevel': 'disabled'},
       },
     },
@@ -173,3 +179,51 @@ Map<String, Object?> buildProviderConfig({
 /// 序列化成可直接写盘的 JSON 文本（2 空格缩进，便于真机排查）。
 String encodeProviderConfig(Map<String, Object?> config) =>
     const JsonEncoder.withIndent('  ').convert(config);
+
+/// 打开设置页时的回填数据（来自已保存的 `provider_config.json` 摘要，不含 Key）。
+class ProviderPrefill {
+  const ProviderPrefill({
+    required this.baseUrl,
+    required this.providerName,
+    required this.models,
+    required this.protocol,
+    this.defaultModelId,
+  });
+
+  final String baseUrl;
+  final String providerName;
+  final List<String> models;
+  final ProviderProtocol protocol;
+  final String? defaultModelId;
+}
+
+/// 把原生上报的配置摘要折成表单初值：协议按 `api.type` 反查，默认模型不在列表里时取第一个。
+ProviderPrefill prefillFromSaved({
+  String? baseUrl,
+  String? providerName,
+  List<String> modelIds = const <String>[],
+  String? apiType,
+  String? defaultModelId,
+}) {
+  final List<String> models = _normalizedModels(modelIds);
+  final ProviderProtocol protocol = ProviderProtocol.values.firstWhere(
+    (ProviderProtocol item) => item.wireName == apiType,
+    orElse: () => ProviderProtocol.openai,
+  );
+  final String? chosen = defaultModelId != null && models.contains(defaultModelId)
+      ? defaultModelId
+      : (models.isEmpty ? null : models.first);
+  return ProviderPrefill(
+    baseUrl: (baseUrl ?? '').trim(),
+    providerName: (providerName ?? '').trim(),
+    models: models,
+    protocol: protocol,
+    defaultModelId: chosen,
+  );
+}
+
+/// 保存结果里「外部导入清理」的提示后缀；没检测到外部文件时不提示。
+String externalCleanupNote({required bool existed, required bool removed}) {
+  if (!existed) return '';
+  return removed ? '；已清理 /sdcard 导入的旧配置' : '；外部导入文件删除失败（不影响生效）';
+}

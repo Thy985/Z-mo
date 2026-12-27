@@ -128,4 +128,84 @@ void main() {
       expect(text.contains('\n  "config"'), isTrue);
     });
   });
+
+  group('默认模型选择', () {
+    Map<String, Object?> selectionOf(Map<String, Object?> json) =>
+        (json['config']! as Map<String, Object?>)['defaultModelSelection']! as Map<String, Object?>;
+
+    test('显式默认模型优先于第一个', () {
+      final Map<String, Object?> json = buildProviderConfig(
+        draft: _draft(models: const <String>['Hy4.1-flash', 'Qwen3.8-Flash-Next']),
+        defaultModelId: 'Qwen3.8-Flash-Next',
+      );
+      expect(selectionOf(json)['modelId'], 'Qwen3.8-Flash-Next');
+      expect((selectionOf(json)['options']! as Map<String, Object?>)['reasoningLevel'], 'disabled');
+    });
+
+    test('默认模型不在列表里时退回第一个', () {
+      final Map<String, Object?> json = buildProviderConfig(
+        draft: _draft(models: const <String>['Hy4.1-flash', 'Qwen3.8-Flash-Next']),
+        defaultModelId: 'not-in-list',
+      );
+      expect(selectionOf(json)['modelId'], 'Hy4.1-flash');
+    });
+
+    test('未指定时用第一个模型', () {
+      final Map<String, Object?> json = buildProviderConfig(
+        draft: _draft(models: const <String>['a', 'b']),
+      );
+      expect(selectionOf(json)['modelId'], 'a');
+    });
+  });
+
+  group('已保存配置回填', () {
+    test('协议按 api.type 反查，模型去重去空白，默认模型保留', () {
+      final ProviderPrefill prefill = prefillFromSaved(
+        baseUrl: 'https://api.example.com/v1',
+        providerName: 'Example',
+        modelIds: const <String>[' m1 ', 'm2', 'm1'],
+        apiType: 'anthropic-messages',
+        defaultModelId: 'm2',
+      );
+      expect(prefill.baseUrl, 'https://api.example.com/v1');
+      expect(prefill.providerName, 'Example');
+      expect(prefill.models, <String>['m1', 'm2']);
+      expect(prefill.protocol, ProviderProtocol.anthropic);
+      expect(prefill.defaultModelId, 'm2');
+    });
+
+    test('未知协议退回默认，默认模型缺失时取第一个', () {
+      final ProviderPrefill prefill = prefillFromSaved(
+        modelIds: const <String>['m1', 'm2'],
+        apiType: 'unknown-protocol',
+        defaultModelId: 'gone',
+      );
+      expect(prefill.protocol, ProviderProtocol.openai);
+      expect(prefill.defaultModelId, 'm1');
+    });
+
+    test('空配置回填为空表单', () {
+      final ProviderPrefill prefill = prefillFromSaved();
+      expect(prefill.baseUrl, '');
+      expect(prefill.providerName, '');
+      expect(prefill.models, isEmpty);
+      expect(prefill.defaultModelId, isNull);
+    });
+  });
+
+  group('外部导入清理提示', () {
+    test('没有外部文件时不提示', () {
+      expect(externalCleanupNote(existed: false, removed: false), '');
+    });
+
+    test('删除成功提示已清理', () {
+      expect(externalCleanupNote(existed: true, removed: true), contains('已清理'));
+    });
+
+    test('删除失败如实提示且说明不阻断', () {
+      final String note = externalCleanupNote(existed: true, removed: false);
+      expect(note, contains('删除失败'));
+      expect(note, contains('不影响生效'));
+    });
+  });
 }

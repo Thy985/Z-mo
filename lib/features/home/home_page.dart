@@ -9,19 +9,23 @@ import '../conversation/conversation_probe_page.dart';
 import '../onboarding/device_check_channel.dart';
 import '../onboarding/device_check_page.dart';
 import '../selfcheck/selfcheck_page.dart';
+import '../settings/byok_channel.dart';
 import '../settings/model_settings_page.dart';
 
 /// 首页：展示本机引擎的真实安装/启动状态，并提供自检入口。
 ///
 /// 状态由 [EngineBridge] 推送，页面不在本地猜测进度：未安装 → 安装中 → 启动中 → 就绪 / 失败。
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.engineBridge, this.deviceCheckChannel});
+  const HomePage({super.key, this.engineBridge, this.deviceCheckChannel, this.byokChannel});
 
   /// 测试注入点；缺省使用平台实现。
   final EngineBridge? engineBridge;
 
   /// 「设备检查」回看入口的通道；缺省使用平台实现。
   final DeviceCheckChannel? deviceCheckChannel;
+
+  /// 读取已保存的模型配置摘要（不回传 Key）；测试注入点。
+  final ByokChannel? byokChannel;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -31,6 +35,7 @@ class _HomePageState extends State<HomePage> {
   late final EngineBridge _engine = widget.engineBridge ?? defaultEngineBridge;
   late EngineStatus _status = _engine.status;
   StreamSubscription<EngineStatus>? _subscription;
+  String? _modelSummary;
 
   @override
   void initState() {
@@ -40,6 +45,7 @@ class _HomePageState extends State<HomePage> {
     });
     // 首启即开始安装；已就绪时原生侧会重播当前状态，不会重复拉起。
     unawaited(_engine.start());
+    unawaited(_loadModelSummary());
   }
 
   @override
@@ -49,6 +55,35 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _start() => _engine.start();
+
+  /// 首页只展示摘要：provider + 默认模型；未配置时由状态卡显示「未配置模型」。
+  Future<void> _loadModelSummary() async {
+    try {
+      final ByokStatus status = await (widget.byokChannel ?? ByokChannel()).status();
+      if (!mounted) return;
+      setState(() {
+        if (!status.configured) {
+          _modelSummary = null;
+          return;
+        }
+        final String provider = status.providerName ?? status.providerId ?? '自定义供应商';
+        final String model =
+            status.defaultModelId ?? (status.modelIds.isNotEmpty ? status.modelIds.first : '—');
+        _modelSummary = '$provider / $model';
+      });
+    } on Object {
+      if (mounted) setState(() => _modelSummary = null);
+    }
+  }
+
+  Future<void> _openModelSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => ModelSettingsPage(engineBridge: widget.engineBridge),
+      ),
+    );
+    unawaited(_loadModelSummary());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -71,7 +106,7 @@ class _HomePageState extends State<HomePage> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 24),
-              _EngineStatusCard(status: _status, onRetry: _start),
+              _EngineStatusCard(status: _status, onRetry: _start, modelSummary: _modelSummary),
               if (_status.state == EngineState.notInstalled) ...<Widget>[
                 const SizedBox(height: 4),
                 TextButton.icon(
@@ -107,12 +142,7 @@ class _HomePageState extends State<HomePage> {
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (BuildContext context) =>
-                        ModelSettingsPage(engineBridge: widget.engineBridge),
-                  ),
-                ),
+                onPressed: _openModelSettings,
                 icon: const Icon(Icons.key_outlined),
                 label: const Text('模型设置'),
               ),
@@ -144,10 +174,13 @@ class _HomePageState extends State<HomePage> {
 
 /// 引擎状态卡：一行状态、一行说明（失败时是原因），必要时给一个重试按钮。
 class _EngineStatusCard extends StatelessWidget {
-  const _EngineStatusCard({required this.status, required this.onRetry});
+  const _EngineStatusCard({required this.status, required this.onRetry, this.modelSummary});
 
   final EngineStatus status;
   final Future<void> Function() onRetry;
+
+  /// 已保存配置的摘要（provider / 默认模型）；为空表示未配置。
+  final String? modelSummary;
 
   @override
   Widget build(BuildContext context) {
@@ -182,6 +215,12 @@ class _EngineStatusCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text(status.detail, style: theme.textTheme.bodySmall, textAlign: TextAlign.center),
             ],
+            const SizedBox(height: 4),
+            Text(
+              '模型：${modelSummary ?? '未配置模型'}',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
+              textAlign: TextAlign.center,
+            ),
             if (status.releaseId != null) ...<Widget>[
               const SizedBox(height: 4),
               Text(
