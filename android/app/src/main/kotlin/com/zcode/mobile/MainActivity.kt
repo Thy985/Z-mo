@@ -29,6 +29,11 @@ class MainActivity : FlutterActivity() {
         val selfCheck = SelfCheck(applicationContext, selfCheckChannel)
         selfCheckChannel.setMethodCallHandler(selfCheck::handle)
 
+        // 首启引导与设备检查：只回设备事实与完成标记，判定在 Dart 侧。
+        val deviceChannel = MethodChannel(messenger, DeviceCheck.CHANNEL)
+        val deviceCheck = DeviceCheck(applicationContext)
+        deviceChannel.setMethodCallHandler(deviceCheck::handle)
+
         // 引擎控制器跨 Activity 重建复用；start/stop 都经由前台服务，避免重复拉起 proot supervisor。
         EngineController.obtain(applicationContext)
             .bind(MethodChannel(messenger, EngineController.CHANNEL))

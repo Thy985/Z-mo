@@ -17,6 +17,7 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 - **E4 Agent bundle 与 L2 RPC**：`apps/zcode-cli` 构建出的 `zcode.cjs`（含 `bundled-skills/dynamic-workflows`、`licenses/agent`）按官方 stage 约定进 `runtime/`，manifest `entrypoints.agent` 指向它、`m0.agentStaged=true`；Core 用随包 Node 自动拉起 `zcode.cjs app-server --stdio`。Dart 侧新增 `lib/engine/l2_rpc_client.dart`：直连 `ws://127.0.0.1:<port>/ws?token=`，实现 `helloConversationV4` → `initializeConversationV4` → `subscribeConversationV4` / `sendConversationCommandV4`（`createSession` / `sendText` / `stop`），并解析 `v4/conversation/frame`（`complete` 与 base64+crc32 的 `fragment`）。
 - **E5 前台服务保活**：引擎生命周期改由 `EngineService`（`specialUse` 前台服务）托管，通知渠道 `IMPORTANCE_LOW` + 「停止引擎」按钮；`startForegroundService` 启动、`START_STICKY` 恢复、`stopWithTask=false` + 不响应 `onTaskRemoved`，因此切后台、锁屏、划掉最近任务都不会结束引擎。Activity 只绑定 `zmo/engine` 通道并从服务取状态，`start`/`stop` 都转给服务；控制器仍是进程内单例，重复调用幂等，不会拉起第二个 supervisor。Android 13+ 在 `MainActivity` 运行时申请 `POST_NOTIFICATIONS`。停止时 `EngineLauncher` 按 `/proc/<pid>/stat` 的 PPID 关系自底向上结束整棵进程树（SIGTERM → 兜底 SIGKILL/按 cmdline 清理），再用 TCP 探测确认端口真正释放；`EngineController` 用 `stopRequested` + `busy` 互斥，停止未完成时再次启动会排队，不会撞旧实例。
 - **E6 工具链路收口**：引擎启动时用 `EnginePaths.ensureWorkspace` 建好默认工作区并写一份最小 `README.md`（不覆盖已有内容）；会话工作区改走官方远端序列 `project.readTree` → `saveProject` → `prepareSession` → `createSession(workspaceId=路径/identity)`，不再碰 host-only 的 `cwd` 字段；首页在 `not_installed` 状态补「启动引擎」按钮，停止后不必冷启应用即可恢复；启动审计记录 guest 里 `bash/sh/ls/cat/echo` 的实际存在情况。
+- **M1 首启引导与设备检查**：首启先看分发与数据说明（侧载 APK、数据在应用私有目录、卸载即删本机会话与工作区），再进设备检查。检查项：Android 版本（API 29+ 硬性）、CPU 架构（arm64-v8a 硬性）、可用存储（< 350 MB 失败、< 500 MB 警告并提示清理）、内存（< 2 GB 只警告）。通过后写原生完成标记，之后启动直接进首页；首页底部「设备检查」可随时回看并重新检查。检查逻辑由 Dart 判定（有单测），原生 `zmo/device` 只提供 `sdkInt / abis / availableBytes / totalMemBytes` 与 `isOnboarded / markOnboarded`。minSdk 保持 24，由首启门禁挡低版本系统。
 - **首页**接真实状态：未安装 / 安装中 / 启动中 / 就绪（含端口与 releaseId）/ 失败（含原因与重试）；就绪后可进入「会话验证（E4）」最小页面（输入框 + 消息流 + 协议日志）。
 
 已验证：
@@ -24,9 +25,9 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 | 命令 | 结果 |
 |---|---|
 | `flutter analyze` | 通过，0 issue |
-| `flutter test` | 通过，8 个测试（含 `createSession` 不带 host-only `cwd` 的回归用例） |
+| `flutter test` | 通过，24 个测试（含设备检查四项判定与首启门禁跳转） |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
-| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m0-e7-workspace-arm64-release.apk`（115,377,971 B，sha256 `eb734a74…192e8e`，minSdk 24 / targetSdk 36） |
+| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-onboarding-arm64-release.apk`（115,390,775 B，sha256 `c96f2d8f…095e25`，minSdk 24 / targetSdk 36） |
 | rootfs 可执行文件校验 | `tool/m0_assets.py --userland` 输出「补入 0 项」（base 已自带），并断言 `usr/bin/{bash,sh,env,ls,cat,echo,sed,grep,find,tar,mkdir,rm,cp,mv,ln,chmod,date,sleep}` 全在归档内；rootfs sha256 未变（29,050,592 B），设备上不会重复解压 |
 | Manifest 校验（aapt2） | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `POST_NOTIFICATIONS` 已声明；`EngineService` 为 `specialUse`(0x40000000)、`stopWithTask=false`、带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` |
 | APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致（`192600d4…`, 8745 文件） |
@@ -71,11 +72,19 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 ### 真机验证步骤
 
 ```bash
-adb install -r dist/zcode-m0-e7-workspace-arm64-release.apk
-# 可选：投递模型凭据（不配也能验证到 createSession 的拒绝 ACK）
+adb install -r dist/zcode-m1-onboarding-arm64-release.apk
+# 首启：清除数据模拟首次安装（卸载重装同样可以）
+adb shell pm clear com.zcode.mobile
+# 可选：投递模型凭据（pm clear 之后，否则会被一起清掉）
 adb shell mkdir -p /sdcard/Android/data/com.zcode.mobile/files/zmo-provider
 adb push provider_config.json /sdcard/Android/data/com.zcode.mobile/files/zmo-provider/
 adb logcat -c && adb logcat -s ZmoEngine
+#   引导页应说明侧载分发 / 私有目录 / 卸载即删本机数据，只有一个「继续」
+#   设备检查四项从「检查中」变为结果；存储 < 500MB 显示清理提示但仍可继续
+#   拒绝场景：低版本或非 arm64 设备上对应项红色失败，「继续」禁用，改环境后「重新检查」可恢复
+#   通过后进首页；再杀进程重开（不清数据）应直接进首页，不再拦
+# 回看：首页底部「设备检查」→ 只读模式，只有「重新检查」，没有「继续」
+# 之后照旧：停止→启动、建会话、发 `Read README.md and run echo ok`
 # 打开应用 → 等首页显示「就绪」→ 进入「会话验证（E4）」→ 创建会话 → 看到 snapshot 帧
 # 保活验证：Home/返回桌面/锁屏 30s 后回到应用，状态仍是「就绪」；adb shell dumpsys activity services com.zcode.mobile 可看到 EngineService 在前台
 # 划掉最近任务后重新打开应用，应直接显示「就绪」（进程未重启）；通知里的「停止引擎」或首页按钮可真正结束引擎
@@ -91,6 +100,14 @@ adb logcat -c && adb logcat -s ZmoEngine
 > 这是厂商策略，代码层无法绕过。建议在系统「应用启动管理」里把本应用设为手动管理并允许后台活动，
 > 同时给最近任务加锁（下拉卡片点锁图标）、必要时在电池设置里关闭对本应用的省电优化；
 > 未做白名单时，划卡后引擎需要重新安装/启动（状态会回到安装流程），属于预期行为。
+
+### 首启引导与设备检查
+
+- 门禁顺序：`OnboardingGate` 读原生完成标记 → 未完成先显示引导页 → 「继续」进入设备检查 → 硬性项全过后「继续」才写标记并进首页；桌面/测试没有原生通道时按「已完成」放行，不会卡在启动转圈（2s 超时同样放行）。
+- 阈值与判定都在 `lib/features/onboarding/device_check.dart`（可单测）：API ≥ 29、abis 含 `arm64-v8a`、可用存储 ≥ 500 MB 通过（≥ 350 MB 仅警告并提示清理，< 350 MB 失败）、内存 ≥ 2 GB 通过（低于只警告）。
+- 原生 `zmo/device`（`android/app/src/main/kotlin/com/zcode/mobile/DeviceCheck.kt`）：`facts` 返回 `Build.VERSION.SDK_INT` / `Build.SUPPORTED_ABIS` / `StatFs(filesDir).availableBytes` / `ActivityManager.MemoryInfo.totalMem`；`isOnboarded`、`markOnboarded` 用 SharedPreferences（`zmo_onboarding`）。
+- 存储取的是应用私有目录所在分区（rootfs 与运行时都解压到这里），不用 `/data` 总量，避免给出过于乐观的结论。
+- 清除数据即模拟首启：`adb shell pm clear com.zcode.mobile`。
 
 ### 默认工作区与工具可执行文件
 

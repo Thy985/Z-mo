@@ -6,16 +6,21 @@ import '../../core/config/app_config.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/platform_engine_bridge.dart';
 import '../conversation/conversation_probe_page.dart';
+import '../onboarding/device_check_channel.dart';
+import '../onboarding/device_check_page.dart';
 import '../selfcheck/selfcheck_page.dart';
 
 /// 首页：展示本机引擎的真实安装/启动状态，并提供自检入口。
 ///
 /// 状态由 [EngineBridge] 推送，页面不在本地猜测进度：未安装 → 安装中 → 启动中 → 就绪 / 失败。
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, this.engineBridge});
+  const HomePage({super.key, this.engineBridge, this.deviceCheckChannel});
 
   /// 测试注入点；缺省使用平台实现。
   final EngineBridge? engineBridge;
+
+  /// 「设备检查」回看入口的通道；缺省使用平台实现。
+  final DeviceCheckChannel? deviceCheckChannel;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -106,6 +111,16 @@ class _HomePageState extends State<HomePage> {
                 ),
                 icon: const Icon(Icons.health_and_safety_outlined),
                 label: const Text('M0 真机自检（G1/G2）'),
+              ),
+              TextButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) =>
+                        DeviceCheckPage(reviewOnly: true, channel: widget.deviceCheckChannel),
+                  ),
+                ),
+                icon: const Icon(Icons.fact_check_outlined, size: 18),
+                label: const Text('设备检查'),
               ),
             ],
           ),
