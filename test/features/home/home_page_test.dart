@@ -94,6 +94,42 @@ void main() {
     expect(find.text('模型：账号：dev@example.com'), findsOneWidget);
   });
 
+  testWidgets('登录后首页模型行显示账号与账号默认模型', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{'state': 'idle', 'accountLabel': '星辰远征客'},
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{
+        'configured': true,
+        'hasKey': false,
+        'externalImport': false,
+        'providerId': 'zai-individual-coding-plan',
+        'defaultModelId': 'account:zai-individual-coding-plan/GLM-5.4',
+        'modelIds': <String>[],
+      },
+    );
+    await tester.pumpWidget(ZCodeApp(engineBridge: _FakeEngineBridge(EngineStatus.initial)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('模型：账号：星辰远征客 / account:zai-individual-coding-plan/GLM-5.4'), findsOneWidget);
+  });
+
+  testWidgets('引擎停止后展示"引擎已停止"并保留启动入口', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      ZCodeApp(
+        engineBridge: _FakeEngineBridge(
+          const EngineStatus(state: EngineState.stopped, detail: '引擎未运行'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('引擎已停止'), findsOneWidget);
+    expect(find.text('启动引擎'), findsOneWidget);
+  });
+
   testWidgets('引擎就绪时展示状态与端口说明', (WidgetTester tester) async {
     await tester.pumpWidget(
       ZCodeApp(

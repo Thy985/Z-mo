@@ -35,7 +35,7 @@ class ModelSettingsPage extends StatefulWidget {
   State<ModelSettingsPage> createState() => _ModelSettingsPageState();
 }
 
-class _ModelSettingsPageState extends State<ModelSettingsPage> {
+class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindingObserver {
   late final EngineBridge _engine = widget.engineBridge ?? defaultEngineBridge;
   late final ByokChannel _byok = widget.byokChannel ?? ByokChannel();
   late final ConnectionTester _tester = widget.connectionTester ?? ConnectionTester();
@@ -64,6 +64,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _engineStatus = EngineViewStatus.of(_engine.status);
     _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _engineStatus = EngineViewStatus.of(status));
@@ -72,21 +73,54 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
     unawaited(_initAccount());
   }
 
+  /// 回到前台时补做「登录成功但当时在后台」欠下的引擎重启。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final AccountLoginController? account = _account;
+    if (account != null) unawaited(account.onAppResumed());
+  }
+
+  /// 是否在前台；拿不到生命周期时按前台处理。
+  bool _isAppInForeground() {
+    final AppLifecycleState? state = WidgetsBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed;
+  }
+
   /// ZCode 账号卡片：状态机与备份都在 Dart 侧，原生只跑登录进程。
   Future<void> _initAccount() async {
     try {
       final AuthStatus status = await _authBackend.status();
       final String path = await _authBackend.providerConfigPath();
       if (path.isEmpty) throw StateError('未拿到 provider_config.json 路径');
+      // 已登录时顺带读一次账号默认模型，重开设置页也能看到账号身份 + 模型。
+      String? model;
+      if (status.accountLabel != null) {
+        try {
+          model = (await _byok.status()).defaultModelId;
+        } on Object {
+          model = null;
+        }
+      }
       final AccountLoginController controller = AccountLoginController(
         backend: _authBackend,
         backup: ProviderConfigBackup(configFile: File(path)),
         restartEngine: _restartEngine,
         readDefaultModelId: () async => (await _byok.status()).defaultModelId,
         openBrowser: _authBackend.openBrowser,
+        isAppInForeground: _isAppInForeground,
       );
       controller.addListener(() {
-        if (mounted) setState(() => _accountSnapshot = controller.snapshot);
+        if (!mounted) return;
+        final AccountSnapshot next = controller.snapshot;
+        final bool settled =
+            next.phase == AccountPhase.success || next.phase == AccountPhase.restartPending;
+        final bool wasSettled =
+            _accountSnapshot.phase == AccountPhase.success ||
+            _accountSnapshot.phase == AccountPhase.restartPending;
+        setState(() => _accountSnapshot = next);
+        // 登录成功（含回到前台补重启）后刷新配置摘要：账号默认模型来自 provider_config。
+        if (settled && !wasSettled) unawaited(_loadStatus());
       });
       controller.attach();
       if (!mounted) {
@@ -96,11 +130,12 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
       setState(() {
         _authStatus = status;
         _account = controller;
-        if (status.accountLabel != null) {
+        final String? label = status.accountLabel;
+        if (label != null) {
           _accountSnapshot = AccountSnapshot(
             phase: AccountPhase.success,
-            message: '已登录（${status.accountLabel}）',
-            accountLabel: status.accountLabel,
+            message: model == null ? '已登录（$label）' : '已登录（$label），默认模型 $model',
+            accountLabel: label,
           );
         }
       });
@@ -116,20 +151,33 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
     }
   }
 
-  /// 重启引擎并等终态（ready / failed）。
+  /// 重启引擎并等终态（ready / failed / stopped）。
+  ///
+  /// 先等「停止」落地再启动：stopped 也是终端态，避免把停止事件误判成启动结果。
+  /// 应用在后台时原生会拒绝启动前台服务，这里如实返回 stopped 与原因。
   Future<EngineStatus> _restartEngine() async {
+    final Future<EngineStatus> stopped = _engine.statusStream
+        .firstWhere(
+          (EngineStatus s) => s.state == EngineState.stopped || s.state == EngineState.failed,
+        )
+        .timeout(const Duration(seconds: 30), onTimeout: () => _engine.status);
+    await _engine.stop();
+    await stopped;
     final Future<EngineStatus> settle = _engine.statusStream
         .firstWhere(
-          (EngineStatus s) => s.state == EngineState.ready || s.state == EngineState.failed,
+          (EngineStatus s) =>
+              s.state == EngineState.ready ||
+              s.state == EngineState.failed ||
+              s.state == EngineState.stopped,
         )
         .timeout(const Duration(seconds: 180));
-    await _engine.stop();
     await _engine.start();
     return settle;
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _account?.dispose();
     _baseUrl.dispose();
     _apiKey.dispose();
@@ -278,14 +326,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
       setState(() => _apiKey.clear());
       setState(() => _notice = '已写入 ${saved.path}，正在重启引擎…');
 
-      final Future<EngineStatus> settle = _engine.statusStream
-          .firstWhere(
-            (EngineStatus s) => s.state == EngineState.ready || s.state == EngineState.failed,
-          )
-          .timeout(const Duration(seconds: 180));
-      await _engine.stop();
-      await _engine.start();
-      final EngineStatus result = await settle;
+      final EngineStatus result = await _restartEngine();
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -330,6 +371,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> {
               snapshot: _accountSnapshot,
               accountLabel: _authStatus.accountLabel,
               onLogin: _account?.login,
+              onRetryRestart: _account?.retryRestart,
               onCancel: _accountSnapshot.busy ? _account?.cancel : null,
               onOpenUrl: openAuthUrl,
             ),
@@ -480,6 +522,7 @@ class EngineViewStatus {
   factory EngineViewStatus.of(EngineStatus status) => EngineViewStatus(
     label: switch (status.state) {
       EngineState.notInstalled => '引擎未安装',
+      EngineState.stopped => '引擎已停止',
       EngineState.installing => '引擎安装中',
       EngineState.starting => '引擎启动中',
       EngineState.ready => '引擎已就绪',
@@ -499,6 +542,7 @@ class _AccountCard extends StatelessWidget {
     required this.snapshot,
     required this.accountLabel,
     required this.onLogin,
+    required this.onRetryRestart,
     required this.onCancel,
     required this.onOpenUrl,
   });
@@ -506,6 +550,7 @@ class _AccountCard extends StatelessWidget {
   final AccountSnapshot snapshot;
   final String? accountLabel;
   final Future<void> Function()? onLogin;
+  final Future<void> Function()? onRetryRestart;
   final Future<void> Function()? onCancel;
   final Future<void> Function()? onOpenUrl;
 
@@ -513,15 +558,17 @@ class _AccountCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final bool loggedIn =
-        snapshot.phase == AccountPhase.success ||
-        (snapshot.phase == AccountPhase.idle && accountLabel != null);
+        snapshot.signedIn || (snapshot.phase == AccountPhase.idle && accountLabel != null);
     final String status = switch (snapshot.phase) {
       AccountPhase.idle =>
         loggedIn ? '已登录（${snapshot.accountLabel ?? accountLabel}）' : '未登录（可登录 ZCode 账号，默认使用账号模型）',
       AccountPhase.starting => '正在启动登录…',
       AccountPhase.waitingAuth => snapshot.message.isEmpty ? '等待浏览器授权…' : snapshot.message,
       AccountPhase.restarting => snapshot.message.isEmpty ? '正在重启引擎…' : snapshot.message,
+      AccountPhase.restartPending =>
+        snapshot.message.isEmpty ? '登录成功，返回应用后自动重启引擎' : snapshot.message,
       AccountPhase.success => snapshot.message.isEmpty ? '已登录' : snapshot.message,
+      AccountPhase.restartFailed => snapshot.message.isEmpty ? '登录成功，但引擎重启失败' : snapshot.message,
       AccountPhase.failed => snapshot.message.isEmpty ? '登录失败' : snapshot.message,
     };
     return Card(
@@ -545,7 +592,11 @@ class _AccountCard extends StatelessWidget {
             Text(
               status,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: snapshot.phase == AccountPhase.failed ? theme.colorScheme.error : null,
+                color:
+                    snapshot.phase == AccountPhase.failed ||
+                        snapshot.phase == AccountPhase.restartFailed
+                    ? theme.colorScheme.error
+                    : null,
               ),
             ),
             if (snapshot.authorizeUrl != null && snapshot.phase == AccountPhase.waitingAuth)
@@ -560,11 +611,20 @@ class _AccountCard extends StatelessWidget {
             Wrap(
               spacing: 8,
               children: <Widget>[
-                if (onLogin != null && !snapshot.busy && snapshot.phase != AccountPhase.success)
+                if (onLogin != null &&
+                    !snapshot.busy &&
+                    snapshot.phase != AccountPhase.success &&
+                    snapshot.phase != AccountPhase.restartPending)
                   OutlinedButton.icon(
                     onPressed: () => onLogin!.call(),
                     icon: const Icon(Icons.login, size: 18),
                     label: Text(loggedIn ? '重新登录' : '登录'),
+                  ),
+                if (onRetryRestart != null && snapshot.canRetryRestart)
+                  FilledButton.icon(
+                    onPressed: () => onRetryRestart!.call(),
+                    icon: const Icon(Icons.restart_alt, size: 18),
+                    label: const Text('重启引擎'),
                   ),
                 if (onCancel != null)
                   TextButton(onPressed: () => onCancel!.call(), child: const Text('取消')),
@@ -574,7 +634,7 @@ class _AccountCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              '登录成功后会自动重启引擎；BYOK 仍作为备选保留。退出登录的完整清理在后续批次。',
+              '登录成功后会自动重启引擎；应用在后台时先保留旧引擎，回到应用后再重启。BYOK 仍作为备选保留。退出登录的完整清理在后续批次。',
               style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
             ),
           ],

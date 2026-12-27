@@ -16,17 +16,17 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 - **E2 启动与 L0 健康**：PRoot（`libproot.so` 从 `nativeLibraryDir` 执行）内跑 `node runtime/server-cli.js serve --prepare-credentials`，等到 `run/status.json` 报 `state=ready` 且端口有效；完整输出进 logcat（tag `ZmoEngine`）。
 - **E4 Agent bundle 与 L2 RPC**：`apps/zcode-cli` 构建出的 `zcode.cjs`（含 `bundled-skills/dynamic-workflows`、`licenses/agent`）按官方 stage 约定进 `runtime/`，manifest `entrypoints.agent` 指向它、`m0.agentStaged=true`；Core 用随包 Node 自动拉起 `zcode.cjs app-server --stdio`。Dart 侧新增 `lib/engine/l2_rpc_client.dart`：直连 `ws://127.0.0.1:<port>/ws?token=`，实现 `helloConversationV4` → `initializeConversationV4` → `subscribeConversationV4` / `sendConversationCommandV4`（`createSession` / `sendText` / `stop`），并解析 `v4/conversation/frame`（`complete` 与 base64+crc32 的 `fragment`）。
 - **E5 前台服务保活**：引擎生命周期改由 `EngineService`（`specialUse` 前台服务）托管，通知渠道 `IMPORTANCE_LOW` + 「停止引擎」按钮；`startForegroundService` 启动、`START_STICKY` 恢复、`stopWithTask=false` + 不响应 `onTaskRemoved`，因此切后台、锁屏、划掉最近任务都不会结束引擎。Activity 只绑定 `zmo/engine` 通道并从服务取状态，`start`/`stop` 都转给服务；控制器仍是进程内单例，重复调用幂等，不会拉起第二个 supervisor。Android 13+ 在 `MainActivity` 运行时申请 `POST_NOTIFICATIONS`。停止时 `EngineLauncher` 按 `/proc/<pid>/stat` 的 PPID 关系自底向上结束整棵进程树（SIGTERM → 兜底 SIGKILL/按 cmdline 清理），再用 TCP 探测确认端口真正释放；`EngineController` 用 `stopRequested` + `busy` 互斥，停止未完成时再次启动会排队，不会撞旧实例。
-- **E6 工具链路收口**：引擎启动时用 `EnginePaths.ensureWorkspace` 建好默认工作区并写一份最小 `README.md`（不覆盖已有内容）；会话工作区改走官方远端序列 `project.readTree` → `saveProject` → `prepareSession` → `createSession(workspaceId=路径/identity)`，不再碰 host-only 的 `cwd` 字段；首页在 `not_installed` 状态补「启动引擎」按钮，停止后不必冷启应用即可恢复；启动审计记录 guest 里 `bash/sh/ls/cat/echo` 的实际存在情况。
+- **E6 工具链路收口**：引擎启动时用 `EnginePaths.ensureWorkspace` 建好默认工作区并写一份最小 `README.md`（不覆盖已有内容）；会话工作区改走官方远端序列 `project.readTree` → `saveProject` → `prepareSession` → `createSession(workspaceId=路径/identity)`，不再碰 host-only 的 `cwd` 字段；首页在 `not_installed` / `stopped` 状态补「启动引擎」按钮，停止后状态是 `stopped`（已安装、未运行）而不是 `not_installed`，不必冷启应用即可恢复；启动审计记录 guest 里 `bash/sh/ls/cat/echo` 的实际存在情况。
 - **M1 首启引导与设备检查**：首启先看分发与数据说明（侧载 APK、数据在应用私有目录、卸载即删本机会话与工作区），再进设备检查。检查项：Android 版本（API 29+ 硬性）、CPU 架构（arm64-v8a 硬性）、可用存储（< 350 MB 失败、< 500 MB 警告并提示清理）、内存（< 2 GB 只警告）。通过后写原生完成标记，之后启动直接进首页；首页底部「设备检查」可随时回看并重新检查。检查逻辑由 Dart 判定（有单测），原生 `zmo/device` 只提供 `sdkInt / abis / availableBytes / totalMemBytes` 与 `isOnboarded / markOnboarded`。minSdk 保持 24，由首启门禁挡低版本系统。
 - **M1 BYOK 模型配置**：首页「模型设置」可填 Base URL / API Key / 多模型 / 协议类型，先「测试连接」（`GET /models`，失败退化 chat），再「保存并生效」——Key 走 Android Keystore AES-GCM 加密，配置生成到 `<serverRoot>/.zcode/v2/provider_config.json` 并自动重启引擎等 ready。`/sdcard` 导入保留为兜底，应用内保存后以应用内为准。
-- **首页**接真实状态：未安装 / 安装中 / 启动中 / 就绪（含端口与 releaseId）/ 失败（含原因与重试）；就绪后可进入「会话验证（E4）」最小页面（输入框 + 消息流 + 协议日志）。
+- **首页**接真实状态：未安装 / 已停止 / 安装中 / 启动中 / 就绪（含端口与 releaseId）/ 失败（含原因与重试）；就绪后可进入「会话验证（E4）」最小页面（输入框 + 消息流 + 协议日志）。
 
 已验证：
 
 | 命令 | 结果 |
 |---|---|
 | `flutter analyze` | 通过，0 issue |
-| `flutter test` | 通过，72 个测试（设备检查/首启门禁、BYOK、账号登录 URL 解析/脱敏/提取顺序/状态机/启动即失败/超时/备份恢复） |
+| `flutter test` | 通过，80 个测试（设备检查/首启门禁、BYOK、账号登录 URL 解析/脱敏/提取顺序/状态机/启动即失败/超时/备份恢复、后台登录不立即重启/回到前台补重启/前台立即重启/重启失败重试、引擎 stopped 状态映射） |
 | `./gradlew :app:testDebugUnitTest` | 通过，9 个原生单测（proot env key 集合、引擎/登录 env 一致性、argv 形状、授权 URL 实体还原与结构指纹） |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
 | `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-account-auth-r6-arm64-release.apk`（115,542,011 B，sha256 `8c45c7ca…c5ff4b`，minSdk 24 / targetSdk 36，releaseId `4.2.0-linux-arm64-ddbada1ae795`） |
@@ -97,7 +97,10 @@ adb logcat -c && adb logcat -s ZmoEngine
 # 账号登录：设置页顶部「ZCode 账号」→ 登录 → 授权页应在浏览器打开（平板）→ 完成后自动返回
 #   adb logcat -s ZmoAuth 可看 CLI 的 stdout；若后端拒绝或 CLI 无法在 proot 无 TTY 下工作，
 #   保留完整 logcat 输出（已脱敏）用于定位
-#   成功后应自动重启引擎并回到「就绪」，首页模型行显示「账号：<邮箱>」；登录取消/失败会恢复原 provider_config.json
+#   成功后应自动重启引擎并回到「就绪」，首页模型行显示「账号：<邮箱> / <默认模型>」；登录取消/失败会恢复原 provider_config.json
+#   后台完成授权（应用在后台、浏览器在前台）时不执行 stop→start：账号卡显示「登录成功（…），返回应用后自动重启引擎」，
+#   旧引擎继续跑；回到应用（resumed）后自动重启并刷新账号/默认模型
+#   重启失败（含 Android 12+ 后台 FGS 被拒）时账号卡显示原因和「重启引擎」按钮，引擎状态是「引擎已停止」而不是「引擎未安装」
 # 之后照旧：停止→启动、建会话、发 `Read README.md and run echo ok`
 # 打开应用 → 等首页显示「就绪」→ 进入「会话验证（E4）」→ 创建会话 → 看到 snapshot 帧
 # 保活验证：Home/返回桌面/锁屏 30s 后回到应用，状态仍是「就绪」；adb shell dumpsys activity services com.zcode.mobile 可看到 EngineService 在前台
@@ -133,7 +136,7 @@ adb logcat -c && adb logcat -s ZmoEngine
 - `redirect_uri` 形态只看 scheme/host 类型（回环 / http / 自定义 scheme），日志里不出现值；官方 CLI 的登录靠轮询完成，不监听本地回调端口，因此不需要深链。
 - 等授权链接最多 60s：进程提前退出（如 CLI 起不来）或超时会立刻把账号卡切到失败并显示脱敏原因，不会停在「等待浏览器授权…」；「取消」结束登录进程、恢复登录前配置并回到未登录。
 - 登录前把 `provider_config.json` 备份成同目录 `provider_config.json.zmo-backup`：失败/取消恢复（原来没有就删掉新文件），成功保留官方写入并提示默认模型已切换；BYOK 仍可切回。备份/恢复可重入。
-- 成功后自动 stop→start 引擎并等 ready；若账号没有可用模型（没有 Coding Plan），会如实提示「未检测到默认模型」。
+- 成功后自动 stop→start 引擎并等 ready；应用不在前台时只记「待重启」并保留旧引擎，回到前台（resumed）后再补做重启并刷新账号/默认模型。重启失败（含 Android 12+ 后台 FGS 被拒）时账号卡显示原因与「重启引擎」按钮，引擎状态停在 `stopped`；若账号没有可用模型（没有 Coding Plan），会如实提示「未检测到默认模型」。
 - 脱敏：stdout 行在 Dart 侧统一打码（JWT / Bearer / access_token / code / 32 位以上 hex），日志与 UI 不出现 token 或授权码。
 - 提取与脱敏的顺序：先 `extractAuthorizeUrl(原文缓冲)` 拿到完整 URL（交给实体还原与 `openBrowser`），再用 `redactSecrets(行)` 生成只用于日志/UI 的展示副本。反过来先脱敏会把 32 位 hex state 换成 `<token>`，而 `extractAuthorizeUrl` 为防日志注入排除 `<`/`>`，URL 会停在 `state=`、丢掉 `response_type=code`（真机 422 的根因）；单测同时锁定正例与这个反例。
 - 退出登录的完整清理（清 `oauth:*` 与 `zcodejwttoken`）本轮未做，留 TODO。

@@ -220,4 +220,114 @@ void main() {
     expect(controller.snapshot.message, contains('超时'));
     controller.dispose();
   });
+
+  test('后台登录成功：不立即重启，记录待重启', () async {
+    int restarts = 0;
+    final AccountLoginController controller = AccountLoginController(
+      backend: _FakeBackend(),
+      backup: _FakeBackup(),
+      restartEngine: () async {
+        restarts++;
+        return const EngineStatus(state: EngineState.ready);
+      },
+      readDefaultModelId: () async => 'GLM-5.4',
+      isAppInForeground: () => false,
+    );
+
+    await controller.login();
+    await _settle();
+
+    expect(restarts, 0, reason: '后台不能触发 stop→start（Android 12+ 会拒绝 FGS）');
+    expect(controller.snapshot.phase, AccountPhase.restartPending);
+    expect(controller.snapshot.awaitsForeground, isTrue);
+    expect(controller.snapshot.busy, isFalse);
+    expect(controller.snapshot.accountLabel, 'dev@example.com');
+    expect(controller.snapshot.message, contains('返回应用后自动重启引擎'));
+    controller.dispose();
+  });
+
+  test('回到前台后自动补做重启并刷新默认模型', () async {
+    int restarts = 0;
+    final AccountLoginController controller = AccountLoginController(
+      backend: _FakeBackend(),
+      backup: _FakeBackup(),
+      restartEngine: () async {
+        restarts++;
+        return const EngineStatus(state: EngineState.ready, detail: '127.0.0.1:1');
+      },
+      readDefaultModelId: () async => 'account:zai-individual-coding-plan/GLM-5.4',
+      isAppInForeground: () => false,
+    );
+
+    await controller.login();
+    await _settle();
+    expect(restarts, 0);
+
+    await controller.onAppResumed();
+    await _settle();
+
+    expect(restarts, 1);
+    expect(controller.snapshot.phase, AccountPhase.success);
+    expect(controller.snapshot.message, contains('dev@example.com'));
+    expect(controller.snapshot.message, contains('GLM-5.4'));
+    controller.dispose();
+  });
+
+  test('前台登录成功：立即重启', () async {
+    int restarts = 0;
+    final AccountLoginController controller = AccountLoginController(
+      backend: _FakeBackend(),
+      backup: _FakeBackup(),
+      restartEngine: () async {
+        restarts++;
+        return const EngineStatus(state: EngineState.ready);
+      },
+      readDefaultModelId: () async => 'GLM-5.4',
+      isAppInForeground: () => true,
+    );
+
+    await controller.login();
+    await _settle();
+
+    expect(restarts, 1);
+    expect(controller.snapshot.phase, AccountPhase.success);
+    controller.dispose();
+  });
+
+  test('重启失败：账号卡给出原因并可手动重试', () async {
+    int restarts = 0;
+    final AccountLoginController controller = AccountLoginController(
+      backend: _FakeBackend(),
+      backup: _FakeBackup(),
+      restartEngine: () async {
+        restarts++;
+        if (restarts == 1) {
+          return const EngineStatus(
+            state: EngineState.stopped,
+            detail: '应用在后台，系统拒绝启动前台服务（Android 12+），请回到应用后重试',
+          );
+        }
+        return const EngineStatus(state: EngineState.ready);
+      },
+      readDefaultModelId: () async => 'GLM-5.4',
+      isAppInForeground: () => true,
+    );
+
+    await controller.login();
+    await _settle();
+
+    expect(controller.snapshot.phase, AccountPhase.restartFailed);
+    expect(controller.snapshot.canRetryRestart, isTrue);
+    expect(controller.snapshot.message, contains('引擎重启失败'));
+    expect(controller.snapshot.message, contains('系统拒绝启动前台服务'));
+    expect(controller.snapshot.accountLabel, 'dev@example.com');
+
+    await controller.retryRestart();
+    await _settle();
+
+    expect(restarts, 2);
+    expect(controller.snapshot.phase, AccountPhase.success);
+    expect(controller.snapshot.message, contains('GLM-5.4'));
+    controller.dispose();
+  });
 }

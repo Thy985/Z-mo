@@ -11,6 +11,9 @@ enum EngineState {
   /// 还没有可用的运行时（首次启动）。
   notInstalled,
 
+  /// 运行时已安装，引擎当前未运行（用户停止、或后台被系统拒绝启动）。
+  stopped,
+
   /// 正在校验并解压运行时。
   installing,
 

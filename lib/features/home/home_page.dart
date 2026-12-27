@@ -66,29 +66,51 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _start() => _engine.start();
 
-  /// 首页只展示摘要：优先账号，其次 BYOK 的 provider + 默认模型；都没有则显示未配置。
+  /// 运行时已装但引擎已停止时，同样给出「启动引擎」入口。
+  bool get _canStart =>
+      _status.state == EngineState.notInstalled || _status.state == EngineState.stopped;
+
+  /// 首页只展示摘要：优先账号（含账号默认模型），其次 BYOK 的 provider + 默认模型；都没有则显示未配置。
   Future<void> _loadModelSummary() async {
     try {
       final String? account = await _accountLabel();
       if (!mounted) return;
       if (account != null && account.isNotEmpty) {
+        // 先显示账号身份，再补账号默认模型：读配置失败也不影响账号行。
         setState(() => _modelSummary = '账号：$account');
+        final ByokStatus? saved = await _readSavedStatus();
+        if (!mounted) return;
+        final String? model =
+            saved?.defaultModelId ??
+            (saved != null && saved.modelIds.isNotEmpty ? saved.modelIds.first : null);
+        if (model != null) {
+          setState(() => _modelSummary = '账号：$account / $model');
+        }
         return;
       }
-      final ByokStatus status = await (widget.byokChannel ?? ByokChannel()).status();
+      final ByokStatus? saved = await _readSavedStatus();
       if (!mounted) return;
+      if (saved == null || !saved.configured) {
+        setState(() => _modelSummary = null);
+        return;
+      }
+      final String provider = saved.providerName ?? saved.providerId ?? '自定义供应商';
+      final String model =
+          saved.defaultModelId ?? (saved.modelIds.isNotEmpty ? saved.modelIds.first : '—');
       setState(() {
-        if (!status.configured) {
-          _modelSummary = null;
-          return;
-        }
-        final String provider = status.providerName ?? status.providerId ?? '自定义供应商';
-        final String model =
-            status.defaultModelId ?? (status.modelIds.isNotEmpty ? status.modelIds.first : '—');
         _modelSummary = '$provider / $model';
       });
     } on Object {
       if (mounted) setState(() => _modelSummary = null);
+    }
+  }
+
+  /// 读已保存配置摘要；通道不可用时不阻断账号行展示。
+  Future<ByokStatus?> _readSavedStatus() async {
+    try {
+      return await (widget.byokChannel ?? ByokChannel()).status();
+    } on Object {
+      return null;
     }
   }
 
@@ -133,7 +155,7 @@ class _HomePageState extends State<HomePage> {
               ),
               const SizedBox(height: 24),
               _EngineStatusCard(status: _status, onRetry: _start, modelSummary: _modelSummary),
-              if (_status.state == EngineState.notInstalled) ...<Widget>[
+              if (_canStart) ...<Widget>[
                 const SizedBox(height: 4),
                 TextButton.icon(
                   onPressed: _engine.start,
@@ -141,7 +163,7 @@ class _HomePageState extends State<HomePage> {
                   label: const Text('启动引擎'),
                 ),
               ],
-              if (_status.state != EngineState.notInstalled) ...<Widget>[
+              if (!_canStart) ...<Widget>[
                 const SizedBox(height: 4),
                 Text(
                   '已由前台服务托管：切后台、锁屏、划掉最近任务都不会中断',
@@ -267,6 +289,7 @@ class _EngineStatusCard extends StatelessWidget {
 
   String get _label => switch (status.state) {
     EngineState.notInstalled => '引擎未安装',
+    EngineState.stopped => '引擎已停止',
     EngineState.installing => '正在安装运行时…',
     EngineState.starting => '引擎启动中…',
     EngineState.ready => '引擎已就绪',
@@ -275,6 +298,7 @@ class _EngineStatusCard extends StatelessWidget {
 
   IconData get _icon => switch (status.state) {
     EngineState.notInstalled => Icons.inventory_2_outlined,
+    EngineState.stopped => Icons.stop_circle_outlined,
     EngineState.installing => Icons.downloading_outlined,
     EngineState.starting => Icons.play_circle_outline,
     EngineState.ready => Icons.check_circle_outline,

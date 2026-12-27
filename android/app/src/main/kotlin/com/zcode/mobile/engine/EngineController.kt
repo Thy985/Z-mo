@@ -83,8 +83,20 @@ class EngineController(private val context: Context) {
         when (call.method) {
             // 生命周期统一交给前台服务：Activity 只触发，不直接拉起/结束引擎。
             "start" -> {
-                EngineService.start(context)
-                result.success(true)
+                try {
+                    EngineService.start(context)
+                    result.success(true)
+                } catch (error: Exception) {
+                    // Android 12+：应用在后台时系统拒绝 startForegroundService（FGS 限制）。
+                    // 引擎仍是「已停止」而不是「未安装」，UI 可等回到前台后重试。
+                    val detail = if (error is IllegalStateException) {
+                        "应用在后台，系统拒绝启动前台服务（Android 12+），请回到应用后重试"
+                    } else {
+                        "启动引擎前台服务失败：${error.message ?: error.javaClass.simpleName}"
+                    }
+                    Log.w(TAG, "startForegroundService 被拒绝: ${error.javaClass.simpleName}: ${error.message}")
+                    result.error("start-blocked", detail, null)
+                }
             }
             "status" -> result.success(snapshot.toMap())
             "connection" -> {
@@ -163,14 +175,14 @@ class EngineController(private val context: Context) {
         launcher = null
         if (current == null) {
             // 安装/启动进行中：execute 会在下一个检查点自行退出并发布 stopped。
-            if (!busy.get()) publish(Snapshot("not_installed", "引擎未在运行"))
+            if (!busy.get()) publish(Snapshot("stopped", "引擎未在运行"))
             return
         }
         busy.set(true)
         worker.execute {
             try {
                 current.stop()
-                publish(Snapshot("not_installed", "引擎已停止"))
+                publish(Snapshot("stopped", "引擎已停止"))
             } finally {
                 busy.set(false)
             }
@@ -188,14 +200,14 @@ class EngineController(private val context: Context) {
         val release = RuntimeInstaller(context, manifest, { line -> log("info", line) }).install()
         if (stopRequested) {
             log("info", "安装期间收到停止请求，放弃启动")
-            publish(Snapshot("not_installed", "引擎已停止"))
+            publish(Snapshot("stopped", "引擎已停止"))
             return
         }
 
         val rootfs = Rootfs.ensure(context, manifest.rootfs.sha256, { line -> log("info", line) })
         if (stopRequested) {
             log("info", "准备 rootfs 期间收到停止请求，放弃启动")
-            publish(Snapshot("not_installed", "引擎已停止"))
+            publish(Snapshot("stopped", "引擎已停止"))
             return
         }
 
@@ -216,7 +228,7 @@ class EngineController(private val context: Context) {
             log("info", "启动完成时收到停止请求，回收本次实例")
             launcher.stop()
             this.launcher = null
-            publish(Snapshot("not_installed", "引擎已停止"))
+            publish(Snapshot("stopped", "引擎已停止"))
             return
         }
         publish(

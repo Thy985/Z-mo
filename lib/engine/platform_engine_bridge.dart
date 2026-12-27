@@ -36,7 +36,12 @@ class PlatformEngineBridge implements EngineBridge {
     } on MissingPluginException {
       _emit(const EngineStatus(state: EngineState.failed, detail: '当前平台没有本机引擎实现（仅 Android）'));
     } on PlatformException catch (error) {
-      _emit(EngineStatus(state: EngineState.failed, detail: error.message ?? error.code));
+      // Android 12+ 在后台禁止 startForegroundService：引擎仍是「已停止」而不是「未安装」。
+      if (error.code == 'start-blocked') {
+        _emit(EngineStatus(state: EngineState.stopped, detail: error.message ?? '应用在后台，无法启动引擎'));
+      } else {
+        _emit(EngineStatus(state: EngineState.failed, detail: error.message ?? error.code));
+      }
     }
   }
 
@@ -89,6 +94,7 @@ class PlatformEngineBridge implements EngineBridge {
   EngineStatus _decode(Map<Object?, Object?> map) {
     return EngineStatus(
       state: switch ('${map['state']}') {
+        'stopped' => EngineState.stopped,
         'installing' => EngineState.installing,
         'starting' => EngineState.starting,
         'ready' => EngineState.ready,

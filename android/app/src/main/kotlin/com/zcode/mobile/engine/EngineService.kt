@@ -46,9 +46,9 @@ class EngineService : Service() {
             context.startService(Intent(context, EngineService::class.java).setAction(ACTION_STOP))
         }
 
-        /** 状态机每次发布都刷新通知文案；引擎已停止时不重新发通知（由 stopForeground 负责清除）。 */
+        /** 状态机每次发布都刷新通知文案；引擎已停止/未安装时不重新发通知（由 stopForeground 负责清除）。 */
         fun updateNotification(context: Context, state: String, detail: String) {
-            if (state == "not_installed") return
+            if (state == "not_installed" || state == "stopped") return
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             runCatching { manager.notify(NOTIFICATION_ID, build(context, labelFor(state), detail)) }
         }

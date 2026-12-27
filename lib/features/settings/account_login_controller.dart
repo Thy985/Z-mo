@@ -7,7 +7,20 @@ import 'auth_channel.dart';
 import 'provider_config_backup.dart';
 
 /// 账号卡片的阶段。
-enum AccountPhase { idle, starting, waitingAuth, restarting, success, failed }
+enum AccountPhase {
+  idle,
+  starting,
+  waitingAuth,
+  restarting,
+
+  /// 登录已成功，但应用不在前台：先保留旧引擎，等回到前台再重启。
+  restartPending,
+  success,
+
+  /// 登录已成功但引擎重启失败（含 Android 12+ 后台 FGS 被拒）：可手动重试。
+  restartFailed,
+  failed,
+}
 
 /// 账号卡片的可观察快照。
 @immutable
@@ -28,10 +41,24 @@ class AccountSnapshot {
       phase == AccountPhase.starting ||
       phase == AccountPhase.waitingAuth ||
       phase == AccountPhase.restarting;
+
+  /// 登录成功但等回到前台才重启引擎。
+  bool get awaitsForeground => phase == AccountPhase.restartPending;
+
+  /// 重启失败，账号卡需要展示「重启引擎」按钮。
+  bool get canRetryRestart => phase == AccountPhase.restartFailed;
+
+  /// 已拿到账号身份（成功 / 待重启 / 重启失败）。
+  bool get signedIn =>
+      phase == AccountPhase.success ||
+      phase == AccountPhase.restartPending ||
+      phase == AccountPhase.restartFailed;
 }
 
 /// 登录状态机：备份配置 → 起 CLI → 拿 authorize_url → 等原生终态 →（成功）重启引擎 /（失败）恢复备份。
 ///
+/// 重启引擎受 Android 12+ 后台限制：应用不在前台时只记「待重启」并保留旧引擎，
+/// 等页面收到 resumed 再调用 [onAppResumed] 补做重启。
 /// 与平台无关的部分都在这里，测试用假 [AuthBackend] 覆盖成功、失败、取消三条路径。
 class AccountLoginController extends ChangeNotifier {
   AccountLoginController({
@@ -40,6 +67,7 @@ class AccountLoginController extends ChangeNotifier {
     required this.restartEngine,
     this.readDefaultModelId,
     this.openBrowser,
+    this.isAppInForeground,
     this.terminalTimeout = const Duration(minutes: 11),
   });
 
@@ -52,6 +80,9 @@ class AccountLoginController extends ChangeNotifier {
   /// 重启后读默认模型（来自 provider_config 摘要）；null 表示没有可用模型。
   final Future<String?> Function()? readDefaultModelId;
   final Future<bool> Function(String url)? openBrowser;
+
+  /// 当前是否在前台；null 按前台处理（测试/桌面默认立即重启）。
+  final bool Function()? isAppInForeground;
   final Duration terminalTimeout;
 
   AccountSnapshot _snapshot = const AccountSnapshot();
@@ -59,6 +90,9 @@ class AccountLoginController extends ChangeNotifier {
 
   StreamSubscription<AuthStatus>? _subscription;
   Completer<AuthStatus>? _terminal;
+  bool _restartInFlight = false;
+
+  bool get _foreground => isAppInForeground?.call() ?? true;
 
   void attach() {
     _subscription ??= backend.states.listen(_onState);
@@ -129,6 +163,18 @@ class AccountLoginController extends ChangeNotifier {
     _emit(const AccountSnapshot(phase: AccountPhase.idle));
   }
 
+  /// 应用回到前台：若有「待重启」的登录结果，补做重启并刷新模型/账号状态。
+  Future<void> onAppResumed() async {
+    if (_snapshot.phase != AccountPhase.restartPending || _restartInFlight) return;
+    await _restartEngine(_snapshot.accountLabel);
+  }
+
+  /// 手动重试：重启失败后由账号卡上的「重启引擎」按钮触发。
+  Future<void> retryRestart() async {
+    if (_snapshot.phase != AccountPhase.restartFailed || _restartInFlight) return;
+    await _restartEngine(_snapshot.accountLabel);
+  }
+
   void _onState(AuthStatus status) {
     if (status.state == AuthState.success || status.state == AuthState.failed) {
       final Completer<AuthStatus>? terminal = _terminal;
@@ -150,11 +196,31 @@ class AccountLoginController extends ChangeNotifier {
       return;
     }
     await backup.keep();
+    final String? accountLabel = terminal.accountLabel;
+    final String account = accountLabel ?? '已登录';
+    if (!_foreground) {
+      // 后台重启会被 Android 12+ 拒绝：保留旧引擎，等 resumed 再补做。
+      _emit(
+        AccountSnapshot(
+          phase: AccountPhase.restartPending,
+          message: '登录成功（$account），返回应用后自动重启引擎',
+          accountLabel: accountLabel,
+        ),
+      );
+      return;
+    }
+    await _restartEngine(accountLabel);
+  }
+
+  /// 重启引擎并把结果落到账号卡；失败可手动重试，不把界面卡在「重启中」。
+  Future<void> _restartEngine(String? accountLabel) async {
+    if (_restartInFlight) return;
+    _restartInFlight = true;
     _emit(
       AccountSnapshot(
         phase: AccountPhase.restarting,
         message: '登录成功，正在重启引擎…',
-        accountLabel: terminal.accountLabel,
+        accountLabel: accountLabel,
       ),
     );
     try {
@@ -162,32 +228,53 @@ class AccountLoginController extends ChangeNotifier {
       if (engine.state != EngineState.ready) {
         _emit(
           AccountSnapshot(
-            phase: AccountPhase.failed,
+            phase: AccountPhase.restartFailed,
             message: '登录成功，但引擎重启失败：${engine.detail.isEmpty ? '未知错误' : engine.detail}',
-            accountLabel: terminal.accountLabel,
+            accountLabel: accountLabel,
           ),
         );
         return;
       }
-      final String? model = await readDefaultModelId?.call();
-      final String account = terminal.accountLabel ?? '已登录';
+      final String? current = await _refreshAccountLabel(accountLabel);
+      final String? model = await _readDefaultModel();
+      final String account = current ?? '已登录';
       _emit(
         AccountSnapshot(
           phase: AccountPhase.success,
           message: model == null
               ? '已登录（$account），但未检测到默认模型：可能没有 Coding Plan，可用 BYOK 配置模型'
               : '已登录（$account），默认模型 $model，引擎已就绪',
-          accountLabel: terminal.accountLabel,
+          accountLabel: current ?? accountLabel,
         ),
       );
     } on Object catch (error) {
       _emit(
         AccountSnapshot(
-          phase: AccountPhase.failed,
-          message: '登录成功，但重启引擎失败：${_describe(error)}',
-          accountLabel: terminal.accountLabel,
+          phase: AccountPhase.restartFailed,
+          message: '登录成功，但引擎重启失败：${_describe(error)}',
+          accountLabel: accountLabel,
         ),
       );
+    } finally {
+      _restartInFlight = false;
+    }
+  }
+
+  /// 重启后重新读一次账号名；读不到就沿用登录终态里的值。
+  Future<String?> _refreshAccountLabel(String? fallback) async {
+    try {
+      final AuthStatus status = await backend.status();
+      return status.accountLabel ?? fallback;
+    } on Object {
+      return fallback;
+    }
+  }
+
+  Future<String?> _readDefaultModel() async {
+    try {
+      return await readDefaultModelId?.call();
+    } on Object {
+      return null;
     }
   }
 
