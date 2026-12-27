@@ -73,4 +73,33 @@ void main() {
 
     expect(await waiting, 'https://zcode.z.ai/oauth/authorize?flow=abc');
   });
+
+  test('原文含 32 位 state：返回完整 URL，展示流仍是脱敏副本', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      _channel,
+      (MethodCall call) async => true,
+    );
+    final AuthChannel auth = AuthChannel(channel: _channel, urlTimeout: const Duration(seconds: 5));
+    final List<String> shown = <String>[];
+    final StreamSubscription<String> watch = auth.stdout.listen(shown.add);
+
+    const String state = '0123456789abcdef0123456789abcdef';
+    final Future<String> waiting = auth.startAndWaitForUrl();
+    await _emit(<String, Object?>{
+      'event': 'line',
+      'line':
+          'https://chat.z.ai/api/oauth/authorize?client_id=zcode-cli'
+          '&state=$state&response_type=code',
+    });
+
+    final String url = await waiting;
+    await watch.cancel();
+    // URL 提取走原文：response_type 与完整 state 都在。
+    expect(url, contains('response_type=code'));
+    expect(url, contains('state=$state'));
+    // 展示副本只给日志/UI：state 值被替换，但参数名保留。
+    expect(shown, hasLength(1));
+    expect(shown.single, isNot(contains(state)));
+    expect(shown.single, contains('&state=<token>&response_type=code'));
+  });
 }

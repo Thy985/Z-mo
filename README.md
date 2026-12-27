@@ -26,10 +26,10 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 | 命令 | 结果 |
 |---|---|
 | `flutter analyze` | 通过，0 issue |
-| `flutter test` | 通过，68 个测试（设备检查/首启门禁、BYOK、账号登录 URL 解析/脱敏/状态机/启动即失败/超时/备份恢复） |
+| `flutter test` | 通过，72 个测试（设备检查/首启门禁、BYOK、账号登录 URL 解析/脱敏/提取顺序/状态机/启动即失败/超时/备份恢复） |
 | `./gradlew :app:testDebugUnitTest` | 通过，9 个原生单测（proot env key 集合、引擎/登录 env 一致性、argv 形状、授权 URL 实体还原与结构指纹） |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
-| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-account-auth-r5-arm64-release.apk`（115,541,911 B，sha256 `39776be2…fd58e1`，minSdk 24 / targetSdk 36，releaseId `4.2.0-linux-arm64-ddbada1ae795`） |
+| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-account-auth-r6-arm64-release.apk`（115,542,011 B，sha256 `8c45c7ca…c5ff4b`，minSdk 24 / targetSdk 36，releaseId `4.2.0-linux-arm64-ddbada1ae795`） |
 | rootfs 可执行文件校验 | `tool/m0_assets.py --userland` 输出「补入 0 项」（base 已自带），并断言 `usr/bin/{bash,sh,env,ls,cat,echo,sed,grep,find,tar,mkdir,rm,cp,mv,ln,chmod,date,sleep}` 全在归档内；rootfs sha256 未变（29,050,592 B），设备上不会重复解压 |
 | Manifest 校验（aapt2） | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `POST_NOTIFICATIONS` 已声明；`EngineService` 为 `specialUse`(0x40000000)、`stopWithTask=false`、带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` |
 | APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致（`192600d4…`, 8745 文件） |
@@ -135,6 +135,7 @@ adb logcat -c && adb logcat -s ZmoEngine
 - 登录前把 `provider_config.json` 备份成同目录 `provider_config.json.zmo-backup`：失败/取消恢复（原来没有就删掉新文件），成功保留官方写入并提示默认模型已切换；BYOK 仍可切回。备份/恢复可重入。
 - 成功后自动 stop→start 引擎并等 ready；若账号没有可用模型（没有 Coding Plan），会如实提示「未检测到默认模型」。
 - 脱敏：stdout 行在 Dart 侧统一打码（JWT / Bearer / access_token / code / 32 位以上 hex），日志与 UI 不出现 token 或授权码。
+- 提取与脱敏的顺序：先 `extractAuthorizeUrl(原文缓冲)` 拿到完整 URL（交给实体还原与 `openBrowser`），再用 `redactSecrets(行)` 生成只用于日志/UI 的展示副本。反过来先脱敏会把 32 位 hex state 换成 `<token>`，而 `extractAuthorizeUrl` 为防日志注入排除 `<`/`>`，URL 会停在 `state=`、丢掉 `response_type=code`（真机 422 的根因）；单测同时锁定正例与这个反例。
 - 退出登录的完整清理（清 `oauth:*` 与 `zcodejwttoken`）本轮未做，留 TODO。
 
 ### 应用内模型配置（BYOK）

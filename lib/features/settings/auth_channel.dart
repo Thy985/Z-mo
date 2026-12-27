@@ -92,7 +92,9 @@ class AuthChannel implements AuthBackend {
 
   final StreamController<String> _stdout = StreamController<String>.broadcast();
   final StreamController<AuthStatus> _states = StreamController<AuthStatus>.broadcast();
-  final StringBuffer _output = StringBuffer();
+
+  /// 原文缓冲：只用于提取 authorize_url，不对外展示。
+  final StringBuffer _raw = StringBuffer();
   Completer<String> _url = Completer<String>();
 
   @override
@@ -105,7 +107,7 @@ class AuthChannel implements AuthBackend {
   @override
   Future<String> startAndWaitForUrl() async {
     if (_url.isCompleted) _url = Completer<String>();
-    _output.clear();
+    _raw.clear();
     final Completer<String> url = _url;
     final Completer<AuthStatus> ended = Completer<AuthStatus>();
     final StreamSubscription<AuthStatus> watch = _states.stream.listen((AuthStatus status) {
@@ -164,14 +166,17 @@ class AuthChannel implements AuthBackend {
     if (args is! Map) return;
     final String event = args['event']?.toString() ?? '';
     if (event == 'line') {
-      final String line = redactSecrets(args['line']?.toString() ?? '');
-      if (line.trim().isEmpty) return;
-      _output.writeln(line);
-      _stdout.add(line);
+      final String raw = args['line']?.toString() ?? '';
+      if (raw.trim().isEmpty) return;
+      // URL 提取必须用原文：先脱敏会把 32 位 state 换成 <token>，URL 会停在 state=。
+      _raw.writeln(raw);
       if (!_url.isCompleted) {
-        final String? url = extractAuthorizeUrl(_output.toString());
+        final String? url = extractAuthorizeUrl(_raw.toString());
         if (url != null) _url.complete(url);
       }
+      // 脱敏副本只用于日志/UI 展示，不参与 URL 提取。
+      final String display = redactSecrets(raw);
+      _stdout.add(display);
       return;
     }
     if (event == 'state') {

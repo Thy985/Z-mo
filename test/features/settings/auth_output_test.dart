@@ -56,4 +56,42 @@ waiting for authorization...
       expect(line, isNot(contains('0123456789abcdef0123456789abcdef')));
     });
   });
+
+  group('授权 URL 与脱敏的顺序', () {
+    // 32 位 hex 的 state 正是脱敏会换成 <token> 的片段，真机 422 就栽在这一步。
+    const String state = '0123456789abcdef0123456789abcdef';
+    // 参数顺序与真机一致：state 在 response_type 之前，截断会把后面的授权参数全丢掉。
+    const String rawLine =
+        'https://chat.z.ai/api/oauth/authorize?client_id=zcode-cli'
+        '&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fcallback'
+        '&state=$state&response_type=code&scope=openid+profile'
+        '&code_challenge=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG'
+        '&code_challenge_method=S256';
+
+    test('原文提取：长度与原文一致，参数齐全', () {
+      final String url = extractAuthorizeUrl(rawLine)!;
+      expect(url.length, rawLine.length);
+      expect(url, contains('response_type=code'));
+      expect(url, contains('state=$state'));
+      expect(url, contains('client_id=zcode-cli'));
+      expect(url, contains('redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fcallback'));
+      expect(url, endsWith('code_challenge_method=S256'));
+    });
+
+    test('反例：先脱敏再提取会被 <token> 截断，不许再用这种顺序', () {
+      // 这里断言的是「错误做法的后果」，用于锁定回归：URL 停在 state=，丢 response_type 之后的全部参数。
+      final String url = extractAuthorizeUrl(redactSecrets(rawLine))!;
+      expect(url, isNot(contains('response_type')));
+      expect(url, endsWith('state='));
+    });
+
+    test('展示副本保留 URL 骨架，但不含 state 值', () {
+      final String display = redactSecrets(rawLine);
+      expect(display, startsWith('https://chat.z.ai/api/oauth/authorize?client_id=zcode-cli'));
+      expect(display, contains('&state=<token>&response_type=code&scope=openid+profile'));
+      expect(display, contains('&code_challenge_method=S256'));
+      expect(display, isNot(contains(state)));
+      expect(display, contains('state=<token>'));
+    });
+  });
 }
