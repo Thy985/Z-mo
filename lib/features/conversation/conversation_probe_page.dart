@@ -38,8 +38,7 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
   final ScrollController _rowScroll = ScrollController();
 
   L2RpcClient? _client;
-  EngineConnection? _connection;
-  String? _projectId;
+  WorkspaceProject? _workspace;
   String? _sessionId;
   String _state = '未连接';
   bool _busy = false;
@@ -73,7 +72,6 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
     try {
       final EngineConnection connection =
           await (widget.connectionClient ?? const EngineConnectionClient()).fetch();
-      _connection = connection;
       _appendLog('连接信息: ws://${connection.host}:${connection.port}/ws');
       _appendLog('workspace: ${connection.workspacePath}');
 
@@ -91,13 +89,19 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
       _appendLog('hello: connectionId=${hello['connectionId']} clientMode=${hello['clientMode']}');
       await client.initializeConversation(appVersion: AppConfig.appVersion);
       _appendLog('clientHello 已绑定: ${client.clientId}');
-      // 远端客户端必须先有项目，否则 createSession 会被 project.remote-project-required 拒绝。
-      final String projectId = await client.ensureProject(connection.workspacePath);
-      _projectId = projectId;
-      _appendLog('projectId: $projectId');
+      // 远端不能给 createSession 带 cwd（host-only），工作区只能由官方 project.prepareSession 固化。
+      final WorkspaceProject workspace = await client.prepareWorkspaceProject(
+        connection.workspacePath,
+      );
+      _workspace = workspace;
+      _appendLog('projectId: ${workspace.projectId}');
+      _appendLog(
+        '会话工作区: ${workspace.workspacePath}'
+        '${workspace.workspaceIdentity == null ? '' : ' identity=${workspace.workspaceIdentity}'}',
+      );
       await client.listenConversationFrames(
-        workspacePath: connection.workspacePath,
-        workspaceIdentity: projectId,
+        workspacePath: workspace.workspacePath,
+        workspaceIdentity: workspace.workspaceIdentity,
       );
       setState(() => _state = '已连接');
     } on Object catch (error) {
@@ -112,9 +116,8 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
 
   Future<void> _createSession() async {
     final L2RpcClient? client = _client;
-    final EngineConnection? connection = _connection;
-    final String? projectId = _projectId;
-    if (client == null || connection == null || projectId == null) return;
+    final WorkspaceProject? workspace = _workspace;
+    if (client == null || workspace == null) return;
     setState(() {
       _busy = true;
       _lastError = null;
@@ -122,22 +125,14 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
     try {
       final String sessionId = client.newSessionId();
       _sessionId = sessionId;
-      _appendLog('创建会话 $sessionId');
+      _appendLog('创建会话 $sessionId（workspaceId=${workspace.workspaceId}）');
       final Map<String, Object?> ack = await client.sendCommand(
-        workspacePath: connection.workspacePath,
-        workspaceIdentity: projectId,
-        projectId: projectId,
-        envelope: client.createSessionEnvelope(
-          sessionId: sessionId,
-          workspaceId: projectId,
-          cwd: connection.workspacePath,
-        ),
+        workspace: workspace,
+        envelope: client.createSessionEnvelope(sessionId: sessionId, workspace: workspace),
       );
       _appendLog('createSession ACK: ${_ackSummary(ack)}');
       final Map<String, Object?> subscribe = await client.subscribeConversation(
-        workspacePath: connection.workspacePath,
-        workspaceIdentity: projectId,
-        projectId: projectId,
+        workspace: workspace,
         sessionId: sessionId,
       );
       final Object? ackBody = subscribe['ack'];
@@ -153,11 +148,10 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
 
   Future<void> _sendText() async {
     final L2RpcClient? client = _client;
-    final EngineConnection? connection = _connection;
-    final String? projectId = _projectId;
+    final WorkspaceProject? workspace = _workspace;
     final String? sessionId = _sessionId;
     final String text = _input.text.trim();
-    if (client == null || connection == null || projectId == null || sessionId == null) return;
+    if (client == null || workspace == null || sessionId == null) return;
     if (text.isEmpty) return;
     setState(() {
       _busy = true;
@@ -166,9 +160,7 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
     try {
       _input.clear();
       final Map<String, Object?> ack = await client.sendCommand(
-        workspacePath: connection.workspacePath,
-        workspaceIdentity: projectId,
-        projectId: projectId,
+        workspace: workspace,
         envelope: client.sendTextEnvelope(sessionId: sessionId, text: text),
       );
       _appendLog('sendText ACK: ${_ackSummary(ack)}');
@@ -181,15 +173,12 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
 
   Future<void> _stop() async {
     final L2RpcClient? client = _client;
-    final EngineConnection? connection = _connection;
-    final String? projectId = _projectId;
+    final WorkspaceProject? workspace = _workspace;
     final String? sessionId = _sessionId;
-    if (client == null || connection == null || projectId == null || sessionId == null) return;
+    if (client == null || workspace == null || sessionId == null) return;
     try {
       final Map<String, Object?> ack = await client.sendCommand(
-        workspacePath: connection.workspacePath,
-        workspaceIdentity: projectId,
-        projectId: projectId,
+        workspace: workspace,
         envelope: client.stopEnvelope(sessionId: sessionId),
       );
       _appendLog('stop ACK: ${_ackSummary(ack)}');

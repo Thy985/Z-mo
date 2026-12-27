@@ -77,6 +77,31 @@ class EngineConnection {
   final String workspacePath;
 }
 
+/// 远端客户端可用的工作区：官方 `project.prepareSession` 返回的 `ProjectDirectories`。
+///
+/// `createSession.cwd` 是 host-only 字段（Host 侧 `assertNoHostOnlyWorktreeFields` 会直接拒绝），
+/// 远端只能先走 project.saveProject → project.prepareSession 把工作区定下来，再让 createSession 的
+/// `payload.workspaceId` 指向这个路径。
+class WorkspaceProject {
+  const WorkspaceProject({
+    required this.projectId,
+    required this.workspacePath,
+    this.workspaceIdentity,
+    this.additionalDirectories = const <String>[],
+  });
+
+  final String projectId;
+  final String workspacePath;
+  final String? workspaceIdentity;
+  final List<String> additionalDirectories;
+
+  /// 官方 UI 同款：`payload.workspaceId = workspaceIdentity || workspacePath`。
+  String get workspaceId {
+    final String? identity = workspaceIdentity?.trim();
+    return identity == null || identity.isEmpty ? workspacePath : identity;
+  }
+}
+
 class L2RpcClient {
   L2RpcClient({
     required this.host,
@@ -154,65 +179,92 @@ class L2RpcClient {
 
   /// 订阅 `onDynamicConversationFrame`；帧通过 [onFrame] 回调。
   ///
-  /// `workspaceIdentity` 必须与命令/订阅使用的同一份 key 一致，否则 Host 的路由会丢弃帧。
+  /// `workspacePath` / `workspaceIdentity` 必须与命令、订阅使用的同一份 key 一致，否则 Host 的路由会丢弃帧。
   Future<void> listenConversationFrames({
     required String workspacePath,
-    required String workspaceIdentity,
+    String? workspaceIdentity,
   }) async {
     final int id = _nextRequestId++;
     _events[id] = _onWireCandidate;
     _sendRequest(
       <Object?>[102, id, kAgentChannel, 'onDynamicConversationFrame'],
-      <String, Object?>{'workspacePath': workspacePath, 'workspaceIdentity': workspaceIdentity},
+      <String, Object?>{
+        'workspacePath': workspacePath,
+        if (workspaceIdentity != null && workspaceIdentity.trim().isNotEmpty)
+          'workspaceIdentity': workspaceIdentity,
+      },
     );
     _log('已订阅 v4/conversation/frame');
   }
 
-  /// 远端客户端创建会话的前置：Core 的项目库里必须已有该项目（单 root 且与工作目录一致）。
+  /// 远端客户端准备会话工作区的官方序列：`project.saveProject` → `project.prepareSession`。
   ///
-  /// 没有项目时 createSession 会被 Host 以 `project.remote-project-required` 拒绝——这是官方
-  /// `assertRemoteProjectRoots` 的限制，不是手机端特例。
-  Future<String> ensureProject(String workspacePath) async {
+  /// 为什么要两步：
+  /// - 远端（持库 Host 的 ownerHostId 非 local）创建会话必须带项目，否则
+  ///   `assertRemoteTaskDirectories` 报 `project.remote-project-required`；
+  /// - 会话 cwd 由 Host 用项目主目录固化，远端不能通过 `createSession.cwd` 指定（host-only，会被
+  ///   `assertNoHostOnlyWorktreeFields` 以 `worktree.host-only-field` 拒绝）；
+  /// - `prepareSession` 会复检主目录、必要时为空项目创建默认目录，并给出权威的 `workspacePath`。
+  Future<WorkspaceProject> prepareWorkspaceProject(String workspacePath) async {
     final Map<String, Object?> tree = await _call('readTree', <Object?>[
       <String, Object?>{},
     ], channelName: kProjectChannel);
+    String? projectId;
     final Object? projects = tree['projects'];
     if (projects is List) {
       for (final Object? item in projects) {
-        if (item is! Map || item['deleted'] == true) continue;
+        if (item is! Map || item['deleted'] == true || item['legacySingleRoot'] == true) continue;
         final Object? roots = item['roots'];
         if (roots is! List || roots.length != 1) continue;
         final Object? root = roots.first;
         final Object? rootPath = root is Map ? root['rootPath'] : null;
-        if (rootPath == workspacePath) return '${item['id']}';
+        if ('$rootPath' == workspacePath) {
+          projectId = '${item['id']}';
+          break;
+        }
       }
     }
-    final Map<String, Object?> saved = await _call('saveProject', <Object?>[
-      <String, Object?>{
-        'name': 'Mobile',
-        'roots': <String>[workspacePath],
-        'primaryRoot': workspacePath,
-      },
+    if (projectId == null) {
+      final Map<String, Object?> saved = await _call('saveProject', <Object?>[
+        <String, Object?>{
+          'name': 'Mobile',
+          'roots': <String>[workspacePath],
+          'primaryRoot': workspacePath,
+        },
+      ], channelName: kProjectChannel);
+      final Object? project = saved['project'];
+      final String? id = project is Map ? project['id']?.toString() : saved['id']?.toString();
+      if (id == null || id.isEmpty) throw L2RpcException('rpc', 'saveProject 未返回 projectId');
+      projectId = id;
+      _log('已注册项目 $id → $workspacePath');
+    }
+    final Map<String, Object?> directories = await _call('prepareSession', <Object?>[
+      <String, Object?>{'projectId': projectId},
     ], channelName: kProjectChannel);
-    final Object? project = saved['project'];
-    final String? id = project is Map ? project['id']?.toString() : saved['id']?.toString();
-    if (id == null || id.isEmpty) throw L2RpcException('rpc', 'saveProject 未返回 projectId');
-    _log('已注册项目 $id → $workspacePath');
-    return id;
+    final String preparedPath = directories['workspacePath']?.toString() ?? '';
+    if (preparedPath.isEmpty) throw L2RpcException('rpc', 'prepareSession 未返回 workspacePath');
+    final Object? identity = directories['workspaceIdentity'];
+    final Object? additional = directories['additionalDirectories'];
+    return WorkspaceProject(
+      projectId: '${directories['projectId'] ?? projectId}',
+      workspacePath: preparedPath,
+      workspaceIdentity: identity is String && identity.trim().isNotEmpty ? identity : null,
+      additionalDirectories: additional is List
+          ? additional.map((Object? dir) => '$dir').toList(growable: false)
+          : const <String>[],
+    );
   }
 
   /// 订阅会话 topic（ACK 只含 subscriptionId/mode/logEpoch，首帧随后以通知到达）。
   Future<Map<String, Object?>> subscribeConversation({
-    required String workspacePath,
-    required String workspaceIdentity,
-    required String projectId,
+    required WorkspaceProject workspace,
     required String sessionId,
   }) {
     return _call('subscribeConversationV4', <Object?>[
       <String, Object?>{
-        'workspacePath': workspacePath,
-        'workspaceIdentity': workspaceIdentity,
-        'projectId': projectId,
+        'workspacePath': workspace.workspacePath,
+        if (workspace.workspaceIdentity != null) 'workspaceIdentity': workspace.workspaceIdentity,
+        'projectId': workspace.projectId,
         'sessionId': sessionId,
       },
     ], timeout: const Duration(seconds: 120));
@@ -220,38 +272,31 @@ class L2RpcClient {
 
   /// v4 命令统一入口（createSession / sendText / stop）。
   Future<Map<String, Object?>> sendCommand({
-    required String workspacePath,
-    required String workspaceIdentity,
-    required String projectId,
+    required WorkspaceProject workspace,
     required Map<String, Object?> envelope,
   }) {
     return _call('sendConversationCommandV4', <Object?>[
       <String, Object?>{
-        'workspacePath': workspacePath,
-        'workspaceIdentity': workspaceIdentity,
-        'projectId': projectId,
+        'workspacePath': workspace.workspacePath,
+        if (workspace.workspaceIdentity != null) 'workspaceIdentity': workspace.workspaceIdentity,
+        'projectId': workspace.projectId,
         'envelope': envelope,
       },
     ], timeout: const Duration(seconds: 120));
   }
 
+  /// 新建会话信封。`workspaceId` 是执行目录的来源（远端必须给真实路径或 identity），
+  /// 不能再带 `cwd`：那是 Host worktree 服务的 host-only 字段。
   Map<String, Object?> createSessionEnvelope({
     required String sessionId,
-    required String workspaceId,
-    String? cwd,
+    required WorkspaceProject workspace,
   }) {
     return <String, Object?>{
       'commandId': _newId('cmd'),
       'clientId': clientId,
       'sessionId': null,
       'type': 'createSession',
-      'payload': <String, Object?>{
-        'workspaceId': workspaceId,
-        'sessionId': sessionId,
-        // 远端显式指定 cwd（官方 session-mgmt 支持 payload.cwd）：默认工作区里已有 README.md，
-        // 避免会话落到空的项目子目录导致 Read 工具无文件可命中。
-        'cwd': ?cwd,
-      },
+      'payload': <String, Object?>{'workspaceId': workspace.workspaceId, 'sessionId': sessionId},
       'issuedAt': DateTime.now().millisecondsSinceEpoch,
     };
   }
