@@ -207,7 +207,10 @@ class EngineController(private val context: Context) {
             refreshIdleTimer()
             return
         }
-        if (current.phase != EnginePhase.STARTING && current.phase != EnginePhase.RUNNING) return
+        if (current.phase != EnginePhase.STARTING && current.phase != EnginePhase.RUNNING) {
+            idleTimer.cancel()
+            return
+        }
         log("info", "进程级计时到点：应用在后台且无运行中回合，停止引擎")
         stopEngine(EngineService.REASON_IDLE)
     }
