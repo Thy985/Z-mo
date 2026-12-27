@@ -48,11 +48,15 @@ class AccountSnapshot {
   /// 重启失败，账号卡需要展示「重启引擎」按钮。
   bool get canRetryRestart => phase == AccountPhase.restartFailed;
 
-  /// 已拿到账号身份（成功 / 待重启 / 重启失败）。
+  /// 已拿到账号身份（成功 / 待重启 / 重启失败 / 失败但仍保留原登录）。
   bool get signedIn =>
+      accountLabel != null ||
       phase == AccountPhase.success ||
       phase == AccountPhase.restartPending ||
       phase == AccountPhase.restartFailed;
+
+  /// 等待授权期间可取消；重启引擎阶段不在其列，避免误恢复旧配置。
+  bool get canCancel => phase == AccountPhase.starting || phase == AccountPhase.waitingAuth;
 }
 
 /// 登录状态机：备份配置 → 起 CLI → 拿 authorize_url → 等原生终态 →（成功）重启引擎 /（失败）恢复备份。
@@ -69,7 +73,8 @@ class AccountLoginController extends ChangeNotifier {
     this.openBrowser,
     this.isAppInForeground,
     this.terminalTimeout = const Duration(seconds: 330),
-  });
+    String? initialAccountLabel,
+  }) : _baselineLabel = initialAccountLabel;
 
   final AuthBackend backend;
   final ConfigBackup backup;
@@ -90,6 +95,9 @@ class AccountLoginController extends ChangeNotifier {
 
   StreamSubscription<AuthStatus>? _subscription;
   Completer<AuthStatus>? _terminal;
+
+  /// 进入页面时已登录的身份：重新登录失败/取消后要回到这个身份，不能误显示未登录。
+  String? _baselineLabel;
 
   /// 登录流程代次：重新获取授权链接会让旧流程的终态/超时不再落到 UI。
   int _attempt = 0;
@@ -118,7 +126,13 @@ class AccountLoginController extends ChangeNotifier {
     if (_snapshot.busy) return;
     attach();
     final int attempt = ++_attempt;
-    _emit(const AccountSnapshot(phase: AccountPhase.starting, message: '正在启动登录…'));
+    _emit(
+      AccountSnapshot(
+        phase: AccountPhase.starting,
+        message: '正在启动登录…',
+        accountLabel: _baselineLabel,
+      ),
+    );
     final Completer<AuthStatus> terminal = Completer<AuthStatus>();
     _terminal = terminal;
     try {
@@ -130,6 +144,7 @@ class AccountLoginController extends ChangeNotifier {
           phase: AccountPhase.waitingAuth,
           message: '已在浏览器打开，链接 5 分钟内有效，完成后自动返回',
           authorizeUrl: url,
+          accountLabel: _baselineLabel,
         ),
       );
       final Future<bool>? opener = openBrowser?.call(url);
@@ -141,6 +156,7 @@ class AccountLoginController extends ChangeNotifier {
               phase: AccountPhase.waitingAuth,
               message: '无法自动打开浏览器，链接 5 分钟内有效，请手动访问授权链接',
               authorizeUrl: url,
+              accountLabel: _baselineLabel,
             ),
           );
         }
@@ -152,7 +168,7 @@ class AccountLoginController extends ChangeNotifier {
         if (attempt != _attempt) return;
         await backend.cancel();
         await backup.restore();
-        _emit(const AccountSnapshot(phase: AccountPhase.failed, message: '授权链接已过期（5 分钟），请重新获取'));
+        _emit(_failed('授权链接已过期（5 分钟），请重新获取'));
         return;
       }
       if (attempt != _attempt) return;
@@ -161,31 +177,35 @@ class AccountLoginController extends ChangeNotifier {
       if (attempt != _attempt) return;
       await backend.cancel();
       await backup.restore();
-      _emit(const AccountSnapshot(phase: AccountPhase.failed, message: '等待授权链接超时，请重试'));
+      _emit(_failed('等待授权链接超时，请重试'));
     } on AuthStartException catch (error) {
       if (attempt != _attempt) return;
       // 进程在拿到 URL 前就退出：不再等终态事件，直接判失败。
       await backup.restore();
-      _emit(
-        AccountSnapshot(phase: AccountPhase.failed, message: '登录失败：${_failureText(error.message)}'),
-      );
+      _emit(_failed('登录失败：${_failureText(error.message)}'));
     } on Object catch (error) {
       if (attempt != _attempt) return;
       await backup.restore();
-      _emit(AccountSnapshot(phase: AccountPhase.failed, message: '登录失败：${_describe(error)}'));
+      _emit(_failed('登录失败：${_describe(error)}'));
     }
   }
 
-  /// 取消：结束登录进程、恢复登录前的配置，回到未登录。
+  /// 取消：结束登录进程、恢复登录前的配置；原本已登录时回到已登录态。
   Future<void> cancel() async {
-    if (!_snapshot.busy) return;
+    if (!_snapshot.canCancel) return;
     _attempt++;
     final Completer<AuthStatus>? old = _terminal;
     _terminal = null;
     old?.complete(const AuthStatus(state: AuthState.failed, message: '已取消登录'));
     await backend.cancel();
     await backup.restore();
-    _emit(const AccountSnapshot(phase: AccountPhase.idle));
+    _emit(
+      AccountSnapshot(
+        phase: AccountPhase.idle,
+        message: _baselineLabel == null ? '' : '已取消登录，仍保持已登录',
+        accountLabel: _baselineLabel,
+      ),
+    );
   }
 
   /// 重新获取授权链接：作废旧 flow（取消当前进程）后重新跑完整登录。
@@ -202,7 +222,7 @@ class AccountLoginController extends ChangeNotifier {
     _subscription = null;
     old?.complete(const AuthStatus(state: AuthState.failed, message: '重新获取授权链接'));
     await backend.cancel();
-    _emit(const AccountSnapshot(phase: AccountPhase.idle));
+    _emit(AccountSnapshot(phase: AccountPhase.idle, accountLabel: _baselineLabel));
     await login();
   }
 
@@ -224,24 +244,31 @@ class AccountLoginController extends ChangeNotifier {
       if (terminal != null && !terminal.isCompleted) terminal.complete(status);
     } else if (status.state == AuthState.running && _snapshot.phase == AccountPhase.starting) {
       _emit(
-        const AccountSnapshot(phase: AccountPhase.waitingAuth, message: '等待浏览器授权…（链接 5 分钟内有效）'),
+        AccountSnapshot(
+          phase: AccountPhase.waitingAuth,
+          message: '等待浏览器授权…（链接 5 分钟内有效）',
+          accountLabel: _baselineLabel,
+        ),
       );
     }
   }
 
+  /// 失败快照：原本已登录时保留身份，避免误显示未登录。
+  AccountSnapshot _failed(String message) => AccountSnapshot(
+    phase: AccountPhase.failed,
+    message: _baselineLabel == null ? message : '$message（仍保持已登录）',
+    accountLabel: _baselineLabel,
+  );
+
   Future<void> _settle(AuthStatus terminal) async {
     if (terminal.state != AuthState.success) {
       await backup.restore();
-      _emit(
-        AccountSnapshot(
-          phase: AccountPhase.failed,
-          message: terminal.message.isEmpty ? '登录失败' : _failureText(terminal.message),
-        ),
-      );
+      _emit(_failed(terminal.message.isEmpty ? '登录失败' : _failureText(terminal.message)));
       return;
     }
     await backup.keep();
-    final String? accountLabel = terminal.accountLabel;
+    final String? accountLabel = terminal.accountLabel ?? _baselineLabel;
+    if (accountLabel != null) _baselineLabel = accountLabel;
     final String account = accountLabel ?? '已登录';
     if (!_foreground) {
       // 后台重启会被 Android 12+ 拒绝：保留旧引擎，等 resumed 再补做。
@@ -281,6 +308,7 @@ class AccountLoginController extends ChangeNotifier {
         return;
       }
       final String? current = await _refreshAccountLabel(accountLabel);
+      if (current != null) _baselineLabel = current;
       final String? model = await _readDefaultModel();
       final String account = current ?? '已登录';
       _emit(

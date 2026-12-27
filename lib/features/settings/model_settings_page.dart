@@ -111,6 +111,8 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
         readDefaultModelId: _readDefaultModelId,
         openBrowser: _authBackend.openBrowser,
         isAppInForeground: _isAppInForeground,
+        // 已登录时进入页面：重新登录失败/取消要回到这个身份。
+        initialAccountLabel: display.signedIn ? display.label : null,
       );
       controller.addListener(() {
         if (!mounted) return;
@@ -414,7 +416,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
               onLogin: _account?.login,
               onRetryRestart: _account?.retryRestart,
               onRefreshAuth: _account?.refreshAuthorization,
-              onCancel: _accountSnapshot.busy ? _account?.cancel : null,
+              onCancel: _accountSnapshot.canCancel ? _account?.cancel : null,
             ),
             const SizedBox(height: 16),
             _StatusCard(status: _status, engine: _engineStatus, account: account),
@@ -604,7 +606,11 @@ class _AccountCard extends StatelessWidget {
         snapshot.signedIn || (snapshot.phase == AccountPhase.idle && accountLabel != null);
     final String status = switch (snapshot.phase) {
       AccountPhase.idle =>
-        loggedIn ? '已登录（${snapshot.accountLabel ?? accountLabel}）' : '未登录（可登录 ZCode 账号，默认使用账号模型）',
+        loggedIn
+            ? (snapshot.message.isEmpty
+                  ? '已登录（${snapshot.accountLabel ?? accountLabel}）'
+                  : snapshot.message)
+            : '未登录（可登录 ZCode 账号，默认使用账号模型）',
       AccountPhase.starting => '正在启动登录…',
       AccountPhase.waitingAuth => snapshot.message.isEmpty ? '等待浏览器授权…' : snapshot.message,
       AccountPhase.restarting => snapshot.message.isEmpty ? '正在重启引擎…' : snapshot.message,
@@ -654,10 +660,7 @@ class _AccountCard extends StatelessWidget {
             Wrap(
               spacing: 8,
               children: <Widget>[
-                if (onLogin != null &&
-                    !snapshot.busy &&
-                    snapshot.phase != AccountPhase.success &&
-                    snapshot.phase != AccountPhase.restartPending)
+                if (onLogin != null && !snapshot.busy)
                   OutlinedButton.icon(
                     onPressed: () => onLogin!.call(),
                     icon: const Icon(Icons.login, size: 18),

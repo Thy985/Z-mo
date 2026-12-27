@@ -112,6 +112,9 @@ void main() {
     );
 
     expect(find.text('已登录：星辰远征客 · 默认 GLM-5.4'), findsOneWidget);
+    // 已登录也必须有重新登录入口（zai 无 refresh token，401 后需要重登）。
+    expect(find.text('重新登录'), findsOneWidget);
+    expect(find.text('登录'), findsNothing);
     expect(find.text('模型配置：ZCode 账号生效'), findsOneWidget);
     // 只展示账号身份，不暴露内部 provider id。
     expect(find.text('当前使用：ZCode 账号（星辰远征客）'), findsOneWidget);
@@ -128,6 +131,7 @@ void main() {
     await pumpPage(tester, const AuthStatus(state: AuthState.idle));
 
     expect(find.text('未登录（可登录 ZCode 账号，默认使用账号模型）'), findsOneWidget);
+    expect(find.text('登录'), findsOneWidget);
   });
 
   testWidgets('凭据读取失败：显示失败原因，不误判为未登录', (WidgetTester tester) async {

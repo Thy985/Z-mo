@@ -522,4 +522,96 @@ void main() {
     expect(controller.snapshot.phase, AccountPhase.success);
     controller.dispose();
   });
+
+  test('已登录重新登录 → 取消 → 仍保持已登录', () async {
+    final _FlowBackend backend = _FlowBackend();
+    final _FakeBackup backup = _FakeBackup();
+    final AccountLoginController controller = AccountLoginController(
+      backend: backend,
+      backup: backup,
+      restartEngine: () async => const EngineStatus(state: EngineState.ready),
+      readDefaultModelId: () async => 'GLM-5.4',
+      openBrowser: backend.openBrowser,
+      initialAccountLabel: '星辰远征客',
+    );
+
+    final Future<void> run = controller.login();
+    await _settle();
+
+    expect(controller.snapshot.phase, AccountPhase.waitingAuth);
+    expect(controller.snapshot.accountLabel, '星辰远征客');
+    expect(controller.snapshot.canCancel, isTrue);
+    expect(backend.opened, hasLength(1));
+
+    await controller.cancel();
+    await run;
+    await _settle();
+
+    expect(controller.snapshot.phase, AccountPhase.idle);
+    expect(controller.snapshot.signedIn, isTrue);
+    expect(controller.snapshot.accountLabel, '星辰远征客');
+    expect(controller.snapshot.message, contains('仍保持已登录'));
+    expect(backend.cancelCalled, isTrue);
+    expect(backup.restores, 1);
+    controller.dispose();
+  });
+
+  test('重新登录成功刷新身份与默认模型，后续失败仍保留新身份', () async {
+    final _FakeBackend backend = _FakeBackend();
+    final AccountLoginController controller = AccountLoginController(
+      backend: backend,
+      backup: _FakeBackup(),
+      restartEngine: () async => const EngineStatus(state: EngineState.ready),
+      readDefaultModelId: () async => 'GLM-5.4',
+      initialAccountLabel: '旧身份',
+    );
+
+    await controller.login();
+    await _settle();
+
+    expect(controller.snapshot.phase, AccountPhase.success);
+    expect(controller.snapshot.accountLabel, 'dev@example.com');
+    expect(controller.snapshot.message, contains('GLM-5.4'));
+    expect(controller.snapshot.signedIn, isTrue);
+
+    backend
+      ..emitSuccess = false
+      ..failureMessage = '登录失败（exit=1）：Error: 401 invalid token';
+    await controller.login();
+    await _settle();
+
+    expect(controller.snapshot.phase, AccountPhase.failed);
+    expect(controller.snapshot.signedIn, isTrue);
+    expect(controller.snapshot.accountLabel, 'dev@example.com');
+    expect(controller.snapshot.message, contains('401'));
+    expect(controller.snapshot.message, contains('仍保持已登录'));
+    controller.dispose();
+  });
+
+  test('取消后的旧 flow 终态/超时不能覆盖已登录状态', () async {
+    final _FlowBackend backend = _FlowBackend();
+    final AccountLoginController controller = AccountLoginController(
+      backend: backend,
+      backup: _FakeBackup(),
+      restartEngine: () async => const EngineStatus(state: EngineState.ready),
+      openBrowser: backend.openBrowser,
+      initialAccountLabel: '星辰远征客',
+      terminalTimeout: const Duration(milliseconds: 200),
+    );
+
+    final Future<void> run = controller.login();
+    await _settle();
+    expect(controller.snapshot.phase, AccountPhase.waitingAuth);
+    await controller.cancel();
+    await run;
+
+    // 旧 flow 的终态与超时晚到，也不能把已登录状态改成失败。
+    backend.succeed();
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+
+    expect(controller.snapshot.phase, AccountPhase.idle);
+    expect(controller.snapshot.signedIn, isTrue);
+    expect(controller.snapshot.accountLabel, '星辰远征客');
+    controller.dispose();
+  });
 }
