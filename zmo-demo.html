@@ -1,0 +1,2062 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Z-mo 交互演示 · 全流程可点击原型</title>
+<style>
+/* ===== 设计基线 tokens（design/zmo-design-baseline.md §2）===== */
+:root{
+  --bg:#F5F6F8; --bg-subtle:#EDEFF3; --surface:#FFFFFF; --surface-raised:#FFFFFF;
+  --border:#E2E5EB; --border-strong:#C9CFD9;
+  --text:#111418; --text-2:#525A67; --text-3:#878F9D;
+  --accent:#2F55D4; --accent-soft:#EBEFFC; --accent-pressed:#2545B0; --on-accent:#FFFFFF;
+  --success:#147F44; --success-bg:#E6F4EC;
+  --warning:#97600B; --warning-bg:#FBF0DA;
+  --danger:#C02A2A; --danger-bg:#FBEAE9;
+  --shadow:0 8px 24px rgba(17,20,24,.08),0 1px 2px rgba(17,20,24,.06);
+  --shadow-sheet:0 -8px 32px rgba(17,20,24,.10);
+  --doc-bg:#ECEEF2; --doc-ink:#171A20; --doc-2:#5A6270; --doc-line:#D8DCE4; --doc-panel:#FFFFFF;
+  --sans:"HarmonyOS Sans SC","MiSans","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",system-ui,sans-serif;
+  --mono:"SF Mono","Roboto Mono","JetBrains Mono","DejaVu Sans Mono",ui-monospace,monospace;
+}
+html[data-theme="dark"]{
+  --bg:#0E1013; --bg-subtle:#15181D; --surface:#171B21; --surface-raised:#1E232B;
+  --border:#272D37; --border-strong:#3A424E;
+  --text:#E9ECF1; --text-2:#A6AEBB; --text-3:#737C8B;
+  --accent:#8AA2FF; --accent-soft:#1B2338; --accent-pressed:#A9BBFF; --on-accent:#0E1013;
+  --success:#54C97C; --success-bg:#12291C;
+  --warning:#E8B25C; --warning-bg:#2A2113;
+  --danger:#FF7369; --danger-bg:#2C1616;
+  --shadow:0 0 0 1px var(--border-strong);
+  --shadow-sheet:0 -1px 0 0 var(--border-strong);
+  --doc-bg:#08090B; --doc-ink:#E8EAEE; --doc-2:#A4A9B1; --doc-line:#24272C; --doc-panel:#121418;
+}
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{
+  margin:0;background:var(--doc-bg);color:var(--doc-ink);font-family:var(--sans);
+  font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;
+  background-image:radial-gradient(1200px 600px at 50% -180px,rgba(47,85,212,.10),transparent 70%);
+}
+button{font-family:inherit;font-size:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+input,textarea{font-family:inherit;font-size:inherit;color:inherit}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+::selection{background:var(--accent);color:var(--on-accent)}
+
+/* ===== 桌面工作区 ===== */
+.desk{display:flex;justify-content:center;align-items:flex-start;gap:26px;padding:26px 20px 40px;max-width:1280px;margin:0 auto}
+.side{width:250px;flex:0 0 250px;position:sticky;top:26px}
+.console{width:250px;flex:0 0 250px;position:sticky;top:26px}
+.panel{background:var(--doc-panel);border:1px solid var(--doc-line);border-radius:14px;padding:16px;margin-bottom:14px}
+.brand{display:flex;align-items:baseline;gap:8px;margin-bottom:4px}
+.brand b{font-size:17px;letter-spacing:-.01em}
+.brand span{font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--doc-2);text-transform:uppercase}
+.side p{font-size:12.5px;line-height:1.7;color:var(--doc-2);margin:8px 0 0}
+.side h4,.console h4{font-size:11px;font-family:var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--doc-2);margin:0 0 8px;font-weight:500}
+.side-actions{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.tool{display:flex;align-items:center;justify-content:space-between;gap:8px;height:38px;padding:0 12px;border:1px solid var(--doc-line);border-radius:10px;background:var(--doc-panel);font-size:13px;transition:background .16s,border-color .16s}
+.tool:hover{border-color:var(--border-strong);background:var(--bg-subtle)}
+.tool .k{font-family:var(--mono);font-size:10.5px;color:var(--doc-2)}
+.keys{font-size:12px;color:var(--doc-2);line-height:1.9;margin-top:12px}
+.keys b{color:var(--doc-ink);font-weight:600}
+.simgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sim{height:34px;border:1px solid var(--doc-line);border-radius:9px;font-size:11.5px;padding:0 6px;line-height:1.2;background:transparent;color:var(--doc-ink);transition:background .16s,border-color .16s,transform .09s}
+.sim:hover{background:var(--bg-subtle);border-color:var(--border-strong)}
+.sim:active{transform:scale(.98)}
+.sim.wide{grid-column:1/-1}
+.sim.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+
+/* ===== 设备外框 ===== */
+.stage{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:12px}
+.device{
+  width:414px;height:868px;border-radius:56px;padding:12px;background:#0B0D10;
+  box-shadow:0 32px 80px rgba(10,14,22,.28),0 2px 0 rgba(255,255,255,.06) inset,0 0 0 1px rgba(255,255,255,.05);
+  position:relative;
+}
+html[data-theme="dark"] .device{background:#05070A;box-shadow:0 32px 80px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.08)}
+.device::after{content:"";position:absolute;left:50%;bottom:22px;transform:translateX(-50%);width:132px;height:4px;border-radius:99px;background:rgba(255,255,255,.22);z-index:3;pointer-events:none}
+.phone{
+  width:390px;height:844px;border-radius:44px;overflow:hidden;background:var(--bg);color:var(--text);
+  display:flex;flex-direction:column;position:relative;isolation:isolate;
+  font-size:15px;line-height:1.53;
+}
+.statusbar{height:44px;flex:0 0 44px;display:flex;align-items:center;justify-content:space-between;padding:0 26px 0 30px;font-size:12px;font-weight:600;letter-spacing:.02em;background:var(--surface);border-bottom:1px solid transparent}
+.statusbar .sb-r{display:flex;align-items:center;gap:6px}
+.sb-bars{display:flex;align-items:flex-end;gap:2px;height:10px}
+.sb-bars i{display:block;width:2.5px;background:currentColor;border-radius:1px}
+.sb-bars i:nth-child(1){height:4px}.sb-bars i:nth-child(2){height:6px}.sb-bars i:nth-child(3){height:8px}.sb-bars i:nth-child(4){height:10px}
+.sb-batt{width:20px;height:10px;border:1.3px solid currentColor;border-radius:3px;position:relative;opacity:.9}
+.sb-batt::after{content:"";position:absolute;left:1.5px;top:1.5px;bottom:1.5px;width:12px;background:currentColor;border-radius:1px}
+.sb-batt::before{content:"";position:absolute;right:-3px;top:3px;width:2px;height:4px;background:currentColor;border-radius:0 1px 1px 0}
+
+/* ===== App 壳 ===== */
+#screen{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.appbar{flex:0 0 56px;height:56px;display:flex;align-items:center;gap:2px;padding:0 8px 0 6px;background:var(--surface);border-bottom:1px solid var(--border);position:relative;z-index:4}
+.appbar h1{font-size:16px;line-height:22px;font-weight:600;margin:0 0 0 4px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.appbar .sub{display:block;font-size:11px;line-height:14px;font-weight:400;color:var(--text-3);margin-top:1px}
+.appbar.no-border{border-bottom-color:transparent}
+.content{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:none}
+.content::-webkit-scrollbar{width:0;height:0}
+.pad{padding:16px}
+.pad-20{padding:20px}
+.stack>*+*{margin-top:12px}
+.stack-16>*+*{margin-top:16px}
+.gap8>*+*{margin-top:8px}
+.spacer{height:24px}
+
+/* ===== 通用元素 ===== */
+.iconbtn{width:44px;height:44px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-2);flex:0 0 auto;transition:background .16s,color .16s,transform .09s}
+.iconbtn:hover{background:var(--bg-subtle);color:var(--text)}
+.iconbtn:active{transform:scale(.94)}
+.iconbtn.accent{color:var(--accent)}
+.iconbtn[disabled]{opacity:.4;pointer-events:none}
+.ico{width:20px;height:20px;display:block;flex:0 0 auto}
+.ico-16{width:16px;height:16px}.ico-18{width:18px;height:18px}.ico-24{width:24px;height:24px}
+.svgi{display:inline-flex;align-items:center;justify-content:center}
+
+/* 状态胶囊 */
+.capsule{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;background:var(--bg-subtle);color:var(--text-2);border:0}
+.capsule .dt{width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 6px}
+.capsule.ready{background:var(--success-bg);color:var(--success)}
+.capsule.starting{background:var(--accent-soft);color:var(--accent)}
+.capsule.stopped{background:var(--bg-subtle);color:var(--text-2)}
+.capsule.failed{background:var(--danger-bg);color:var(--danger)}
+.capsule.offline{background:var(--warning-bg);color:var(--warning)}
+.capsule .dt.pulse{animation:breath 2400ms ease-in-out infinite}
+@keyframes breath{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.82)}}
+
+/* 提示条 */
+.banner{display:flex;align-items:flex-start;gap:8px;padding:12px;border-radius:14px;font-size:13px;line-height:18px;margin:12px 16px 0}
+.banner .ico{margin-top:1px}
+.banner .bt{flex:1;min-width:0}
+.banner .ba{font-size:13px;font-weight:500;color:var(--accent);padding:2px 6px;margin:-2px -2px -2px 0;border-radius:6px;white-space:nowrap}
+.banner.danger{background:var(--danger-bg);color:var(--danger)}
+.banner.warn{background:var(--warning-bg);color:var(--warning)}
+.banner.info{background:var(--accent-soft);color:var(--accent)}
+.banner .ba{color:inherit}
+
+/* 卡片 */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px}
+.card.tap{cursor:pointer;transition:background .16s}
+.card.tap:hover{background:var(--bg-subtle)}
+.card-h{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.card-h .ttl{font-size:16px;font-weight:600;line-height:22px;flex:1;min-width:0}
+.card-h .r{font-size:13px;color:var(--text-2);white-space:nowrap}
+.card-h .ico{color:var(--text-2)}
+.card-sec{font-size:13px;color:var(--text-2);line-height:20px}
+.card-title-lg{font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.metric .k{font-size:11px;line-height:16px;color:var(--text-3)}
+.metric .v{font-family:var(--mono);font-size:13px;line-height:20px;color:var(--text);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* 列表行 */
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 0;text-align:left;background:none;border-radius:10px;transition:background .16s}
+.row:hover{background:var(--bg-subtle)}
+.row .lead{width:28px;height:28px;border-radius:9px;display:flex;align-items:center;justify-content:center;color:var(--text-2);flex:0 0 auto}
+.row .main{flex:1;min-width:0}
+.row .t{font-size:15px;font-weight:500;line-height:21px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .s{font-size:12px;line-height:17px;color:var(--text-3);margin-top:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .rt{font-size:13px;color:var(--text-2);white-space:nowrap;display:flex;align-items:center;gap:4px}
+.row.h64{min-height:64px}
+.row.h72{min-height:72px}
+.row.danger .t,.row.danger .lead{color:var(--danger)}
+.row[disabled]{opacity:.45;pointer-events:none}
+.rowlist{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:0 16px;overflow:hidden}
+.rowlist .row+.row{border-top:1px solid var(--border)}
+.group-label{font-size:12px;line-height:17px;font-weight:500;color:var(--text-3);letter-spacing:.02em;padding:16px 4px 6px;display:flex;align-items:center;gap:6px}
+
+/* 按钮 */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:48px;padding:0 18px;border-radius:14px;font-size:15px;font-weight:600;line-height:1;white-space:nowrap;transition:background .16s,border-color .16s,color .16s,transform .09s}
+.btn:active{transform:scale(.985)}
+.btn.primary{background:var(--accent);color:var(--on-accent)}
+.btn.primary:hover{background:var(--accent-pressed)}
+.btn.primary[disabled]{background:var(--bg-subtle);color:var(--text-3);pointer-events:none}
+.btn.secondary{background:var(--surface);border:1px solid var(--border-strong);color:var(--text);font-weight:500}
+.btn.secondary:hover{background:var(--bg-subtle)}
+.btn.ghost{background:none;color:var(--accent);font-weight:500;padding:0 12px}
+.btn.ghost:hover{background:var(--accent-soft)}
+.btn.danger{background:none;color:var(--danger);font-weight:500}
+.btn.danger:hover{background:var(--danger-bg)}
+.btn.dangerfill{background:var(--danger);color:#fff}
+.btn.sm{height:40px;font-size:14px;border-radius:12px;padding:0 14px}
+.btn.xs{height:32px;font-size:13px;border-radius:10px;padding:0 10px}
+.btn.block{display:flex;width:100%}
+.btn .spin{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin 700ms linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.btnrow{display:flex;gap:8px}
+.btnrow .btn{flex:1}
+.btnrow.end{justify-content:flex-end}
+.btnrow.end .btn{flex:0 0 auto}
+
+/* 标签 */
+.tag{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:999px;font-size:12px;font-weight:500;line-height:1;background:var(--bg-subtle);color:var(--text-2);white-space:nowrap}
+.tag.accent{background:var(--accent-soft);color:var(--accent)}
+.tag.success{background:var(--success-bg);color:var(--success)}
+.tag.warn{background:var(--warning-bg);color:var(--warning)}
+.tag.danger{background:var(--danger-bg);color:var(--danger)}
+.tag.mono{font-family:var(--mono);font-size:11px}
+.tag.plain{background:none;border:1px solid var(--border);color:var(--text-2)}
+.chip{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text-2);font-size:13px;font-weight:500;white-space:nowrap;transition:background .16s,border-color .16s,color .16s}
+.chip:hover{border-color:var(--border-strong)}
+.chip.on{background:var(--accent-soft);border-color:transparent;color:var(--accent)}
+.chip .n{font-family:var(--mono);font-size:11px;opacity:.9}
+.chiprow{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:0 16px}
+.chiprow::-webkit-scrollbar{display:none}
+
+/* 表单 */
+.field{margin-top:12px}
+.field:first-child{margin-top:0}
+.field label{display:block;font-size:12px;line-height:17px;color:var(--text-2);margin-bottom:6px}
+.inp{width:100%;height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--border);background:var(--bg-subtle);color:var(--text);font-size:14px;outline:none;transition:border-color .16s,background .16s}
+.inp:focus{border-color:var(--accent);background:var(--surface);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}
+.inp::placeholder{color:var(--text-3)}
+textarea.inp{height:auto;min-height:44px;padding:11px 12px;resize:none;line-height:21px}
+.seg{display:flex;padding:3px;background:var(--bg-subtle);border-radius:10px;gap:3px}
+.seg button{flex:1;height:34px;border-radius:8px;font-size:13px;font-weight:500;color:var(--text-2);transition:background .16s,color .16s}
+.seg button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(17,20,24,.08)}
+html[data-theme="dark"] .seg button.on{background:var(--surface-raised);box-shadow:none;color:var(--text)}
+.switch{width:44px;height:26px;border-radius:99px;background:var(--border-strong);position:relative;flex:0 0 auto;transition:background .16s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .16s}
+.switch.on{background:var(--accent)}
+.switch.on::after{transform:translateX(18px)}
+html[data-theme="dark"] .switch::after{background:#0E1013}
+html[data-theme="dark"] .switch.on::after{background:var(--on-accent)}
+
+/* 空态 / 骨架 */
+.empty{display:flex;flex-direction:column;align-items:center;text-align:center;padding:40px 24px 24px}
+.empty .fig{width:40px;height:40px;border-radius:50%;background:var(--bg-subtle);color:var(--text-2);display:flex;align-items:center;justify-content:center}
+.empty .t{font-size:15px;font-weight:600;margin-top:12px}
+.empty .s{font-size:13px;line-height:19px;color:var(--text-2);margin-top:4px;max-width:250px}
+.empty .a{margin-top:16px}
+.sk{background:var(--bg-subtle);border-radius:6px;height:12px;position:relative;overflow:hidden}
+.sk::after{content:"";position:absolute;inset:0;transform:translateX(-100%);background:linear-gradient(90deg,transparent,rgba(255,255,255,.45),transparent);animation:sh 1200ms linear infinite}
+html[data-theme="dark"] .sk::after{background:linear-gradient(90deg,transparent,rgba(255,255,255,.06),transparent)}
+@keyframes sh{to{transform:translateX(100%)}}
+.sk+.sk{margin-top:8px}
+
+/* 进度 */
+.progress{height:8px;border-radius:6px;background:var(--bg-subtle);overflow:hidden}
+.progress>i{display:block;height:100%;background:var(--accent);border-radius:6px;transition:width .24s ease-out}
+.steps{margin-top:8px}
+.step{display:flex;align-items:center;gap:12px;height:44px}
+.step .st{width:20px;height:20px;display:flex;align-items:center;justify-content:center;color:var(--border-strong);flex:0 0 20px}
+.step.done .st{color:var(--success)}
+.step.cur .st{color:var(--accent)}
+.step .nm{flex:1;font-size:15px;font-weight:500}
+.step .pc{font-family:var(--mono);font-size:13px;color:var(--text-2)}
+.step .ring{width:16px;height:16px;border-radius:50%;border:2px solid var(--accent);border-right-color:transparent;animation:spin 700ms linear infinite}
+.stepbar{height:4px;border-radius:3px;background:var(--bg-subtle);margin:-2px 0 8px 32px;overflow:hidden}
+.stepbar>i{display:block;height:100%;background:var(--accent);transition:width .24s}
+.ring-lg{width:16px;height:16px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:spin .7s linear infinite;display:inline-block;vertical-align:-3px}
+
+/* ===== 消息流 ===== */
+.msgs{padding:16px 16px 8px;display:flex;flex-direction:column;gap:16px}
+.m-user{align-self:flex-end;max-width:84%;display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.m-user .bub{background:var(--accent-soft);color:var(--text);border-radius:20px 20px 6px 20px;padding:10px 14px;font-size:15px;line-height:23px;white-space:pre-wrap;word-break:break-word}
+.m-user .tm{font-size:12px;color:var(--text-3)}
+.m-ai{font-size:15px;line-height:23px;color:var(--text)}
+.m-ai p{margin:0 0 8px}
+.m-ai p:last-child{margin-bottom:0}
+.m-ai h4{font-size:19px;line-height:26px;font-weight:600;margin:12px 0 6px}
+.m-ai ul{margin:0 0 8px;padding-left:20px}
+.m-ai li{margin:2px 0}
+.m-ai code{font-family:var(--mono);font-size:13px;background:var(--bg-subtle);border-radius:6px;padding:1px 5px}
+.codeblk{background:var(--bg-subtle);border-radius:10px;overflow:hidden;margin:8px 0}
+.codeblk .ch{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-3);padding:8px 12px 0}
+.codeblk pre{margin:0;padding:8px 12px 12px;font-family:var(--mono);font-size:12px;line-height:19px;overflow-x:auto}
+.codeblk .cp{color:var(--accent);font-weight:500;padding:2px 6px;border-radius:6px}
+.codeblk .cp:hover{background:var(--accent-soft)}
+.think{font-size:13px;line-height:21px;color:var(--text-2)}
+.think-h{display:flex;align-items:center;gap:8px;height:44px;color:var(--text-2);font-size:13px;font-weight:500;width:100%;text-align:left}
+.think-h .ico{color:var(--text-3)}
+.think-h .arw{margin-left:auto;color:var(--text-3);transition:transform .28s}
+.think.open .think-h .arw{transform:rotate(180deg)}
+.think-b{display:none;border-left:2px solid var(--border);padding:2px 0 6px 12px;color:var(--text-2);font-size:13px;line-height:21px;white-space:pre-wrap}
+.think.open .think-b{display:block;animation:fade .24s ease-out}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.tool{border-radius:10px}
+.tool-h{display:flex;align-items:center;gap:8px;height:44px;width:100%;text-align:left;font-size:13px;font-weight:500;color:var(--text)}
+.tool-h .ico{color:var(--text-2)}
+.tool-h .arg{font-family:var(--mono);font-size:12px;font-weight:400;color:var(--text-3);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tool-h .ad{font-family:var(--mono);font-size:12px;white-space:nowrap}
+.tool-h .ad .p{color:var(--success)}
+.tool-h .ad .m{color:var(--danger)}
+.tool-h .arw{color:var(--text-3);transition:transform .28s}
+.tool.open .arw{transform:rotate(180deg)}
+.tool-out{display:none;background:var(--bg-subtle);border-radius:10px;padding:10px 12px;font-family:var(--mono);font-size:12px;line-height:18px;color:var(--text-2);white-space:pre-wrap;max-height:120px;overflow:auto;margin:0 0 6px}
+.tool.open .tool-out{display:block}
+.diff{border:1px solid var(--border);border-radius:14px;padding:12px 14px;background:var(--surface)}
+.diff-h{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}
+.diff-h .ad{margin-left:auto;font-family:var(--mono);font-size:12px;white-space:nowrap}
+.diff-h .p{color:var(--success)}.diff-h .m{color:var(--danger)}
+.diff-row{display:flex;align-items:center;gap:8px;margin-top:8px;font-family:var(--mono);font-size:12px;color:var(--text-2)}
+.diff-row>span:not(.ad){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.diff-row .ico{color:var(--text-3);flex:0 0 16px}
+.diff-row .ad{margin-left:auto;white-space:nowrap;flex:0 0 auto}
+.diff .more{margin-top:8px;font-size:13px;color:var(--accent);font-weight:500;display:inline-flex;align-items:center;gap:2px}
+.summary{font-size:12px;color:var(--text-3);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.summary .mono{font-size:12px}
+.summary .sep{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.6}
+.fail{background:var(--danger-bg);border-radius:14px;padding:12px 14px;color:var(--danger)}
+.fail .t{font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px}
+.fail .s{font-size:13px;line-height:19px;margin-top:4px;opacity:.95}
+.fail .a{margin-top:8px;display:flex;gap:8px;flex-wrap:wrap}
+.fail .a button{font-size:13px;font-weight:600;height:32px;padding:0 10px;border-radius:8px;background:color-mix(in srgb,var(--danger) 12%,transparent)}
+.interrupt{border:1px solid var(--border);border-radius:14px;padding:12px 14px}
+.interrupt .t{font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px}
+.interrupt .s{font-size:12px;line-height:18px;color:var(--text-2);margin-top:4px}
+.interrupt .a{margin-top:8px}
+
+/* 审批 / 提问 */
+.acard{border:1px solid var(--border);border-radius:20px;padding:16px;background:var(--surface)}
+.acard .ah{display:flex;align-items:center;gap:8px}
+.acard .ah .ico{color:var(--warning)}
+.acard .ah .t{font-size:15px;font-weight:600;flex:1}
+.acard .cmd{background:var(--bg-subtle);border-radius:10px;padding:10px 12px;margin-top:10px;font-family:var(--mono);font-size:12px;line-height:19px;color:var(--text);overflow-x:auto;white-space:pre}
+.acard .meta{font-size:13px;line-height:19px;color:var(--text-2);margin-top:8px}
+.acard .meta.strong{color:var(--warning);font-weight:500}
+.acard .acts{display:flex;gap:8px;margin-top:14px}
+.acard .acts .btn{flex:1;height:40px;font-size:13px;padding:0 8px;border-radius:12px}
+.acard .acts .btn.primary{font-weight:600}
+.acard .acts .btn.danger{padding:0 6px}
+.acard.done{background:var(--bg-subtle);border-color:var(--border)}
+.acard.done .cmd{background:var(--surface)}
+.acard .receipt{font-size:13px;color:var(--text-3);margin-top:10px;display:flex;align-items:center;gap:6px}
+.acard .receipt.ok{color:var(--success)}
+.qcard{border:1px solid var(--border);border-radius:20px;padding:16px;background:var(--surface)}
+.qcard .qt{font-size:15px;font-weight:600;line-height:22px}
+.qcard .qs{font-size:12px;color:var(--text-3);margin-top:4px}
+.qopt{display:flex;align-items:center;gap:10px;min-height:44px;border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin-top:8px;font-size:15px;line-height:21px;text-align:left;width:100%;transition:background .16s,border-color .16s}
+.qopt:hover{background:var(--bg-subtle)}
+.qopt .rd{width:18px;height:18px;border-radius:50%;border:1.5px solid var(--border-strong);flex:0 0 18px;position:relative}
+.qopt.on{background:var(--accent-soft);border-color:var(--accent)}
+.qopt.on .rd{border-color:var(--accent);background:var(--accent)}
+.qopt.on .rd::after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--surface)}
+.qcard .acts{margin-top:12px}
+.qdone{font-size:13px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+
+/* ===== 输入区 ===== */
+.composer{flex:0 0 auto;padding:8px 12px 10px;background:var(--bg);border-top:1px solid var(--border);position:relative;z-index:5}
+.cm-top{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;margin:0 2px 8px;overflow-x:auto;scrollbar-width:none}
+.cm-top>*{flex:0 0 auto}
+.cm-top::-webkit-scrollbar{display:none}
+.cm-box{background:var(--surface);border:1px solid var(--border);border-radius:28px;padding:6px 8px 6px 6px;display:flex;align-items:flex-end;gap:4px;transition:border-color .16s}
+.cm-box.focus{border-color:var(--accent)}
+.cm-box[data-off="1"]{background:var(--bg-subtle)}
+.cm-plus{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--text-2);flex:0 0 40px}
+.cm-plus:hover{background:var(--bg-subtle);color:var(--text)}
+.cm-ta{flex:1;min-width:0;border:0;background:none;outline:none;resize:none;font-size:15px;line-height:23px;padding:8px 0;max-height:120px;min-height:40px;color:var(--text)}
+.cm-ta::placeholder{color:var(--text-3)}
+.cm-send{width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;flex:0 0 36px;margin-bottom:2px;transition:background .16s,transform .09s,opacity .16s}
+.cm-send:hover{background:var(--accent-pressed)}
+.cm-send:active{transform:scale(.94)}
+.cm-send.off{background:var(--bg-subtle);color:var(--text-3)}
+.cm-send.stop{background:transparent;border:1.5px solid var(--danger);color:var(--danger)}
+.cm-send.stop:hover{background:var(--danger-bg)}
+.cm-send.caret{width:22px;height:36px;background:none;color:var(--text-3);flex:0 0 22px;margin:0}
+.cm-bottom{display:flex;align-items:center;gap:6px;margin:8px 2px 0;overflow-x:auto;scrollbar-width:none}
+.cm-bottom::-webkit-scrollbar{display:none}
+.cm-bottom .tag{height:28px;font-size:12px}
+.cm-bottom .tag .ico{color:currentColor}
+.cm-note{font-size:12px;line-height:17px;color:var(--text-3);margin:6px 4px 0}
+.cm-note.danger{color:var(--danger)}
+.attach{width:48px;height:48px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:9px;color:var(--text-2);position:relative;flex:0 0 48px;gap:2px}
+.attach b{font-weight:500;max-width:42px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.attach .x{position:absolute;top:-5px;right:-5px;width:16px;height:16px;border-radius:50%;background:var(--text);color:var(--bg);display:flex;align-items:center;justify-content:center;font-size:10px}
+.queue{display:flex;align-items:center;gap:8px;background:var(--accent-soft);color:var(--accent);border-radius:12px;padding:8px 10px;font-size:12px;margin:0 2px 8px}
+.queue .a{margin-left:auto;font-weight:600;font-size:12px;padding:2px 4px;border-radius:4px}
+.queue b{font-family:var(--mono)}
+
+/* ===== 浮层 ===== */
+#layer{position:absolute;inset:0;pointer-events:none;z-index:30}
+#layer .ov{position:absolute;inset:0;pointer-events:auto;display:flex;flex-direction:column;justify-content:flex-end;background:rgba(10,12,16,.32);animation:fade .2s ease-out}
+html[data-theme="dark"] #layer .ov{background:rgba(0,0,0,.55)}
+.sheet{background:var(--surface-raised);border-radius:28px 28px 0 0;max-height:70%;display:flex;flex-direction:column;box-shadow:var(--shadow-sheet);animation:up .34s cubic-bezier(.2,0,0,1);border:1px solid var(--border);border-bottom:0;padding:8px 0 16px}
+@keyframes up{from{transform:translateY(24px);opacity:.6}to{transform:none;opacity:1}}
+.grab{width:32px;height:4px;border-radius:99px;background:var(--border-strong);margin:4px auto 8px;flex:0 0 4px}
+.sheet-h{display:flex;align-items:center;gap:8px;padding:4px 20px 8px}
+.sheet-h .t{font-size:19px;line-height:26px;font-weight:600;flex:1}
+.sheet-b{padding:0 20px;overflow-y:auto}
+.sheet-f{padding:12px 20px 0}
+.opt-row{display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 0;width:100%;text-align:left;border-bottom:1px solid var(--border)}
+.opt-row:last-child{border-bottom:0}
+.opt-row .m{flex:1;min-width:0}
+.opt-row .t{font-size:15px;font-weight:500;line-height:21px}
+.opt-row .s{font-size:12px;line-height:17px;color:var(--text-3);margin-top:1px}
+.opt-row .chk{color:var(--accent);width:20px;height:20px}
+.opt-row.on .t{color:var(--accent)}
+.opt-row .thumb{width:40px;height:40px;border-radius:10px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;flex:0 0 40px}
+.dialog-wrap{background:rgba(10,12,16,.38);align-items:center;justify-content:center;padding:24px}
+.dialog{background:var(--surface-raised);border-radius:24px;width:100%;padding:20px;box-shadow:var(--shadow);border:1px solid var(--border);animation:pop .24s cubic-bezier(.2,0,0,1)}
+@keyframes pop{from{transform:scale(.96);opacity:.4}to{transform:none;opacity:1}}
+.dialog .t{font-size:19px;line-height:26px;font-weight:600}
+.dialog .s{font-size:14px;line-height:21px;color:var(--text-2);margin-top:8px}
+.dialog .acts{display:flex;gap:8px;margin-top:20px;justify-content:flex-end;flex-wrap:wrap}
+.dialog .acts .btn{flex:0 0 auto;height:44px;font-size:14px}
+.toast{position:absolute;left:16px;right:16px;bottom:96px;background:var(--text);color:var(--bg);border-radius:12px;padding:10px 14px;font-size:13px;line-height:18px;box-shadow:var(--shadow);display:flex;align-items:center;gap:8px;animation:up .24s cubic-bezier(.2,0,0,1);z-index:40;pointer-events:none}
+.toast .a{margin-left:auto;font-weight:600;font-size:12px;text-decoration:underline;pointer-events:auto;cursor:pointer}
+.tipbox{background:var(--bg-subtle);border-radius:14px;padding:12px;font-size:12px;line-height:18px;color:var(--text-2)}
+
+/* ===== 流程地图 ===== */
+.flow{position:fixed;inset:0;background:rgba(10,12,16,.5);z-index:80;display:flex;align-items:center;justify-content:center;padding:24px;animation:fade .16s}
+.flow .panel2{position:relative;z-index:1;background:var(--doc-panel);border:1px solid var(--doc-line);border-radius:20px;max-width:820px;width:100%;max-height:88vh;overflow:auto;padding:22px 24px 24px;color:var(--doc-ink);box-shadow:0 24px 60px rgba(0,0,0,.22)}
+.flow h3{margin:0;font-size:19px}
+.flow p{margin:6px 0 16px;font-size:12.5px;color:var(--doc-2)}
+.flow-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+@media(max-width:700px){.flow-grid{grid-template-columns:repeat(2,1fr)}}
+.flow-item{text-align:left;border:1px solid var(--doc-line);border-radius:12px;padding:10px 12px;background:transparent;transition:background .16s,border-color .16s}
+.flow-item:hover{border-color:var(--accent)}
+.flow-item.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.flow-item .n{font-family:var(--mono);font-size:10px;opacity:.7;display:block;margin-bottom:2px}
+.flow-item .tt{font-size:13px;font-weight:500;display:block}
+.flow-foot{display:flex;justify-content:space-between;align-items:center;margin-top:18px;gap:12px;flex-wrap:wrap}
+.flow-foot .hint{font-size:11.5px;color:var(--doc-2)}
+.flow-close{height:34px;padding:0 14px;border:1px solid var(--doc-line);border-radius:9px;font-size:13px}
+
+/* 全屏草稿 */
+.draft{position:absolute;inset:0;background:var(--bg);z-index:35;display:flex;flex-direction:column;animation:fade .16s;pointer-events:auto}
+.draft .bar{height:56px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--border);background:var(--surface)}
+.draft .bar .t{font-size:16px;font-weight:600;flex:1}
+.draft textarea{flex:1;border:0;outline:none;background:none;padding:16px;font-size:15px;line-height:23px;resize:none}
+.draft .ft{padding:12px;display:flex;gap:8px;border-top:1px solid var(--border)}
+
+/* 首页专用 */
+.hero{padding:18px 16px 6px}
+.hero .eyebrow{font-size:12px;color:var(--text-3)}
+.hero h2{font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em;margin:2px 0 0}
+.suggest{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sug{border:1px solid var(--border);border-radius:14px;padding:12px;text-align:left;background:var(--surface);transition:background .16s,border-color .16s}
+.sug:hover{background:var(--bg-subtle);border-color:var(--border-strong)}
+.sug .ico{color:var(--accent)}
+.sug .t{font-size:14px;font-weight:500;line-height:19px;margin-top:8px}
+.sug .s{font-size:12px;line-height:17px;color:var(--text-3);margin-top:2px}
+.metricline{display:flex;gap:12px;align-items:baseline}
+.portline{font-family:var(--mono);font-size:12px;color:var(--text-3)}
+.storagebar{display:flex;height:8px;border-radius:6px;overflow:hidden;background:var(--bg-subtle);margin:12px 0}
+.storagebar i{display:block;height:100%}
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-top:4px}
+.legend .li{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2)}
+.legend .li .sw{width:6px;height:6px;border-radius:50%;flex:0 0 6px}
+.legend .li .v{margin-left:auto;font-family:var(--mono);font-size:11.5px;color:var(--text)}
+.legend .li .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.split{display:flex;align-items:center;gap:8px}
+.split .grow{flex:1}
+
+/* 首启 */
+.brandmark{width:56px;height:56px;border-radius:18px;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;box-shadow:0 8px 20px rgba(47,85,212,.22)}
+.onb-title{font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.02em;margin:20px 0 0}
+.onb-sub{font-size:13px;line-height:19px;color:var(--text-2);margin-top:8px}
+.point{display:flex;gap:12px;margin-top:20px}
+.point .pi{width:32px;height:32px;border-radius:10px;background:var(--bg-subtle);color:var(--text-2);display:flex;align-items:center;justify-content:center;flex:0 0 32px}
+.point .pt{font-size:15px;font-weight:600;line-height:21px}
+.point .ps{font-size:13px;line-height:19px;color:var(--text-2);margin-top:2px}
+.foot-action{flex:0 0 auto;padding:12px 20px 18px;background:var(--bg);border-top:1px solid transparent}
+.foot-action .hint{font-size:12px;line-height:17px;color:var(--text-3);text-align:center;margin-top:10px}
+.checklist{border:1px solid var(--border);border-radius:14px;background:var(--surface);padding:0 16px}
+.chk-row{display:flex;align-items:center;gap:12px;padding:12px 0;min-height:64px}
+.chk-row+.chk-row{border-top:1px solid var(--border)}
+.chk-row .ci{width:24px;display:flex;justify-content:center;flex:0 0 24px}
+.chk-row .cm{flex:1;min-width:0}
+.chk-row .ct{font-size:15px;font-weight:500;line-height:21px}
+.chk-row .cs{font-size:12px;line-height:17px;color:var(--text-3);margin-top:2px}
+.chk-row .cs.fail{color:var(--danger)}
+.chk-row .cs.warn{color:var(--warning)}
+.chk-row .cv{font-family:var(--mono);font-size:12px;color:var(--text-2);text-align:right}
+.progress-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.progress-head .pct{font-family:var(--mono);font-size:24px;line-height:32px;font-weight:600}
+.progress-head .lbl{font-size:13px;line-height:19px;color:var(--text-2);text-align:right;padding-bottom:3px}
+
+@media (max-width:1080px){.console{display:none}.side{display:none}.desk{padding:16px 8px 32px}}
+.mfabs{display:none}
+@media (max-width:460px){
+  .mfabs{display:flex;flex-direction:column;gap:6px;position:fixed;right:10px;bottom:132px;z-index:70}
+  .mfab{height:34px;padding:0 12px;border-radius:999px;background:var(--doc-panel);border:1px solid var(--doc-line);box-shadow:0 6px 18px rgba(10,14,22,.12);font-size:12px;font-weight:500;color:var(--doc-ink);display:inline-flex;align-items:center;gap:6px;opacity:.92}
+}
+@media (max-width:460px){.device{width:100%;height:auto;padding:0;border-radius:0;box-shadow:none;background:none}.phone{width:100%;height:calc(100vh - 32px);border-radius:0}.device::after{display:none}.desk{padding:0}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:0.001ms !important;transition-duration:0.001ms !important}}
+</style>
+</head>
+<body>
+<div class="desk">
+  <aside class="side">
+    <div class="panel">
+      <div class="brand"><b>Z-mo</b><span>Interactive Demo</span></div>
+      <p>ZCode Android 本机版的完整流程原型。按真实导航逐页串联，所有控件可点。</p>
+      <div class="side-actions">
+        <button class="tool" data-act="theme"><span>切换明暗</span><span class="k">THEME</span></button>
+        <button class="tool" data-act="flow"><span>流程地图 / 跳转</span><span class="k">MAP</span></button>
+        <button class="tool" data-act="reset"><span>重置演示</span><span class="k">RESET</span></button>
+      </div>
+      <div class="keys">
+        <b>提示</b> · 顶栏胶囊可进引擎页<br>
+        <b>长按</b> · 发送键切换发送模式，长按 + 进入全屏草稿<br>
+        <b>右侧</b> · 演示控制台可触发异常状态
+      </div>
+    </div>
+    <div class="panel">
+      <h4>当前流程</h4>
+      <div id="stageLabel" style="font-size:13px;line-height:1.7">首启引导</div>
+    </div>
+  </aside>
+
+  <div class="stage">
+    <div class="device">
+      <div class="phone" id="phone">
+        <div class="statusbar">
+          <span>9:41</span>
+          <span class="sb-r">
+            <span class="sb-bars"><i></i><i></i><i></i><i></i></span>
+            <span style="font-size:11px;font-weight:600">5G</span>
+            <span class="sb-batt"></span>
+          </span>
+        </div>
+        <div id="screen"></div>
+        <div id="layer"></div>
+      </div>
+    </div>
+  </div>
+
+  <aside class="console">
+    <div class="panel">
+      <h4>演示控制台</h4>
+      <div class="simgrid">
+        <button class="sim" data-act="sim-ready">引擎运行</button>
+        <button class="sim" data-act="sim-starting">启动进度</button>
+        <button class="sim" data-act="sim-stop">停止引擎</button>
+        <button class="sim" data-act="sim-fail">启动异常</button>
+        <button class="sim" data-act="sim-crash">崩溃自愈</button>
+        <button class="sim" data-act="sim-idle">闲置 5 分钟</button>
+        <button class="sim" data-act="sim-offline">切换离线</button>
+        <button class="sim" data-act="sim-space">存储不足</button>
+        <button class="sim wide" data-act="sim-interrupt">中断当前回合</button>
+      </div>
+      <p style="margin-top:12px;font-size:11.5px;line-height:1.7;color:var(--doc-2)">异常状态会保留在当前页，可用「重置演示」恢复完整主流程。</p>
+    </div>
+    <div class="panel">
+      <h4>当前状态</h4>
+      <div id="stateDump" class="mono" style="font-size:11px;line-height:1.8;color:var(--doc-2)">—</div>
+    </div>
+  </aside>
+</div>
+<div id="flowRoot"></div>
+<div class="mfabs">
+  <button class="mfab" data-act="flow">流程地图</button>
+  <button class="mfab" data-act="theme">明暗切换</button>
+</div>
+<script>
+/* ============================================================
+   Z-mo 交互演示 · 单文件自包含
+   设计口径：design/zmo-design-baseline.md（tokens / 组件 / 八页规格）
+   ============================================================ */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+
+/* ---- 线性 SVG 图标（Material 骨架，无外链）---- */
+const I = {
+  menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',
+  back:'<path d="M15 5l-7 7 7 7"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>',
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="M16.2 16.2L21 21"/>',
+  more:'<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
+  close:'<path d="M6 6l12 12M18 6L6 18"/>',
+  dns:'<rect x="3.5" y="4" width="17" height="7" rx="2"/><rect x="3.5" y="13" width="17" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  forum:'<path d="M4 5.5h16v10H9.5L4 19.5z"/>',
+  addc:'<path d="M4 5.5h16v10H9.5L4 19.5z"/><path d="M12 8v5M9.5 10.5h5"/>',
+  tune:'<path d="M4 8h8M16 8h4M4 16h4M12 16h8"/><circle cx="14" cy="8" r="2"/><circle cx="10" cy="16" r="2"/>',
+  verified:'<path d="M12 3l7 3v6c0 4.2-2.8 7.2-7 9-4.2-1.8-7-4.8-7-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  help:'<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 014.9.6c0 1.6-2.5 1.8-2.5 3.4"/><path d="M12 17h.01"/>',
+  storage:'<path d="M5 4.5h9l5 5v10H5z"/><path d="M14 4.5v5h5M9 13v3"/><path d="M7.5 19v-1.5h9V19"/>',
+  health:'<path d="M12 3l7 3v6c0 4.2-2.8 7.2-7 9-4.2-1.8-7-4.8-7-9V6z"/><path d="M12 8v6M9 11h6"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3v2.2M12 18.8V21M4.2 7.5l1.9 1.1M17.9 15.4l1.9 1.1M4.2 16.5l1.9-1.1M17.9 8.6l1.9-1.1"/>',
+  offline:'<path d="M3 3l18 18"/><path d="M8.5 15.5a5 5 0 016.5-.2"/><path d="M5 12a10 10 0 013-1.9"/><path d="M17.5 10.8A10 10 0 0119 12"/><path d="M12 19h.01"/>',
+  brain:'<path d="M9.5 4.5A3.5 3.5 0 006 8v.4A3.6 3.6 0 007 14.6V17a3 3 0 005 2.2V5.5a3 3 0 00-2.5-1z"/><path d="M14.5 4.5A3.5 3.5 0 0118 8v.4a3.6 3.6 0 01-1 6.2V17a3 3 0 01-5 2.2"/>',
+  terminal:'<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M7.5 9.5l3 3-3 3M13 15.5h4"/>',
+  diff:'<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 11h6M9 14.5h3"/>',
+  up:'<path d="M12 19V5M6 11l6-6 6 6"/>',
+  stop:'<circle cx="12" cy="12" r="8.5"/><rect x="9.2" y="9.2" width="5.6" height="5.6" rx="1"/>',
+  copy:'<rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V5.5H5.5v11H8"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 6.5"/>',
+  down:'<path d="M6 9.5l6 6 6-6"/>',
+  upc:'<path d="M6 14.5l6-6 6 6"/>',
+  right:'<path d="M9 5.5l6.5 6.5L9 18.5"/>',
+  error:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5"/><path d="M12 16h.01"/>',
+  warn:'<path d="M12 3.8l8.7 15.4H3.3z"/><path d="M12 9.5v4.2"/><path d="M12 16.8h.01"/>',
+  play:'<path d="M8 5l11 7-11 7z"/>',
+  refresh:'<path d="M20 12a8 8 0 11-3.2-6.4M20 4.5V10h-5.5"/>',
+  trash:'<path d="M4.5 7h15M9 7V4.8h6V7M6.5 7l1 13h9l1-13"/>',
+  edit:'<path d="M4 20h4L20 8l-4-4L4 16z"/>',
+  pin:'<path d="M9 3.5h6l-1 6 4 4H6l4-4z"/><path d="M12 13.5v7"/>',
+  archive:'<rect x="3.5" y="4.5" width="17" height="4.5" rx="1"/><path d="M5.5 9v10.5h13V9M9.5 13h5"/>',
+  broom:'<path d="M4 20l6.5-6.5"/><path d="M13.5 3.5l7 7-6 3-4-4z"/><path d="M11.5 9.5l3 3"/>',
+  download:'<path d="M12 4v10M7 10l5 5 5-5M4.5 20h15"/>',
+  person:'<circle cx="12" cy="8" r="3.8"/><path d="M4.8 20c.4-4 3.2-6 7.2-6s6.8 2 7.2 6"/>',
+  key:'<circle cx="8" cy="12" r="4"/><path d="M12 12h9M17.5 12v3.5M20.5 12v2.5"/>',
+  lock:'<rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/>',
+  wifi:'<path d="M3 8.5a14 14 0 0118 0M6.5 12.5a9 9 0 0111 0M10 16.5a4 4 0 014 0"/><path d="M12 20h.01"/>',
+  folder:'<path d="M3.5 6.5h6l2 2.5h9v10h-17z"/>',
+  file:'<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4"/>',
+  clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  info:'<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
+  spark:'<path d="M12 3.5l1.8 5.2L19 10.5l-5.2 1.8L12 17.5l-1.8-5.2L5 10.5l5.2-1.8z"/><path d="M18.5 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',
+  power:'<path d="M12 4v7"/><path d="M7 6.8a7 7 0 1010 0"/>',
+  arrowdown:'<path d="M12 5v14M6 13l6 6 6-6"/>',
+  eye:'<path d="M2.5 12S6 6.5 12 6.5 21.5 12 21.5 12 18 17.5 12 17.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+  link:'<path d="M10 14a4 4 0 005.7 0l2.8-2.8a4 4 0 00-5.7-5.7L11 7.2"/><path d="M14 10a4 4 0 00-5.7 0l-2.8 2.8a4 4 0 005.7 5.7l1.8-1.7"/>',
+  logout:'<path d="M14 4.5H5v15h9"/><path d="M11 12h9M17 8.5l3.5 3.5L17 15.5"/>',
+  expand:'<path d="M4 9V4h5M20 15v5h-5M20 9V4h-5M4 15v5h5"/>',
+  collapse:'<path d="M9 4v5H4M15 20v-5h5M15 4v5h5M9 20v-5H4"/>',
+  send:'<path d="M4 12l16-7-7 16-2-7z"/>'
+};
+function ico(n, cls = ''){ return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="ico ${cls}" aria-hidden="true">${I[n] || I.info}</svg>`; }
+
+/* ---- 全局状态 ---- */
+const DEFAULT_MODEL = 'zcode-large';
+const MODELS = [
+  {id:'zcode-large', name:'ZCode Large', vendor:'ZCode · 通用编程', ctx:'128K 上下文', depth:'深'},
+  {id:'zcode-fast', name:'ZCode Fast', vendor:'ZCode · 低延迟', ctx:'64K 上下文'},
+  {id:'zcode-reason', name:'ZCode Reasoner', vendor:'ZCode · 复杂推理', ctx:'200K 上下文'}
+];
+function freshState(){
+  return {
+    route:'intro', history:[], theme:'light',
+    engine:{status:'notReady', progress:0, port:18080, release:'v3.16.2', runtime:'1.4.0', startedAt:0, reason:'', restarts:0, autoRestart:false, timer:null},
+    device:{checking:false, ran:false, fail:false, checks:[]},
+    prep:{pct:0, paused:false, failed:false, running:false, timer:null, stage:0},
+    ws:{pct:0, timer:null},
+    model:{
+      tab:'account', loggedIn:false, auth:'idle', accountModel:'zcode-large',
+      byok:{base:'https://api.zcode.dev/v1', key:'', vendor:'ZCode', protocol:'OpenAI 兼容', models:['zcode-large'], test:'idle', msg:''}
+    },
+    sessions:[
+      {id:1, title:'给设置页加暗色模式', model:'zcode-large', time:'3 分钟前', status:'running', pinned:true, preview:'正在修改 theme.dart…', unread:0},
+      {id:2, title:'修复登录接口 401', model:'zcode-large', time:'20 分钟前', status:'pending', pinned:true, preview:'需要执行 shell 测试', unread:0},
+      {id:3, title:'重构会话列表分页', model:'zcode-fast', time:'昨天', status:'none', preview:'已完成 · 12 步', unread:2},
+      {id:4, title:'导出诊断包失败排查', model:'zcode-large', time:'昨天', status:'interrupted', preview:'上次运行中断', unread:0},
+      {id:5, title:'补全 README 快速开始', model:'zcode-fast', time:'2 天前', status:'none', preview:'已完成 · 6 步', unread:0},
+      {id:6, title:'Android 端权限文案调整', model:'zcode-large', time:'4 天前', status:'none', preview:'已完成 · 4 步', unread:0}
+    ],
+    chat:{
+      messages:[], streaming:false, queue:[], sendMode:'steer', depth:'standard',
+      model:'zcode-large', draft:'', attachments:[], autoscroll:true, turn:0, readonly:false, timer:null, autoApprove:false
+    },
+    approval:null, question:null,
+    filter:'all', search:'', searchOpen:false,
+    ui:{sheet:null, dialog:null, toast:null, toastAction:null, flow:false, draft:false, layerTick:0},
+    storage:{free:1800, total:64000, low:false, readonly:false, cleaning:false, mode:'ok'},
+    offline:false, idle:false,
+    lastRoute:'intro'
+  };
+}
+let S = freshState();
+const flowSteps = [
+  {r:'intro', n:'01', t:'首启引导'},
+  {r:'permIntro', n:'02', t:'权限说明'},
+  {r:'device', n:'03', t:'设备检查'},
+  {r:'prepare', n:'04', t:'运行时准备'},
+  {r:'workspace', n:'05', t:'工作区初始化'},
+  {r:'model', n:'06', t:'模型配置'},
+  {r:'home', n:'07', t:'首页 / 引擎'},
+  {r:'sessions', n:'08', t:'会话列表'},
+  {r:'chat', n:'09', t:'对话流'},
+  {r:'settings', n:'10', t:'设置'},
+  {r:'storage', n:'11', t:'存储管理'},
+  {r:'rescue', n:'12', t:'救援模式'}
+];
+const stageName = {intro:'首启引导', permIntro:'权限说明', device:'设备检查', prepare:'运行时准备', workspace:'工作区初始化', model:'模型配置', home:'首页 / 引擎状态', sessions:'会话列表', chat:'对话流', settings:'设置', engine:'设置 › 引擎', modelSettings:'设置 › 模型', permissions:'设置 › 权限', storage:'设置 › 存储', about:'设置 › 关于', rescue:'救援模式'};
+
+/* ---- 通用片段 ---- */
+function capsule(extra = ''){
+  const e = S.engine, map = {notReady:['stopped','未准备'],starting:['starting','启动中'],ready:['ready','运行中'],stopped:['stopped','已停止'],failed:['failed','异常'],restarting:['starting','重启中']};
+  const [cls, txt] = map[e.status] || map.stopped;
+  const pct = e.status === 'starting' ? ` ${Math.round(e.progress)}%` : '';
+  return `<button class="capsule ${cls} ${extra}" data-act="engine" aria-label="引擎状态：${txt}">${e.status === 'starting' || e.status === 'restarting' ? '<span class="dt pulse"></span>' : '<span class="dt"></span>'}<span>${txt}${pct ? `<span class="mono">${pct}</span>` : ''}</span></button>`;
+}
+function bar(o = {}){
+  const left = o.back
+    ? `<button class="iconbtn" data-act="back" aria-label="返回">${ico('back')}</button>`
+    : `<button class="iconbtn" data-act="menu" aria-label="打开会话列表">${ico('menu')}</button>`;
+  return `<div class="appbar${o.plain ? ' no-border' : ''}">${o.noLeft ? '' : left}<h1>${esc(o.title != null ? o.title : 'ZCode')}${o.sub ? `<span class="sub">${esc(o.sub)}</span>` : ''}</h1>${o.right || ''}</div>`;
+}
+function iconBtn(act, icon, label, cls = ''){ return `<button class="iconbtn ${cls}" data-act="${act}" aria-label="${esc(label)}" title="${esc(label)}">${ico(icon)}</button>`; }
+function toast(msg, action){
+  S.ui.toast = msg; S.ui.toastAction = action || null;
+  renderLayer();
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { S.ui.toast = null; S.ui.toastAction = null; renderLayer(); }, 2600);
+}
+function dialog(html){ S.ui.dialog = html; renderLayer(); }
+function sheet(html){ S.ui.sheet = html; renderLayer(); }
+function closeLayer(){ S.ui.dialog = null; S.ui.sheet = null; renderLayer(); }
+function banner(kind, icon, text, action){
+  return `<div class="banner ${kind}">${ico(icon, 'ico-18')}<div class="bt">${text}</div>${action ? `<button class="ba" data-act="${action.act}">${esc(action.label)}</button>` : ''}</div>`;
+}
+function topBanner(){
+  if (S.storage.readonly) return banner('warn', 'lock', '只读模式：可用空间低于 300MB，暂不能写入文件。', {label:'清理', act:'goStorage'});
+  if (S.storage.low || S.storage.free < 1024) return banner('danger', 'warn', `可用空间不足 1GB（${fmtMB(S.storage.free)}），发送已被拦截。`, {label:'清理', act:'goStorage'});
+  if (S.engine.status === 'failed') return banner('danger', 'error', `引擎异常：${esc(S.engine.reason || '运行时进程退出')}`, {label:'查看', act:'engine'});
+  if (S.offline) return banner('warn', 'offline', '当前离线，模型不可用，历史消息仍可查看。', {label:'重试', act:'retryNet'});
+  if (S.idle) return `<div class="banner warn">${ico('clock','ico-18')}<div class="bt">已 5 分钟无任务，引擎将在 2 分钟后休眠以省电。</div><button class="ba" data-act="keepAwake">保持运行</button></div>`;
+  return '';
+}
+const fmtMB = mb => mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB';
+const modelName = id => (MODELS.find(m => m.id === id) || MODELS[0]).name;
+function selModel(){ return S.model.tab === 'account' ? S.model.accountModel : (S.model.byok.models[0] || ''); }
+
+/* ---- 路由 ---- */
+function go(route, opts = {}){
+  if (!opts.keepTimers && (route !== 'prepare' || !S.prep.running)) { /* 保活引擎与对话计时 */ }
+  S.history.push(S.route);
+  if (S.history.length > 30) S.history.shift();
+  S.route = route;
+  S.ui.dialog = null; S.ui.sheet = null; S.ui.draft = false;
+  render();
+}
+function replace(route){ S.route = route; S.ui.dialog = null; S.ui.sheet = null; render(); }
+function back(){
+  const prev = S.history.pop();
+  S.route = prev || 'home';
+  render();
+}
+function render(){
+  const host = $('#screen');
+  if (!host) return;
+  const v = views[S.route] || views.home;
+  host.innerHTML = v();
+  $('#stageLabel').textContent = stageName[S.route] || S.route;
+  renderLayer();
+  afterRender();
+  updateDump();
+}
+function afterRender(){
+  if (S.route === 'chat' && S.chat.autoscroll) {
+    const c = $('.content'); if (c) c.scrollTop = c.scrollHeight;
+  }
+  const ta = $('.cm-ta'); if (ta && S.route === 'chat') { ta.value = S.chat.draft; autoGrow(ta); }
+}
+function updateDump(){
+  const el = $('#stateDump'); if (!el) return;
+  el.innerHTML = [
+    `route  ${S.route}`,
+    `engine ${S.engine.status}${S.engine.status === 'starting' ? ' ' + Math.round(S.engine.progress) + '%' : ''}`,
+    `model  ${S.model.tab} · ${selModel() || '未配置'}`,
+    `turn   ${S.chat.streaming ? 'streaming' : 'idle'} · queue ${S.chat.queue.length}`,
+    `space  ${fmtMB(S.storage.free)}${S.storage.readonly ? ' · readonly' : ''}`,
+    `net    ${S.offline ? 'offline' : 'online'}`
+  ].join('<br>');
+}
+
+/* ============================================================
+   页面视图
+   ============================================================ */
+const views = {};
+
+/* ---------- 01 首启引导 ---------- */
+views.intro = () => `
+  ${bar({noLeft:true, plain:true, title:'', right:`<span class="tag plain mono" style="margin-right:8px">1 / 4</span>`})}
+  <div class="content">
+    <div class="pad-20">
+      <div class="brandmark">${ico('dns', 'ico-24')}</div>
+      <h1 class="onb-title">在手机上<br>运行 ZCode</h1>
+      <div class="onb-sub">无需电脑，运行时随安装包内置；会话与文件全部留在本机。</div>
+      <div style="height:28px"></div>
+      <div class="point"><div class="pi">${ico('download','ico-18')}</div><div><div class="pt">侧载安装</div><div class="ps">不经过应用商店，由你确认安装来源</div></div></div>
+      <div class="point"><div class="pi">${ico('lock','ico-18')}</div><div><div class="pt">数据只在本机</div><div class="ps">会话、工作区不上传；卸载即删除</div></div></div>
+      <div class="point"><div class="pi">${ico('storage','ico-18')}</div><div><div class="pt">约占 300MB</div><div class="ps">安装包 86MB，解包后约 300MB</div></div></div>
+    </div>
+  </div>
+  <div class="foot-action">
+    <button class="btn primary block" data-act="toPerm">继续</button>
+    <div class="hint">已安装 ZCode 桌面端？本机版是独立应用，数据不互通</div>
+  </div>`;
+
+/* ---------- 01b 权限说明 ---------- */
+views.permIntro = () => `${bar({back:true, title:'权限说明', plain:true, right:`<span class="tag plain mono" style="margin-right:8px">2 / 4</span>`})}
+  <div class="content"><div class="pad-20">
+    <h1 class="onb-title" style="font-size:24px;line-height:32px">需要这些权限</h1>
+    <p class="card-sec" style="margin-top:8px">都只在需要时申请；拒绝必需权限会导致对应功能不可用，可稍后在系统设置中修改。</p>
+    <div class="checklist" style="margin-top:20px">
+      <div class="chk-row">
+        <div class="ci" style="color:var(--text-2)">${ico('folder')}</div>
+        <div class="cm"><div class="ct">本地文件</div><div class="cs">读写工作区与会话附件，仅在本机处理</div></div>
+        <span class="tag">必需</span>
+      </div>
+      <div class="chk-row">
+        <div class="ci" style="color:var(--text-2)">${ico('wifi')}</div>
+        <div class="cm"><div class="ct">网络</div><div class="cs">模型请求、检查更新与重装运行时</div></div>
+        <span class="tag">必需</span>
+      </div>
+      <div class="chk-row">
+        <div class="ci" style="color:var(--text-2)">${ico('info')}</div>
+        <div class="cm"><div class="ct">通知</div><div class="cs">审批与回合完成提醒，可稍后开启</div></div>
+        <span class="tag">可选</span>
+      </div>
+    </div>
+    <div class="tipbox" style="margin-top:16px">${ico('lock','ico-16')} 不授予存储权限将无法创建工作区；通知权限不影响核心功能。</div>
+  </div></div>
+  <div class="foot-action">
+    <button class="btn primary block" data-act="toDevice">允许并继续</button>
+    <div class="hint">权限用途与系统设置保持一致，可在设置 › 权限中查看</div>
+  </div>`;
+
+/* ---------- 02 设备检查 ---------- */
+function deviceChecks(){
+  return [
+    {k:'Android 版本', v:'Android 14 · API 34', ok:true, note:'需要 Android 10 及以上'},
+    {k:'CPU 架构', v:'arm64-v8a', ok:true, note:'需要 64 位 ARM 设备'},
+    {k:'可用空间', v:S.device.fail ? '820 MB' : '23.4 GB', ok:!S.device.fail, warn:false, note:S.device.fail ? '可用 820MB，需要 2GB' : '需要 2GB 以上'},
+    {k:'内存', v:'8 GB', ok:true, note:'低于 4GB 会提示性能风险'}
+  ];
+}
+views.device = () => {
+  const checks = S.device.ran ? deviceChecks() : null;
+  const blocking = checks && checks.some(c => !c.ok);
+  return `${bar({back:true, title:'检查这台设备', plain:true, right:`<span class="tag plain mono" style="margin-right:8px">3 / 4</span>`})}
+  <div class="content"><div class="pad-20">
+    <p class="card-sec" style="margin:0 0 16px">本机引擎对系统有最低要求。检查只读取系统信息，不会上传。</p>
+    <div class="checklist">
+      ${checks ? checks.map(c => `
+        <div class="chk-row">
+          <div class="ci" style="color:${c.ok ? 'var(--success)' : (c.warn ? 'var(--warning)' : 'var(--danger)')}">${c.ok ? ico('check') : (c.warn ? ico('warn') : ico('error'))}</div>
+          <div class="cm"><div class="ct">${c.k}</div><div class="cs ${c.ok ? '' : (c.warn ? 'warn' : 'fail')}">${c.note}</div></div>
+          <div class="cv">${c.v}</div>
+          ${!c.ok && !c.warn ? `<button class="btn ghost xs" data-act="freeSpace">清理</button>` : ''}
+        </div>`).join('') : `
+        ${['Android 版本','CPU 架构','可用空间','内存'].map(k => `<div class="chk-row"><div class="ci"><span class="ring-lg" style="color:var(--accent)"></span></div><div class="cm"><div class="ct">${k}</div><div class="cs">检查中…</div></div></div>`).join('')}`}
+    </div>
+    <div class="tipbox" style="margin-top:16px">${ico('info','ico-16')} 空间低于 1GB 将无法继续；低于 2GB 可以继续但会在首页提示清理。</div>
+    <button class="btn ghost xs" data-act="toggleDeviceFail" style="margin-top:12px">${S.device.fail ? '恢复为设备通过' : '模拟空间不足'}</button>
+  </div></div>
+  <div class="foot-action">
+    <div class="btnrow">
+      <button class="btn secondary" data-act="recheck" ${!checks ? 'disabled' : ''}>重新检查</button>
+      <button class="btn primary" data-act="prepStart" ${blocking ? 'disabled' : ''}>继续</button>
+    </div>
+    <div class="hint">${blocking ? '处理空间问题后可重新检查' : '下一步准备运行时，全程不联网'}</div>
+  </div>`;
+};
+
+/* ---------- 03 运行时准备 ---------- */
+function prepStepData(){
+  const p = S.prep.pct;
+  const ranges = [[0, 28, '校验安装包'], [28, 82, '解包运行时'], [82, 100, '初始化环境']];
+  return ranges.map(([a, b, name], i) => {
+    let pct = clamp((p - a) / (b - a) * 100, 0, 100);
+    if (p <= a) pct = 0;
+    if (p >= b) pct = 100;
+    return {name, pct, state: p >= b ? 'done' : (p > a ? 'cur' : 'todo')};
+  });
+}
+views.prepare = () => {
+  const steps = prepStepData();
+  const pct = Math.round(S.prep.pct);
+  const cur = steps.find(s => s.state === 'cur') || steps[steps.length - 1];
+  return `${bar({back:true, title:'准备运行时', plain:true, right:`<span class="tag plain mono" style="margin-right:8px">4 / 4</span>`})}
+  <div class="content"><div class="pad-20">
+    <div class="card-sec" style="margin-bottom:16px">校验 → 解包 → 初始化 · 全程不联网</div>
+    <div class="progress-head"><div class="pct">${pct}%</div><div class="lbl">${S.prep.failed ? '解包失败' : (cur.state === 'cur' ? cur.name : '已完成')}<br><span class="mono">已写入 ${Math.round(300 * pct / 100)}MB / 300MB</span></div></div>
+    <div class="progress" style="margin:12px 0 20px"><i style="width:${pct}%${S.prep.failed ? ';background:var(--danger)' : ''}"></i></div>
+    <div class="steps">
+      ${steps.map(s => `
+        <div class="step ${s.state}">
+          <div class="st">${s.state === 'done' ? ico('check', 'ico-18') : (s.state === 'cur' ? (S.prep.failed ? ico('error','ico-18') : (S.prep.paused ? ico('lock','ico-18') : '<span class="ring"></span>')) : `<span style="width:16px;height:16px;border:1.5px solid var(--border-strong);border-radius:50%;display:block"></span>`)}</div>
+          <div class="nm" style="${s.state === 'cur' && S.prep.failed ? 'color:var(--danger)' : ''}">${s.name}${s.state === 'cur' && S.prep.paused ? ' · 已暂停' : ''}</div>
+          <div class="pc">${Math.round(s.pct)}%</div>
+        </div>
+        ${s.state === 'cur' && !S.prep.failed ? `<div class="stepbar"><i style="width:${s.pct}%"></i></div>` : ''}
+      `).join('')}
+    </div>
+    ${S.prep.failed ? `<div class="fail" style="margin-top:16px"><div class="t">${ico('error','ico-16')}解包失败</div><div class="s">写入 /data/app/zmo/runtime 时空间不足（需要 214MB）。</div><div class="a"><button data-act="prepRetry">重试本步</button><button data-act="goStorage">清理空间</button></div></div>` : ''}
+    ${S.prep.paused ? `<div class="banner warn" style="margin:16px 0 0">${ico('info','ico-18')}<div class="bt">已暂停 · 回到应用后继续，不会重复解包。</div></div>` : ''}
+    <div class="tipbox" style="margin-top:20px">解包后约占 300MB，安装包 86MB；准备期间请保持应用在前台，切后台会暂停。</div>
+    <button class="btn ghost xs" data-act="prepFail" style="margin-top:8px">模拟写入失败</button>
+  </div></div>
+  <div class="foot-action">
+    ${S.prep.failed
+      ? `<button class="btn primary block" data-act="prepRetry">重试本步</button><div class="hint">仍失败可清理空间或重新安装 APK</div>`
+      : `<button class="btn secondary block" data-act="prepToggle">${S.prep.paused ? '继续准备' : '暂停'}</button><div class="hint">${S.prep.paused ? '暂停中不会消耗电量' : '可随时暂停，进度会保留'}</div>`}
+  </div>`;
+};
+
+/* ---------- 04 工作区初始化 ---------- */
+views.workspace = () => {
+  const pct = Math.round(S.ws.pct);
+  return `${bar({title:'工作区', plain:true})}
+  <div class="content"><div class="pad-20">
+    <h1 class="onb-title" style="font-size:24px;line-height:32px">初始化工作区</h1>
+    <p class="card-sec" style="margin-top:8px">在应用私有目录创建工作区，并写入默认忽略规则。</p>
+    <div class="progress-head" style="margin-top:28px"><div class="pct">${pct}%</div><div class="lbl">/data/app/zmo/workspace</div></div>
+    <div class="progress" style="margin-top:12px"><i style="width:${pct}%"></i></div>
+    <div class="steps" style="margin-top:16px">
+      <div class="step ${pct >= 30 ? 'done' : 'cur'}"><div class="st">${pct >= 30 ? ico('check','ico-18') : '<span class="ring"></span>'}</div><div class="nm">创建目录</div><div class="pc">${pct >= 30 ? '100' : Math.round(pct / 30 * 100)}%</div></div>
+      <div class="step ${pct >= 70 ? 'done' : (pct >= 30 ? 'cur' : '')}"><div class="st">${pct >= 70 ? ico('check','ico-18') : (pct >= 30 ? '<span class="ring"></span>' : `<span style="width:16px;height:16px;border:1.5px solid var(--border-strong);border-radius:50%;display:block"></span>`)}</div><div class="nm">写入默认规则</div><div class="pc">${pct >= 70 ? '100' : (pct >= 30 ? Math.round((pct - 30) / 40 * 100) : 0)}%</div></div>
+      <div class="step ${pct >= 100 ? 'done' : (pct >= 70 ? 'cur' : '')}"><div class="st">${pct >= 100 ? ico('check','ico-18') : (pct >= 70 ? '<span class="ring"></span>' : `<span style="width:16px;height:16px;border:1.5px solid var(--border-strong);border-radius:50%;display:block"></span>`)}</div><div class="nm">校验权限</div><div class="pc">${pct >= 100 ? '100' : (pct >= 70 ? Math.round((pct - 70) / 30 * 100) : 0)}%</div></div>
+    </div>
+  </div></div>
+  <div class="foot-action"><button class="btn primary block" data-act="wsSkip">跳过（使用默认工作区）</button></div>`;
+};
+
+/* ---------- 05 模型配置 ---------- */
+views.model = () => {
+  const m = S.model;
+  const byokReady = m.byok.base && m.byok.key && m.byok.models.length;
+  const canSave = m.tab === 'account' ? m.loggedIn : !!byokReady;
+  const acct = m.auth === 'waiting'
+    ? `<div class="card">
+        <div class="card-h">${ico('link')}<div class="ttl">等待浏览器授权</div><span class="ring-lg" style="color:var(--accent)"></span></div>
+        <div class="card-sec">已打开浏览器，请在网页中确认登录。授权链接 5 分钟内有效。</div>
+        <div class="tipbox" style="margin-top:12px">如果没有自动跳转，可重新获取授权链接；取消不会影响已保存的配置。</div>
+        <div class="btnrow" style="margin-top:14px">
+          <button class="btn secondary" data-act="relogin">重新获取链接</button>
+          <button class="btn ghost" data-act="cancelLogin">取消</button>
+        </div>
+        <button class="btn ghost block xs" style="margin-top:8px" data-act="loginSuccess">模拟浏览器授权成功</button>
+      </div>`
+    : !m.loggedIn
+    ? `<div class="card">
+        <div class="card-h">${ico('person')}<div class="ttl">ZCode 账号</div><span class="tag">未登录</span></div>
+        <div class="card-sec">登录后使用账号内的模型；也可以改用自带 Key，两种方式只有一种生效。</div>
+        <button class="btn primary block" style="margin-top:14px" data-act="login">登录 ZCode</button>
+        <div class="hint" style="font-size:12px;color:var(--text-3);margin-top:8px;text-align:center">浏览器授权 · 链接 5 分钟有效</div>
+      </div>`
+    : `<div class="card">
+        <div class="card-h">${ico('person')}<div class="ttl">Zcoder_42</div><span class="tag success">已登录</span></div>
+        <div class="card-sec">默认模型 ${modelName(m.accountModel)} · 登录方式为浏览器授权</div>
+        <div class="btnrow" style="margin-top:14px">
+          <button class="btn secondary sm" data-act="relogin">重新登录</button>
+          <button class="btn danger sm" data-act="logout">退出登录</button>
+        </div>
+      </div>
+      <div class="group-label" style="padding-left:4px">账号可用模型</div>
+      <div class="rowlist">
+        ${MODELS.map(x => `<button class="row" data-act="pickAccountModel" data-id="${x.id}">
+          <div class="main"><div class="t">${x.name}</div><div class="s">${x.vendor} · ${x.ctx}</div></div>
+          ${m.accountModel === x.id ? `<span style="color:var(--accent)">${ico('check')}</span>` : ''}
+        </button>`).join('')}
+      </div>
+      <div class="tipbox" style="margin-top:12px">已登录账号下共 ${MODELS.length} 个可用模型；引擎运行中切换会重启引擎。</div>`;
+  const byok = `
+    <div class="card">
+      <div class="field"><label>Base URL</label><input class="inp mono" data-bind="byok.base" value="${esc(m.byok.base)}" placeholder="https://api.example.com/v1"></div>
+      <div class="field"><label>API Key</label><input class="inp mono" type="password" data-bind="byok.key" value="${esc(m.byok.key)}" placeholder="sk-…（保存后不回显）"></div>
+      <div class="field"><label>供应商名称（可选）</label><input class="inp" data-bind="byok.vendor" value="${esc(m.byok.vendor)}" placeholder="例如：公司网关"></div>
+      <div class="field"><label>协议类型</label>
+        <div class="seg">${['OpenAI 兼容','Anthropic 兼容'].map(p => `<button class="${m.byok.protocol === p ? 'on' : ''}" data-act="pickProtocol" data-v="${p}">${p}</button>`).join('')}</div>
+      </div>
+    </div>
+    <div class="group-label" style="padding-left:4px">模型</div>
+    <div class="rowlist">
+      ${m.byok.models.map(id => `<div class="row"><div class="main"><div class="t mono" style="font-size:14px">${esc(id)}</div><div class="s">${MODELS.find(x => x.id === id)?.name || '自定义模型'}</div></div>
+        <button class="iconbtn" data-act="delByokModel" data-id="${esc(id)}" aria-label="删除模型">${ico('trash','ico-18')}</button></div>`).join('') || `<div class="row"><div class="main"><div class="s">还没有模型，添加一个模型 ID</div></div></div>`}
+    </div>
+    <div class="split" style="margin-top:10px;gap:8px">
+      <input class="inp mono" id="byokModelInput" placeholder="模型 ID，例如 zcode-large" style="flex:1;height:40px">
+      <button class="btn secondary sm" data-act="addByokModel">添加</button>
+    </div>
+    ${m.byok.test === 'testing' ? `<div class="tipbox" style="margin-top:12px">${ico('refresh','ico-16')} 正在请求 /models…</div>` : ''}
+    ${m.byok.test === 'ok' ? `<div class="card" style="margin-top:12px;background:var(--success-bg);border-color:transparent;color:var(--success);padding:12px"><div style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600">${ico('check','ico-16')} 连通正常</div><div class="mono" style="font-size:11.5px;margin-top:4px;opacity:.9">GET /models · HTTP 200 · 312ms</div></div>` : ''}
+    ${m.byok.test === 'fail' ? `<div class="card" style="margin-top:12px;background:var(--danger-bg);border-color:transparent;color:var(--danger);padding:12px"><div style="display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600">${ico('error','ico-16')} 连接失败</div><div style="font-size:12px;margin-top:4px;line-height:18px">${esc(m.byok.msg)}</div><div style="margin-top:8px"><button class="btn xs" style="background:color-mix(in srgb,var(--danger) 12%,transparent);color:var(--danger)" data-act="testByok">重试</button></div></div>` : ''}
+    <div class="btnrow" style="margin-top:12px">
+      <button class="btn secondary" data-act="testByok">测试连接</button>
+      <button class="btn ghost" data-act="test401">模拟 401</button>
+      <button class="btn ghost" data-act="testNet">模拟网络失败</button>
+    </div>
+    <div class="tipbox" style="margin-top:12px">保存后自动重启引擎；Key 存系统安全存储，界面不会回显已保存的 Key。</div>`;
+  return `${bar({back:true, title:'模型', right:`${m.tab === 'byok' ? `<button class="btn ghost sm" data-act="saveModel" ${canSave ? '' : 'disabled'}>保存</button>` : ''}`})}
+  ${topBanner()}
+  <div class="content"><div class="pad">
+    <div class="seg" style="margin-bottom:16px">
+      <button class="${m.tab === 'account' ? 'on' : ''}" data-act="tabAccount">ZCode 账号</button>
+      <button class="${m.tab === 'byok' ? 'on' : ''}" data-act="tabByok">自带 Key</button>
+    </div>
+    <div class="stack">${m.tab === 'account' ? acct : byok}</div>
+    ${S.engine.status === 'stopped' || S.engine.status === 'notReady' ? `<div class="tipbox" style="margin-top:16px">引擎未运行，模型列表仍可浏览；保存后会尝试启动引擎。</div>` : ''}
+  </div></div>
+  <div class="foot-action">
+    <button class="btn primary block" data-act="saveModel" ${canSave ? '' : 'disabled'}>${m.tab === 'account' ? '保存并生效' : '保存并生效'}</button>
+    <div class="hint">${canSave ? '保存后仅影响新消息' : (m.tab === 'account' ? '先登录获取账号模型' : '填写 Base URL 与 API Key 后可保存')}</div>
+  </div>`;
+};
+
+/* ---------- 06 首页 ---------- */
+views.modelSettings = views.model;
+function engineCard(){
+  const e = S.engine;
+  const st = {notReady:'未准备', starting:'启动中', ready:'运行中', stopped:'已停止', failed:'异常', restarting:'重启中'}[e.status];
+  const desc = e.status === 'ready' ? '本机运行时已就绪，可发送消息。'
+    : e.status === 'starting' || e.status === 'restarting' ? '正在分配端口并加载运行时…'
+    : e.status === 'stopped' ? '引擎未运行，历史可浏览，发送需先启动。'
+    : e.status === 'failed' ? (e.reason || '运行时进程异常退出。')
+    : '运行时尚未准备，先完成首启准备。';
+  const up = e.status === 'ready' && e.startedAt ? Math.max(1, Math.round((Date.now() - e.startedAt) / 60000)) + ' 分钟' : '—';
+  let acts = '';
+  if (e.status === 'ready') acts = `<button class="btn danger sm" data-act="engineStop">停止</button><button class="btn secondary sm" data-act="engineRestart">重启</button>`;
+  else if (e.status === 'starting' || e.status === 'restarting') acts = `<button class="btn ghost sm" data-act="engine">查看进度</button>`;
+  else if (e.status === 'failed') acts = `<button class="btn primary sm" data-act="engineStart">重新启动</button><button class="btn ghost sm" data-act="goRescue">进入救援</button>`;
+  else if (e.status === 'stopped') acts = `<button class="btn primary sm" data-act="engineStart">启动引擎</button><button class="btn ghost sm" data-act="engineLogs">查看日志</button>`;
+  else acts = `<button class="btn primary sm" data-act="goDevice">开始准备</button>`;
+  return `<div class="card">
+    <div class="card-h">${ico('dns')}<div class="ttl">本机引擎</div><span class="card-h r" style="font-size:13px">${st}</span></div>
+    <div class="card-title-lg">${st}</div>
+    <div class="card-sec" style="margin-top:4px">${esc(desc)}</div>
+    ${e.status === 'starting' || e.status === 'restarting' ? `
+      <div class="progress" style="margin-top:12px"><i style="width:${e.progress}%"></i></div>
+      <div class="split" style="margin-top:6px"><span class="card-sec" style="font-size:12px">${e.progress < 35 ? '分配端口' : e.progress < 75 ? '加载运行时' : '探测健康状态'}</span><span class="mono" style="margin-left:auto;font-size:12px;color:var(--text-2)">${Math.round(e.progress)}%</span></div>` : ''}
+    <div class="metrics">
+      <div class="metric"><div class="k">运行时长</div><div class="v">${up}</div></div>
+      <div class="metric"><div class="k">运行时</div><div class="v">${e.runtime}</div></div>
+      <div class="metric"><div class="k">端口</div><div class="v">${e.status === 'ready' ? ':' + e.port : '—'}</div></div>
+    </div>
+    <div class="split" style="margin-top:12px"><span class="tag mono">${e.release} · arm64</span><span style="margin-left:auto;display:flex;gap:8px">${acts}</span></div>
+  </div>`;
+}
+function modelCard(){
+  const configured = S.model.loggedIn || S.model.byok.key;
+  const mid = selModel();
+  if (!configured) return `<div class="card tap" data-act="goModel">
+    <div class="card-h">${ico('tune')}<div class="ttl">模型</div><span class="tag warn">未配置</span></div>
+    <div class="card-sec">还没有可用的模型，配置后即可开始对话。</div>
+    <div class="btnrow" style="margin-top:12px"><span class="btn primary sm" style="flex:0 0 auto">配置模型</span></div>
+  </div>`;
+  return `<div class="card tap" data-act="goModel">
+    <div class="card-h">${ico('tune')}<div class="ttl">模型</div><span class="tag ${S.model.tab === 'account' ? 'accent' : ''}">${S.model.tab === 'account' ? '账号' : 'BYOK'}</span></div>
+    <div class="split"><div><div style="font-size:15px;font-weight:500">${modelName(mid)}</div><div class="mono" style="font-size:12px;color:var(--text-3);margin-top:2px">${esc(mid)}</div></div><span style="margin-left:auto;color:var(--text-3)">${ico('right','ico-16')}</span></div>
+  </div>`;
+}
+views.home = () => {
+  const s = S.sessions.filter(x => !x.archived);
+  const last = s[0];
+  return `${bar({title:'ZCode', right: capsule() + iconBtn('newChat', 'addc', '新对话')})}
+  ${topBanner()}
+  <div class="content"><div class="pad">
+    <div class="stack">
+      ${engineCard()}
+      <div class="split" style="margin:4px 2px 0"><span class="group-label" style="padding:0">继续工作</span><button class="btn ghost xs" style="margin-left:auto" data-act="goSessions">全部会话</button></div>
+      ${last ? `<div class="card tap" data-act="openLast">
+        <div class="split"><div style="min-width:0"><div class="t" style="font-size:15px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(last.title)}</div>
+        <div class="s" style="font-size:12px;color:var(--text-3);margin-top:2px">${esc(last.time)} · ${modelName(last.model)} · ${esc(last.preview)}</div></div>
+        <span style="margin-left:auto;color:var(--text-3)">${ico('right','ico-16')}</span></div>
+      </div>` : `<div class="card"><div class="empty" style="padding:16px 8px 8px">
+        <div class="fig">${ico('forum')}</div><div class="t">还没有会话</div><div class="s">发出第一条消息后会出现在这里</div>
+        <button class="btn secondary sm a" data-act="newChat">新建对话</button>
+      </div></div>`}
+      ${modelCard()}
+      <div class="rowlist" style="margin-top:2px">
+        <button class="row" data-act="engine"><div class="lead">${ico('dns','ico-18')}</div><div class="main"><div class="t">引擎详情</div><div class="s">端口、运行时与诊断</div></div><div class="rt">${({ready:'运行中',starting:'启动中',stopped:'已停止',failed:'异常',notReady:'未准备',restarting:'重启中'})[S.engine.status]}${ico('right','ico-16')}</div></button>
+        <button class="row" data-act="goStorage"><div class="lead">${ico('storage','ico-18')}</div><div class="main"><div class="t">存储与空间</div></div><div class="rt">${fmtMB(S.storage.free)} 可用${ico('right','ico-16')}</div></button>
+        <button class="row" data-act="goSettings"><div class="lead">${ico('settings','ico-18')}</div><div class="main"><div class="t">设置</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+      </div>
+      ${S.engine.status === 'ready' ? `<button class="btn ghost block" style="margin-top:12px" data-act="engineCrash">模拟引擎崩溃（自动重启）</button>` : ''}
+      <div class="spacer"></div>
+    </div>
+  </div></div>`;
+};
+
+/* ---------- 07 会话列表 ---------- */
+function sessionStatusMeta(x){
+  if (x.status === 'running') return {dot:'var(--success)', sub:`运行中 · 第 3 步 · ${x.preview}`};
+  if (x.status === 'pending') return {dot:'var(--warning)', sub:`待确认 1 · ${x.preview}`};
+  if (x.status === 'interrupted') return {dot:'var(--danger)', sub:'上次运行中断 · 可重发'};
+  return {dot:'transparent', sub:`${x.time} · ${modelName(x.model)} · ${x.preview}`};
+}
+function counts(){
+  const live = S.sessions.filter(x => !x.archived);
+  return {
+    all: live.length,
+    running: live.filter(x => x.status === 'running').length,
+    pending: live.filter(x => x.status === 'pending').length,
+    unread: live.reduce((n, x) => n + (x.unread || 0), 0)
+  };
+}
+function sessionRow(x){
+  const m = sessionStatusMeta(x);
+  return `<button class="row h72" data-act="openSession" data-id="${x.id}">
+    <span style="width:6px;height:6px;border-radius:50%;background:${m.dot};flex:0 0 6px;margin-left:2px" class="${x.status === 'running' ? 'pulse' : ''}"></span>
+    <div class="main"><div class="t">${esc(x.title)}</div><div class="s">${esc(m.sub)}</div></div>
+    ${x.unread ? `<span class="tag accent mono">${x.unread}</span>` : ''}
+    <span class="iconbtn" data-act="sessionMenu" data-id="${x.id}" role="button" aria-label="更多操作">${ico('more')}</span>
+  </button>`;
+}
+views.sessions = () => {
+  const c = counts();
+  const live = S.sessions.filter(x => !x.archived);
+  const filtered = live.filter(x => {
+    if (S.filter === 'running' && x.status !== 'running') return false;
+    if (S.filter === 'pending' && x.status !== 'pending') return false;
+    if (S.filter === 'unread' && !x.unread) return false;
+    if (S.search && !x.title.toLowerCase().includes(S.search.toLowerCase())) return false;
+    return true;
+  });
+  const pinned = filtered.filter(x => x.pinned);
+  const rest = filtered.filter(x => !x.pinned);
+  const list = `
+    ${pinned.length ? `<div class="group-label">${ico('pin','ico-16')} 置顶</div><div class="rowlist">${pinned.map(sessionRow).join('')}</div>` : ''}
+    ${rest.length ? `<div class="group-label">最近</div><div class="rowlist">${rest.map(sessionRow).join('')}</div>` : ''}
+    ${!filtered.length ? `<div class="empty"><div class="fig">${ico('search')}</div><div class="t">没有${S.search ? '匹配的会话' : '待处理的会话'}</div><div class="s">${S.search ? '换个关键词，或新建一个会话' : '当前过滤条件下暂无事可做'}</div>
+      <button class="btn ghost a" data-act="newChat">新建会话</button></div>` : ''}`;
+  const isEmpty = !live.length;
+  return `${bar({back:true, title:'会话', right: iconBtn('toggleSearch','search','搜索') + iconBtn('newChat','addc','新对话')})}
+  ${topBanner()}
+  <div class="content">
+    ${S.searchOpen ? `<div style="padding:8px 16px 0"><div style="position:relative">
+      <span style="position:absolute;left:12px;top:12px;color:var(--text-3)">${ico('search','ico-18')}</span>
+      <input class="inp" id="sessionSearch" value="${esc(S.search)}" placeholder="搜索会话标题" style="height:44px;border-radius:999px;padding:0 40px 0 38px;background:var(--bg-subtle)">
+      ${S.search ? `<button class="iconbtn" data-act="clearSearch" style="position:absolute;right:2px;top:2px;width:40px;height:40px" aria-label="清除">${ico('close','ico-18')}</button>` : ''}
+    </div></div>` : ''}
+    <div style="height:8px"></div>
+    <div class="chiprow">
+      ${[['all','全部',c.all],['running','运行中',c.running],['pending','待处理',c.pending],['unread','未读',c.unread]].map(([k,label,n]) => `<button class="chip ${S.filter === k ? 'on' : ''}" data-act="filter" data-v="${k}">${label}<span class="n">${n}</span></button>`).join('')}
+    </div>
+    ${isEmpty ? `<div class="empty" style="padding-top:56px"><div class="fig">${ico('forum')}</div><div class="t">还没有会话</div><div class="s">发出第一条消息后才会出现在这里</div><button class="btn primary a" data-act="newChat">新对话</button></div>` : `<div class="pad" style="padding-top:4px">${list}</div>`}
+    <div class="spacer"></div>
+  </div>
+  <div style="flex:0 0 auto;border-top:1px solid var(--border);background:var(--surface);padding:4px 12px 8px">
+    <button class="row" data-act="goSettings"><div class="lead">${ico('settings','ico-18')}</div><div class="main"><div class="t">设置</div></div><div class="rt">${S.offline ? '离线' : ''}${ico('right','ico-16')}</div></button>
+  </div>`;
+};
+
+/* ---------- 08 对话流 ---------- */
+function mdInline(t){
+  return esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+function renderMsg(m, i){
+  if (m.t === 'user') return `<div class="m-user"><div class="bub">${esc(m.text)}</div><div class="tm">${esc(m.time || '')}</div></div>`;
+  if (m.t === 'ai') return `<div class="m-ai">${m.text.split('\n\n').filter(Boolean).map(p => `<p>${mdInline(p)}</p>`).join('')}${m.streaming ? '<span class="tag accent" style="height:20px">输出中…</span>' : ''}</div>`;
+  if (m.t === 'think') return `<div class="think ${m.open ? 'open' : ''}" data-i="${i}">
+    <button class="think-h" data-act="toggleThink" data-i="${i}">${ico('brain','ico-18')}<span>思考 ${m.sec || 12} 秒</span>${m.streaming ? '<span class="dt pulse" style="width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:2px"></span>' : ''}<span class="arw">${ico('down','ico-16')}</span></button>
+    <div class="think-b">${esc(m.text)}</div></div>`;
+  if (m.t === 'tool') return `<div class="tool ${m.open ? 'open' : ''}" data-i="${i}">
+    <button class="tool-h" data-act="toggleTool" data-i="${i}">${ico('terminal','ico-18')}<span>Bash</span><span class="arg">${esc(m.arg)}</span><span class="ad">${m.waiting ? '<span style="color:var(--warning)">待确认</span>' : m.running ? '<span class="ring-lg" style="color:var(--accent)"></span>' : `<span class="p">+${m.plus}</span> <span class="m">−${m.minus}</span>`}</span><span class="arw">${ico('down','ico-14')}</span></button>
+    <div class="tool-out">${esc(m.out)}</div></div>`;
+  if (m.t === 'diff') return `<div class="diff">
+    <div class="diff-h">${ico('diff','ico-18')}改动了 ${m.files.length} 个文件<span class="ad"><span class="p">+${m.files.reduce((n,f)=>n+f.add,0)}</span> <span class="m">−${m.files.reduce((n,f)=>n+f.del,0)}</span></span></div>
+    ${m.files.map(f => `<div class="diff-row">${ico('file','ico-16')}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.p)}</span><span class="ad"><span class="p">+${f.add}</span> <span class="m">−${f.del}</span></span></div>`).join('')}
+    <button class="more" data-act="viewDiff">查看改动 ${ico('right','ico-14')}</button>
+  </div>`;
+  if (m.t === 'summary') return `<div class="summary">${ico('check','ico-16')}<span>${esc(m.text)}</span><button class="tag" data-act="copySummary">${ico('copy','ico-14')}复制摘要</button></div>`;
+  if (m.t === 'fail') return `<div class="fail"><div class="t">${ico('error','ico-16')}${esc(m.title)}</div><div class="s">${esc(m.text)}</div><div class="a">${m.retry ? `<button data-act="retrySend">重试</button>` : ''}</div></div>`;
+  if (m.t === 'interrupt') return `<div class="interrupt">
+    <div class="t">${ico('warn','ico-16')}已中断</div>
+    <div class="s">${esc(m.text || '引擎重启后无法续跑；重新发送会作为新消息处理，已产出的内容保留。')}</div>
+    <div class="a"><button class="btn secondary sm" data-act="retrySend">重新发送</button></div></div>`;
+  return '';
+}
+function renderApproval(){
+  const a = S.approval; if (!a) return '';
+  const done = a.status && a.status !== 'pending' && a.status !== 'processing';
+  const label = {allowed:'允许一次', session:'本会话允许', denied:'已拒绝'}[a.status] || '';
+  return `<div class="acard ${done ? 'done' : ''}">
+    <div class="ah">${ico('verified','ico-18')}<div class="t">需要你的确认</div><span class="tag">${esc(a.tool)}</span></div>
+    <div class="cmd">${esc(a.cmd)}</div>
+    <div class="meta">影响范围：本会话工作区 · 由 Agent 发起</div>
+    ${a.tool === 'Bash' ? `<div class="meta strong">此操作仍需逐次确认</div>` : ''}
+    ${done ? `<div class="receipt ${a.status === 'denied' ? '' : 'ok'}">${a.status === 'denied' ? '✕' : '✓'} ${esc(label)} · ${esc(a.time || '14:32')}</div>`
+      : `<div class="acts">
+        <button class="btn danger" data-act="approve" data-v="denied" ${a.status === 'processing' ? 'disabled' : ''}>拒绝</button>
+        <button class="btn secondary" data-act="approve" data-v="session" ${a.status === 'processing' ? 'disabled' : ''}>${a.status === 'processing' ? '处理中' : '本会话允许'}</button>
+        <button class="btn primary" data-act="approve" data-v="allowed" ${a.status === 'processing' ? 'disabled' : ''}>允许一次</button>
+      </div>`}
+  </div>`;
+}
+function renderQuestion(){
+  const q = S.question; if (!q) return '';
+  if (q.answered) return `<div class="qcard"><div class="qdone">${ico('check','ico-16')}已回答：${esc(q.answered)} · ${esc(q.time || '14:33')}</div></div>`;
+  return `<div class="qcard">
+    <div class="qs">Agent 需要你选择</div>
+    <div class="qt">${esc(q.text)}</div>
+    ${q.options.map((o, i) => `<button class="qopt ${q.sel === i ? 'on' : ''}" data-act="qpick" data-i="${i}"><span class="rd"></span><span>${esc(o)}</span></button>`).join('')}
+    <div class="acts"><button class="btn primary block" data-act="qsubmit" ${q.sel == null ? 'disabled' : ''}>提交</button></div>
+  </div>`;
+}
+function composer(){
+  const c = S.chat, e = S.engine;
+  const lock = e.status !== 'ready' || S.storage.readonly;
+  const disabled = lock || S.offline;
+  const ph = S.storage.readonly ? '只读模式：空间不足，暂不能发送'
+    : S.offline ? '当前离线，草稿可继续编辑'
+    : e.status === 'starting' || e.status === 'restarting' ? '引擎启动中，稍候可发送'
+    : e.status !== 'ready' ? '引擎未运行，先启动引擎'
+    : '给 ZCode 发消息…';
+  const modeLabel = {steer:'Steer', interrupt:'Interrupt', queue:'Queue'}[c.sendMode];
+  return `<div class="composer">
+    <div class="cm-top">
+      ${c.autoApprove ? `<span class="tag warn">${ico('verified','ico-14')}自动批准中</span>` : ''}
+      <button class="tag" data-act="goPermissions">${ico('lock','ico-14')}权限：逐次确认</button>
+      ${S.approval && S.approval.status === 'pending' ? `<span class="tag danger">等待你确认 1</span>` : ''}
+    </div>
+    ${c.queue.length ? `<div class="queue">${ico('clock','ico-14')}排队 <b>${c.queue.length}</b> / 5 条待发送
+      <button class="a" data-act="flushQueue">立即发送</button><button class="a" data-act="clearQueue">撤回</button></div>` : ''}
+    <div class="cm-box ${lock ? 'disabled' : ''}" data-off="${lock ? 1 : 0}">
+      <button class="cm-plus" data-act="addAttachment" aria-label="添加附件">${ico('plus')}</button>
+      <textarea class="cm-ta" id="cmTa" rows="1" placeholder="${ph}" ${lock ? 'disabled' : ''}>${esc(c.draft)}</textarea>
+      <button class="cm-send caret" data-act="sendMode" aria-label="发送模式">${ico('down','ico-14')}</button>
+      <button class="cm-send ${c.streaming ? 'stop' : (disabled || !c.draft.trim() ? 'off' : '')}" data-act="${c.streaming ? 'stopTurn' : 'send'}" aria-label="${c.streaming ? '停止' : '发送'}">
+        ${c.streaming ? ico('stop','ico-18') : ico('up','ico-18')}
+      </button>
+    </div>
+    ${c.attachments.length ? `<div class="cm-bottom">${c.attachments.map((a, i) => `<div class="attach">${ico('file','ico-16')}<b>${esc(a)}</b><button class="x" data-act="delAttachment" data-i="${i}" aria-label="移除附件">×</button></div>`).join('')}</div>` : ''}
+    <div class="cm-bottom">
+      <button class="tag" data-act="modelSheet">${ico('tune','ico-14')}${modelName(selModel())}${ico('down','ico-12')}</button>
+      <button class="tag" data-act="modelSheet">深度：${({fast:'快',standard:'标准',deep:'深'})[c.depth]}</button>
+      <button class="tag" data-act="openDraft">${ico('expand','ico-14')}全屏草稿</button>
+      <span style="margin-left:auto;font-size:11px;color:var(--text-3)" class="mono">${modeLabel}</span>
+    </div>
+    ${S.offline ? `<div class="cm-note">离线：可继续编辑草稿，发送需要网络恢复</div>` : ''}
+    ${e.status !== 'ready' && !S.offline ? `<div class="cm-note">引擎未就绪 · <button class="btn ghost xs" data-act="engineStart" style="padding:0 6px;height:24px">启动引擎</button></div>` : ''}
+  </div>`;
+}
+views.chat = () => {
+  const c = S.chat;
+  const title = c.title || '新对话';
+  const empty = !c.messages.length && !S.approval;
+  return `${bar({back:true, title, sub: c.readonly ? '只读 · 救援模式' : (S.engine.status === 'ready' ? '本机引擎 · ' + modelName(selModel()) : ''), right: c.readonly ? '' : capsule() + iconBtn('newChat','addc','新对话')})}
+  ${topBanner()}
+  ${c.readonly ? `<div class="banner warn" style="margin-top:0">${ico('lock','ico-18')}<div class="bt">只读 · 救援模式：历史可查看与导出，暂不能发送。</div></div>` : ''}
+  <div class="content">
+    ${empty ? `<div class="pad" style="padding-top:18px">
+      <h2 style="font-size:19px;line-height:26px;margin:0 0 4px">在手机上继续你的工作</h2>
+      <div class="card-sec" style="margin-bottom:16px">把任务描述清楚，Agent 会给出计划、执行工具并生成改动。</div>
+      <div class="suggest">
+        ${[['修复测试失败','跑测试并修复失败用例'],['解释这段代码','选中文件后让 Agent 说明'],['加一个小功能','从需求到 diff 走一遍'],['写一份变更说明','根据最近的改动生成']].map(([t,s]) => `<button class="sug" data-act="fillSug" data-v="${esc(t)}">${ico('spark','ico-18')}<div class="t">${t}</div><div class="s">${s}</div></button>`).join('')}
+      </div>
+      <div class="tipbox" style="margin-top:16px">${ico('info','ico-16')} 引擎状态与模型在顶栏与输入区可见；离线与空间不足会以提示条呈现。</div>
+    </div>` : `<div class="msgs">
+      ${c.messages.map(renderMsg).join('')}
+      ${renderApproval()}
+      ${renderQuestion()}
+      ${c.streaming ? `<div class="summary"><span class="dt pulse" style="width:6px;height:6px;border-radius:50%;background:var(--accent)"></span>Agent 正在工作 · 可随时停止</div>` : ''}
+    </div>`}
+  </div>
+  ${c.readonly ? `<div class="foot-action"><button class="btn secondary block" data-act="back">返回救援模式</button></div>` : composer()}`;
+};
+
+/* ---------- 09 设置 ---------- */
+views.settings = () => {
+  const e = S.engine;
+  return `${bar({back:true, title:'设置'})}
+  <div class="content"><div class="pad">
+    <div class="group-label" style="padding-top:0">引擎与模型</div>
+    <div class="rowlist">
+      <button class="row" data-act="engine"><div class="lead">${ico('dns','ico-18')}</div><div class="main"><div class="t">引擎</div><div class="s">端口、运行时与诊断</div></div><div class="rt">${({ready:'运行中',starting:'启动中',stopped:'已停止',failed:'异常',notReady:'未准备',restarting:'重启中'})[e.status]}${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="goModel"><div class="lead">${ico('tune','ico-18')}</div><div class="main"><div class="t">模型</div><div class="s">${S.model.tab === 'account' ? 'ZCode 账号' : 'BYOK'}</div></div><div class="rt">${modelName(selModel())}${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="goPermissions"><div class="lead">${ico('verified','ico-18')}</div><div class="main"><div class="t">权限与审批</div><div class="s">逐次确认 · 敏感操作</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+    </div>
+    <div class="group-label">数据</div>
+    <div class="rowlist">
+      <button class="row" data-act="goStorage"><div class="lead">${ico('storage','ico-18')}</div><div class="main"><div class="t">存储与空间</div></div><div class="rt">${fmtMB(S.storage.free)} 可用${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="goRescue"><div class="lead" style="color:var(--warning)">${ico('health','ico-18')}</div><div class="main"><div class="t">救援模式</div><div class="s">只读历史 · 导出诊断</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+      <button class="row danger" data-act="wipe"><div class="lead">${ico('trash','ico-18')}</div><div class="main"><div class="t">删除全部本地数据</div></div></button>
+    </div>
+    <div class="group-label">外观</div>
+    <div class="card" style="padding:12px">
+      <div class="seg">${['跟随系统','浅色','深色'].map((t,i) => `<button class="${(i === 0 && S.theme === 'system') || (i === 1 && S.theme === 'light') || (i === 2 && S.theme === 'dark') ? 'on' : ''}" data-act="setTheme" data-v="${i}">${t}</button>`).join('')}</div>
+    </div>
+    <div class="group-label">关于</div>
+    <div class="rowlist">
+      <button class="row" data-act="goAbout"><div class="lead">${ico('info','ico-18')}</div><div class="main"><div class="t">关于 Z-mo</div><div class="s">v3.16.2 · com.zcode.mobile</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+    </div>
+    <div class="spacer"></div>
+  </div></div>`;
+};
+views.engine = () => {
+  const e = S.engine;
+  const st = ({notReady:'未准备',starting:'启动中',stopped:'已停止',failed:'异常',restarting:'重启中',ready:'运行中'})[e.status];
+  const up = e.status === 'ready' && e.startedAt ? Math.max(1, Math.round((Date.now() - e.startedAt) / 60000)) + ' 分钟' : '—';
+  return `${bar({back:true, title:'引擎', right: capsule()})}
+  ${topBanner()}
+  <div class="content"><div class="pad">
+    <div class="card">
+      <div class="card-h">${ico('dns')}<div class="ttl">本机引擎</div></div>
+      <div class="card-title-lg">${st}</div>
+      <div class="card-sec" style="margin-top:4px">${e.status === 'failed' ? esc(e.reason) : e.status === 'ready' ? '健康检查通过，可发送消息。' : e.status === 'starting' ? '正在启动，通常需要 3–8 秒。' : '停止状态下历史仍可浏览。'}</div>
+      ${e.status === 'starting' || e.status === 'restarting' ? `<div class="progress" style="margin-top:12px"><i style="width:${e.progress}%"></i></div>` : ''}
+      <div class="metrics">
+        <div class="metric"><div class="k">端口</div><div class="v">${e.status === 'ready' ? ':' + e.port : '—'}</div></div>
+        <div class="metric"><div class="k">运行时长</div><div class="v">${up}</div></div>
+        <div class="metric"><div class="k">重启次数</div><div class="v">${e.restarts}</div></div>
+      </div>
+      <div class="btnrow" style="margin-top:14px">
+        ${e.status === 'ready' ? `<button class="btn secondary" data-act="engineStop">停止</button><button class="btn primary" data-act="engineRestart">重启</button>` : `<button class="btn primary" data-act="engineStart">启动引擎</button><button class="btn secondary" data-act="engineCrash">模拟崩溃</button>`}
+      </div>
+    </div>
+    <div class="group-label">诊断</div>
+    <div class="rowlist">
+      <button class="row" data-act="engineLogs"><div class="main"><div class="t">查看运行日志</div><div class="s">最近 200 行，脱敏</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="exportDiag"><div class="main"><div class="t">导出诊断包</div><div class="s">含日志，不含消息正文</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="goRescue"><div class="main"><div class="t">进入救援模式</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+    </div>
+    <div class="group-label">运行时</div>
+    <div class="rowlist">
+      <div class="row"><div class="main"><div class="t mono" style="font-size:14px">${e.release}</div><div class="s">release · arm64-v8a</div></div><div class="rt">最新</div></div>
+      <div class="row"><div class="main"><div class="t mono" style="font-size:14px">runtime ${e.runtime}</div><div class="s">Node 24.14.0 · bundled</div></div><div class="rt">已校验</div></div>
+    </div>
+    <div class="spacer"></div>
+  </div></div>`;
+};
+views.permissions = () => {
+  const auto = S.chat.autoApprove;
+  return `${bar({back:true, title:'权限与审批'})}
+  <div class="content"><div class="pad">
+    <div class="tipbox">${ico('lock','ico-16')} 所有工具调用默认逐次确认；「本会话允许」只覆盖普通工具，敏感操作仍需逐次确认。</div>
+    <div class="group-label">本会话</div>
+    <div class="rowlist">
+      <div class="row"><div class="main"><div class="t">自动批准普通工具</div><div class="s">由「本会话允许」开启，重启后失效</div></div><div class="switch ${auto ? 'on' : ''}" data-act="toggleAuto" role="switch" aria-checked="${auto}"></div></div>
+      <div class="row"><div class="main"><div class="t">会话结束后重置</div><div class="s">新会话回到逐次确认</div></div><div class="rt">已开启</div></div>
+    </div>
+    <div class="group-label">默认策略</div>
+    <div class="rowlist">
+      <button class="row" data-act="permInfo" data-v="只读命令：自动允许"><div class="main"><div class="t">只读命令</div><div class="s">ls / cat / grep 等</div></div><div class="rt">自动允许${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="permInfo" data-v="写入文件：逐次确认"><div class="main"><div class="t">写入文件</div><div class="s">diff 可在消息流回看</div></div><div class="rt">逐次确认${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="permInfo" data-v="执行命令：逐次确认"><div class="main"><div class="t">执行命令</div><div class="s">包括网络与安装依赖</div></div><div class="rt">逐次确认${ico('right','ico-16')}</div></button>
+      <button class="row danger" data-act="permInfo" data-v="敏感操作：不可自动允许"><div class="main"><div class="t">敏感操作</div><div class="s">删除文件、修改系统设置</div></div><div class="rt">不可自动允许</div></button>
+    </div>
+    <div class="spacer"></div>
+  </div></div>`;
+};
+views.storage = () => {
+  const st = S.storage;
+  const total = 64000, used = {runtime:300, workspace:420, cache:240, logs:60, other:1800};
+  const seg = (v, c) => `<i style="width:${Math.max(1, v / 4200 * 100)}%;background:${c}"></i>`;
+  return `${bar({back:true, title:'存储', right:''})}
+  ${topBanner()}
+  <div class="content"><div class="pad">
+    <div class="card">
+      <div class="card-h">${ico('storage')}<div class="ttl">本机占用</div><span class="rt" style="font-size:13px">共 64 GB</span></div>
+      <div style="font-size:24px;line-height:32px;font-weight:600;color:${st.free < 1024 ? 'var(--danger)' : 'var(--text)'}">${fmtMB(st.free)} 可用</div>
+      <div class="storagebar">
+        ${seg(300, 'var(--accent)')}${seg(420, 'var(--success)')}${seg(240, 'var(--warning)')}${seg(60, 'var(--text-3)')}${seg(600, 'var(--border-strong)')}
+      </div>
+      <div class="legend">
+        ${[['运行时','300 MB','var(--accent)'],['工作区','420 MB','var(--success)'],['缓存','240 MB','var(--warning)'],['日志','60 MB','var(--text-3)'],['其他应用','—','var(--border-strong)']].map(([n,v,c]) => `<div class="li"><span class="sw" style="background:${c}"></span><span class="nm">${n}</span><span class="v">${v}</span></div>`).join('')}
+      </div>
+    </div>
+    <div class="group-label">分项</div>
+    <div class="rowlist">
+      <button class="row" data-act="clean" data-k="cache"><div class="lead">${ico('broom','ico-18')}</div><div class="main"><div class="t">清理缓存</div><div class="s">可随时清理，不影响会话</div></div><div class="rt">240 MB${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="clean" data-k="logs"><div class="lead">${ico('file','ico-18')}</div><div class="main"><div class="t">清理日志</div><div class="s">需确认，诊断包会保留最近 200 行</div></div><div class="rt">60 MB${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="clean" data-k="ws"><div class="lead">${ico('folder','ico-18')}</div><div class="main"><div class="t">删除未使用工作区</div><div class="s">被 3 个会话引用，需先选择</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+      <button class="row danger" data-act="reinstallRuntimeConfirm"><div class="lead">${ico('refresh','ico-18')}</div><div class="main"><div class="t">重装运行时</div><div class="s">预计释放 300MB，重新占用 300MB</div></div></button>
+    </div>
+    <div class="tipbox" style="margin-top:16px">低于 1GB 会拦截发送；低于 300MB 进入只读模式。阈值不可在设置中修改。</div>
+    <button class="btn ghost xs" style="margin-top:8px" data-act="simSpace">${st.low ? '恢复正常空间' : '模拟空间不足'}</button>
+    <div class="spacer"></div>
+  </div></div>`;
+};
+views.about = () => `${bar({back:true, title:'关于'})}
+  <div class="content"><div class="pad">
+    <div class="card"><div class="card-h">${ico('dns')}<div class="ttl">Z-mo</div><span class="tag">v3.16.2</span></div>
+      <div class="card-sec">ZCode Android 本机版 · com.zcode.mobile</div>
+      <div class="metrics"><div class="metric"><div class="k">运行时</div><div class="v">1.4.0</div></div><div class="metric"><div class="k">ABI</div><div class="v">arm64</div></div><div class="metric"><div class="k">渠道</div><div class="v">sideload</div></div></div>
+    </div>
+    <div class="rowlist" style="margin-top:12px">
+      <button class="row" data-act="checkUpdate"><div class="main"><div class="t">检查更新</div><div class="s">需要联网下载新 APK</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="permInfo" data-v="开源许可"><div class="main"><div class="t">开源许可</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="exportDiag"><div class="main"><div class="t">导出诊断</div><div class="s">含日志，不含消息正文</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+    </div>
+    <div class="tipbox" style="margin-top:16px">本演示为原型：数据均为模拟，不会上传任何内容。</div>
+  </div></div>`;
+
+/* ---------- 10 救援 ---------- */
+views.rescue = () => {
+  const list = S.sessions.filter(x => !x.archived);
+  return `${bar({back:true, title:'救援模式'})}
+  <div class="content">
+    <div class="banner danger" style="margin-top:12px">${ico('error','ico-18')}<div class="bt">引擎连续 3 次启动失败，已进入救援模式。</div><button class="ba" data-act="engineLogs">查看日志</button></div>
+    <div class="pad" style="padding-top:12px">
+      <div class="card">
+        <div class="card-h">${ico('health')}<div class="ttl">运行时无法启动</div></div>
+        <div class="card-sec">已保存的会话与工作区不会丢失。可以先查看历史、导出诊断，再重启或重装运行时。</div>
+        <div class="mono" style="font-size:12px;color:var(--text-3);margin-top:8px">ERR_RUNTIME_BOOT_3 · exit code 137</div>
+      </div>
+      <div class="rowlist" style="margin-top:12px">
+        <button class="row h64" data-act="goSessionsReadonly"><div class="lead">${ico('forum','ico-18')}</div><div class="main"><div class="t">只读查看会话</div><div class="s">12 个会话，均可查看</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+        <button class="row h64" data-act="exportDiag"><div class="lead">${ico('download','ico-18')}</div><div class="main"><div class="t">导出诊断包</div><div class="s">含日志，不含消息正文</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+        <button class="row h64" data-act="engineStart"><div class="lead" style="color:var(--accent)">${ico('play','ico-18')}</div><div class="main"><div class="t" style="color:var(--accent)">重启引擎</div><div class="s">重新尝试启动运行时</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+        <button class="row h64 danger" data-act="reinstallRuntimeConfirm"><div class="lead">${ico('refresh','ico-18')}</div><div class="main"><div class="t">重装运行时</div><div class="s">保留会话与工作区，预计重新占用 300MB</div></div></button>
+      </div>
+      <div class="group-label">只读历史</div>
+      <div class="rowlist">
+        ${list.slice(0, 4).map(x => `<button class="row" data-act="openReadonly" data-id="${x.id}"><div class="main"><div class="t">${esc(x.title)}</div><div class="s">${esc(x.time)} · 只读</div></div><div class="rt">${ico('lock','ico-16')}</div></button>`).join('')}
+      </div>
+      <div class="tipbox" style="margin-top:16px">重装需要联网下载新 APK 时，请从官网重新安装；救援模式下所有写入入口已隐藏。</div>
+      <div class="spacer"></div>
+    </div>
+  </div>`;
+};
+
+/* ============================================================
+   浮层 / 弹层 / 对话框
+   ============================================================ */
+function renderLayer(){
+  const l = $('#layer'); if (!l) return;
+  let h = '';
+  if (S.ui.draft) h += `<div class="draft"><div class="bar">${iconBtn('closeDraft','close','关闭草稿')}<div class="t">编辑草稿</div><span class="tag mono">${S.chat.draft.length} 字</span></div>
+    <textarea id="draftArea" placeholder="在这里写长消息，不会误发送…">${esc(S.chat.draft)}</textarea>
+    <div class="ft"><button class="btn secondary block" data-act="closeDraft">完成</button></div></div>`;
+  if (S.ui.sheet) h += `<div class="ov" data-act="closeLayer"><div class="sheet">${S.ui.sheet}</div></div>`;
+  if (S.ui.dialog) h += `<div class="ov dialog-wrap" data-act="closeLayer"><div class="dialog">${S.ui.dialog}</div></div>`;
+  if (S.ui.toast) h += `<div class="toast">${ico('check','ico-16')}<span>${esc(S.ui.toast)}</span>${S.ui.toastAction ? `<span class="a" data-act="${S.ui.toastAction.act}">${esc(S.ui.toastAction.label)}</span>` : ''}</div>`;
+  l.innerHTML = h;
+  const ta = $('#draftArea');
+  if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+}
+function openModelSheet(){
+  const c = S.chat;
+  sheet(`<div class="grab"></div>
+    <div class="sheet-h"><div class="t">选择模型</div><span class="tag ${S.model.tab === 'account' ? 'accent' : ''}">${S.model.tab === 'account' ? '账号' : 'BYOK'}</span>${iconBtn('closeLayer','close','关闭')}</div>
+    <div class="sheet-b">
+      <div class="rowlist" style="padding:0 16px">
+        ${MODELS.map(m => `<button class="opt-row ${selModel() === m.id ? 'on' : ''}" data-act="pickModel" data-id="${m.id}">
+          <div class="thumb">${ico('tune','ico-18')}</div>
+          <div class="m"><div class="t">${m.name}</div><div class="s">${m.vendor} · ${m.ctx}</div></div>
+          ${selModel() === m.id ? `<span class="chk">${ico('check')}</span>` : ''}
+        </button>`).join('')}
+      </div>
+      <div class="group-label">思考深度</div>
+      <div class="seg">${[['fast','快'],['standard','标准'],['deep','深']].map(([k, t]) => `<button class="${c.depth === k ? 'on' : ''}" data-act="pickDepth" data-v="${k}">${t}</button>`).join('')}</div>
+      <p style="font-size:12px;line-height:17px;color:var(--text-3);margin:8px 0 0">${({fast:'快：响应最快，适合小改动。',standard:'标准：平衡速度与质量。',deep:'深：更慢，适合复杂改动。'})[c.depth]}</p>
+    </div>
+    <div class="sheet-f">
+      ${S.engine.status !== 'ready' ? `<div class="cm-note" style="margin:0 0 8px">引擎未运行，切换只更新配置，发送前需先启动。</div>` : ''}
+      <button class="btn secondary block" data-act="goModel">管理模型与凭据</button>
+      <div class="hint" style="font-size:12px;color:var(--text-3);text-align:center;margin-top:8px">作用于下一条消息；已发送内容不变</div>
+    </div>`);
+}
+function openSendModeSheet(){
+  const modes = [
+    ['steer', 'Steer', '不打断当前任务，插入你的指令'],
+    ['interrupt', 'Interrupt', '停止当前回合后发送'],
+    ['queue', 'Queue', '等当前回合结束后发送']
+  ];
+  sheet(`<div class="grab"></div>
+    <div class="sheet-h"><div class="t">发送方式</div>${iconBtn('closeLayer','close','关闭')}</div>
+    <div class="sheet-b">${modes.map(([k, t, s]) => `<button class="opt-row ${S.chat.sendMode === k ? 'on' : ''}" data-act="pickMode" data-v="${k}">
+      <div class="m"><div class="t">${t}${k === 'steer' ? '<span class="tag" style="margin-left:6px">默认</span>' : ''}</div><div class="s">${s}</div></div>
+      ${S.chat.sendMode === k ? `<span class="chk">${ico('check')}</span>` : ''}</button>`).join('')}</div>
+    <div class="sheet-f"><div class="hint" style="font-size:12px;color:var(--text-3);text-align:center">长按发送键可随时打开此面板</div></div>`);
+}
+function openSessionMenu(id){
+  const x = S.sessions.find(s => s.id === id); if (!x) return;
+  sheet(`<div class="grab"></div>
+    <div class="sheet-h"><div class="t" style="font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.title)}</div>${iconBtn('closeLayer','close','关闭')}</div>
+    <div class="sheet-b" style="padding-bottom:6px">
+      <button class="opt-row" data-act="pinSession" data-id="${id}"><div class="thumb">${ico('pin','ico-18')}</div><div class="m"><div class="t">${x.pinned ? '取消置顶' : '置顶会话'}</div></div></button>
+      <button class="opt-row" data-act="renameSession" data-id="${id}"><div class="thumb">${ico('edit','ico-18')}</div><div class="m"><div class="t">重命名</div></div></button>
+      <button class="opt-row" data-act="archiveSession" data-id="${id}"><div class="thumb">${ico('archive','ico-18')}</div><div class="m"><div class="t">归档</div><div class="s">4 秒内可撤销</div></div></button>
+      <button class="opt-row" data-act="deleteSession" data-id="${id}"><div class="thumb" style="background:var(--danger-bg);color:var(--danger)">${ico('trash','ico-18')}</div><div class="m"><div class="t" style="color:var(--danger)">删除</div><div class="s">工作区文件不受影响</div></div></button>
+    </div>`);
+}
+function renameDialog(id){
+  const x = S.sessions.find(s => s.id === id); if (!x) return;
+  dialog(`<div class="t">重命名会话</div>
+    <div class="s">仅修改本地标题，不影响对话内容。</div>
+    <input class="inp" id="renameInput" value="${esc(x.title)}" style="margin-top:14px">
+    <div class="acts"><button class="btn ghost" data-act="closeLayer">取消</button><button class="btn primary" data-act="doRename" data-id="${id}">保存</button></div>`);
+  setTimeout(() => { const i = $('#renameInput'); if (i) { i.focus(); i.select(); } }, 40);
+}
+function deleteDialog(x){
+  if (x.status === 'running' || x.status === 'pending') {
+    dialog(`<div class="t">先停止这个会话</div>
+      <div class="s">该会话正在运行或有待确认的审批，删除会丢失进行中的工作。请先停止后再删除。</div>
+      <div class="acts"><button class="btn secondary" data-act="closeLayer">知道了</button><button class="btn primary" data-act="openSession" data-id="${x.id}">去处理</button></div>`);
+    return;
+  }
+  dialog(`<div class="t">删除「${esc(x.title)}」？</div>
+    <div class="s">会话记录将被删除，工作区文件不受影响。此操作不可撤销。</div>
+    <div class="acts"><button class="btn ghost" data-act="closeLayer">取消</button><button class="btn dangerfill" data-act="doDelete" data-id="${x.id}">删除</button></div>`);
+}
+function logsSheet(){
+  const lines = [
+    '[09:41:02] runtime boot start · release v3.16.2',
+    '[09:41:02] runtime path /data/app/zmo/runtime',
+    '[09:41:02] integrity ok · sha256 9f1c…',
+    '[09:41:03] port probe 18080 ok',
+    S.engine.status === 'failed' ? '[09:41:03] FATAL process exited (code 137)' : '[09:41:03] health check ok · 312ms',
+    '[09:41:03] engine ready · models 3'
+  ];
+  sheet(`<div class="grab"></div><div class="sheet-h"><div class="t">运行日志</div>${iconBtn('closeLayer','close','关闭')}</div>
+    <div class="sheet-b"><div class="codeblk"><div class="ch"><span>engine.log · 最近 6 行</span><button class="cp" data-act="copyLogs">复制</button></div><pre>${esc(lines.join('\n'))}</pre></div>
+    <div class="tipbox">日志已脱敏，不包含消息正文与 API Key。</div></div>
+    <div class="sheet-f"><button class="btn secondary block" data-act="exportDiag">导出诊断包</button></div>`);
+}
+function cleanDialog(k){
+  const meta = {cache:['清理缓存','将释放 240MB，不影响会话与工作区。'],logs:['清理日志','将释放 60MB，诊断包会保留最近 200 行。'],ws:['删除未使用工作区','被 3 个会话引用，需先选择要删除的工作区。']}[k];
+  dialog(`<div class="t">${meta[0]}？</div><div class="s">${meta[1]}</div>
+    <div class="acts"><button class="btn ghost" data-act="closeLayer">取消</button><button class="btn primary" data-act="doClean" data-k="${k}">确认清理</button></div>`);
+}
+function reinstallDialog(){
+  dialog(`<div class="t">重装运行时？</div>
+    <div class="s">保留会话与工作区；预计释放 300MB，重新占用 300MB。需要联网下载新 APK 时请从官网重新安装。</div>
+    <div class="acts"><button class="btn ghost" data-act="closeLayer">取消</button><button class="btn dangerfill" data-act="doReinstall">确认重装</button></div>`);
+}
+function exportDialog(){
+  dialog(`<div class="t">正在打包诊断</div><div class="s">日志与设备信息，约 2.4MB，不含消息正文。</div>
+    <div class="progress" style="margin-top:16px"><i style="width:62%;animation:pulseWidth 1.2s ease-in-out infinite alternate"></i></div>
+    <div class="acts"><button class="btn ghost" data-act="closeLayer">后台进行</button></div>`);
+  setTimeout(() => { if (S.ui.dialog) closeLayer(); toast('诊断包已导出到 下载/zmo-diag.zip'); }, 1600);
+}
+function modelSheetFromSettings(){ if (S.route === 'chat') openModelSheet(); else go('modelSettings'); }
+
+/* ============================================================
+   事件分发
+   ============================================================ */
+let lpTimer = null, lpFired = false, lpPlusTimer = null, lpPlusFired = false;
+function autoGrow(ta){ ta.style.height = 'auto'; ta.style.height = Math.min(120, Math.max(40, ta.scrollHeight)) + 'px'; }
+function syncSend(){
+  const b = $('[data-act="send"]'); if (!b) return;
+  const ok = S.chat.draft.trim() && S.engine.status === 'ready' && !S.offline && !S.storage.readonly;
+  b.classList.toggle('off', !ok);
+}
+function nowTime(){ const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+
+const A = {
+  theme(){ S.theme = S.theme === 'light' ? 'dark' : 'light'; document.documentElement.setAttribute('data-theme', S.theme); render(); },
+  setTheme(el){ const i = +el.dataset.v; S.theme = i === 0 ? 'system' : i === 2 ? 'dark' : 'light'; document.documentElement.setAttribute('data-theme', S.theme === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : S.theme); render(); },
+  flow(){ S.ui.flow = !S.ui.flow; renderFlow(); },
+  reset(){
+    clearInterval(S.engine.timer); clearInterval(S.prep.timer); clearInterval(S.ws.timer); clearInterval(S.chat.timer);
+    S = freshState(); document.documentElement.setAttribute('data-theme', 'light');
+    render(); renderFlow(); toast('演示已重置');
+  },
+  back(){ back(); },
+  closeLayer(){ closeLayer(); },
+  goModel(){ go('modelSettings'); },
+  goSettings(){ S.route = 'settings'; render(); },
+  goStorage(){ S.route = 'storage'; render(); },
+  goPermissions(){ S.route = 'permissions'; render(); },
+  goAbout(){ S.route = 'about'; render(); },
+  goRescue(){ S.route = 'rescue'; render(); },
+  engine(){ S.route = 'engine'; render(); },
+  toDevice(){ go('device'); startDeviceCheck(); },
+  toPerm(){ go('permIntro'); },
+  recheck(){ startDeviceCheck(true); },
+  toggleDeviceFail(){ S.device.fail = !S.device.fail; render(); },
+  freeSpace(){ S.device.fail = false; toast('已清理 1.2GB 临时文件'); render(); },
+  prepStart(){ S.route = 'prepare'; startPrep(); },
+  prepToggle(){ S.prep.paused = !S.prep.paused; if (!S.prep.paused) tickPrep(); render(); },
+  prepFail(){ S.prep.failed = true; S.prep.paused = true; clearInterval(S.prep.timer); render(); },
+  prepRetry(){ S.prep.failed = false; S.prep.paused = false; tickPrep(); render(); },
+  wsSkip(){ completeWorkspace(); },
+  tabAccount(){ S.model.tab = 'account'; render(); },
+  tabByok(){ S.model.tab = 'byok'; render(); },
+  login(){ S.model.auth = 'waiting'; render(); setTimeout(() => { if (S.model.auth === 'waiting') { S.model.auth = 'ok'; S.model.loggedIn = true; render(); toast('登录成功 · 已加载 3 个模型'); } }, 2600); },
+  loginSuccess(){ S.model.auth = 'ok'; S.model.loggedIn = true; render(); toast('登录成功 · 已加载 3 个模型'); },
+  relogin(){ S.model.auth = 'waiting'; S.model.loggedIn = S.model.loggedIn; render(); },
+  cancelLogin(){ S.model.auth = 'idle'; render(); },
+  logout(){ dialog(`<div class="t">退出 ZCode 账号？</div><div class="s">将回退到 BYOK 或未配置；BYOK 的 Key 不会被清除。</div>
+    <div class="acts"><button class="btn ghost" data-act="closeLayer">取消</button><button class="btn dangerfill" data-act="doLogout">退出登录</button></div>`); },
+  doLogout(){ S.model.loggedIn = false; S.model.auth = 'idle'; closeLayer(); render(); toast('已退出登录'); },
+  pickAccountModel(el){ S.model.accountModel = el.dataset.id; S.chat.model = el.dataset.id; render(); },
+  pickProtocol(el){ S.model.byok.protocol = el.dataset.v; render(); },
+  addByokModel(){
+    const i = $('#byokModelInput'); const v = (i ? i.value : '').trim();
+    if (!v) { toast('先填写模型 ID'); return; }
+    if (S.model.byok.models.includes(v)) { toast('该模型已添加'); return; }
+    S.model.byok.models.push(v); S.model.byok.test = 'idle'; render(); toast('已添加模型 ' + v);
+  },
+  delByokModel(el){ S.model.byok.models = S.model.byok.models.filter(x => x !== el.dataset.id); render(); },
+  testByok(){
+    if (!S.model.byok.base || !S.model.byok.key) { toast('先填写 Base URL 与 API Key'); return; }
+    S.model.byok.test = 'testing'; render();
+    setTimeout(() => { S.model.byok.test = 'ok'; render(); }, 1100);
+  },
+  test401(){ S.model.byok.test = 'fail'; S.model.byok.msg = 'HTTP 401：Key 无效或已过期（invalid_api_key）。旧配置已保留。'; render(); },
+  testNet(){ S.model.byok.test = 'fail'; S.model.byok.msg = '网络不可达：DNS 解析失败，请检查 Base URL 或代理。'; render(); },
+  saveModel(){
+    if (S.model.tab === 'account' && !S.model.loggedIn) { toast('先登录 ZCode 账号'); return; }
+    if (S.model.tab === 'byok' && (!S.model.byok.base || !S.model.byok.key)) { toast('先填写 Base URL 与 API Key'); return; }
+    if (S.model.tab === 'byok' && !S.model.byok.models.length) { toast('至少添加一个模型'); return; }
+    S.chat.model = selModel();
+    S.history = []; S.route = 'home'; S.ui.dialog = null; S.ui.sheet = null;
+    render(); toast(S.model.tab === 'account' ? '账号配置已保存，正在启动引擎' : 'BYOK 已保存，Key 进入安全存储');
+    if (S.engine.status !== 'ready') setTimeout(() => engineStart(true), 400);
+  },
+  engineStart(){ engineStart(); },
+  engineStop(){ stopEngine(); },
+  engineRestart(){ engineStart(true); toast('正在重启引擎…'); },
+  engineCrash(){ crashEngine(false); },
+  engineLogs(){ logsSheet(); },
+  retryNet(){ S.offline = false; render(); toast('网络已恢复'); },
+  keepAwake(){ S.idle = false; render(); toast('已保持运行，本会话不再休眠'); },
+  newChat(){
+    S.chat = Object.assign(S.chat, {title:'新对话', messages:[], streaming:false, queue:[], draft:'', attachments:[], autoscroll:true, readonly:false});
+    S.approval = null; S.question = null;
+    S.route = 'chat'; S.ui.dialog = null; S.ui.sheet = null; render();
+  },
+  goSessions(){ S.route = 'sessions'; render(); },
+  goSessionsReadonly(){ S.route = 'sessions'; render(); toast('救援模式：会话为只读'); },
+  openLast(){ const x = S.sessions.filter(y => !y.archived)[0]; if (x) A.openSession({dataset:{id:String(x.id)}}); },
+  openSession(el){ openSession(+el.dataset.id, false); },
+  openReadonly(el){ openSession(+el.dataset.id, true); },
+  filter(el){ S.filter = el.dataset.v; render(); },
+  toggleSearch(){ S.searchOpen = !S.searchOpen; if (!S.searchOpen) S.search = ''; render(); if (S.searchOpen) setTimeout(() => $('#sessionSearch') && $('#sessionSearch').focus(), 30); },
+  clearSearch(){ S.search = ''; render(); },
+  sessionMenu(el){ openSessionMenu(+el.dataset.id); },
+  pinSession(el){ const x = S.sessions.find(s => s.id === +el.dataset.id); if (x) x.pinned = !x.pinned; closeLayer(); render(); toast(x && x.pinned ? '已置顶' : '已取消置顶'); },
+  renameSession(el){ renameDialog(+el.dataset.id); },
+  doRename(el){ const i = $('#renameInput'); const v = i ? i.value.trim() : ''; const x = S.sessions.find(s => s.id === +el.dataset.id); if (x && v) x.title = v; closeLayer(); render(); toast('已重命名'); },
+  archiveSession(el){
+    const x = S.sessions.find(s => s.id === +el.dataset.id);
+    if (x) { x.archived = true; S.lastArchived = x; }
+    closeLayer(); render();
+    toast('已归档', {act:'undoArchive', label:'撤销'});
+  },
+  undoArchive(){ if (S.lastArchived) S.lastArchived.archived = false; render(); toast('已撤销归档'); },
+  deleteSession(el){ const x = S.sessions.find(s => s.id === +el.dataset.id); if (x) deleteDialog(x); },
+  doDelete(el){
+    S.sessions = S.sessions.filter(s => s.id !== +el.dataset.id); closeLayer();
+    if (S.route === 'chat') S.route = 'sessions';
+    render(); toast('会话已删除');
+  },
+  pickModel(el){ const id = el.dataset.id; if (S.model.tab === 'account') S.model.accountModel = id; else S.model.byok.models[0] = id; S.chat.model = id; render(); },
+  pickDepth(el){ S.chat.depth = el.dataset.v; render(); },
+  pickMode(el){ S.chat.sendMode = el.dataset.v; closeLayer(); render(); toast('发送方式：' + ({steer:'Steer',interrupt:'Interrupt',queue:'Queue'})[S.chat.sendMode]); },
+  modelSheet(){ openModelSheet(); },
+  sendMode(){ openSendModeSheet(); },
+  openDraft(){ S.ui.draft = true; renderLayer(); },
+  fillSug(el){ S.chat.draft = el.dataset.v; render(); setTimeout(() => { const t = $('#cmTa'); if (t) { t.focus(); autoGrow(t); } syncSend(); }, 20); },
+  addAttachment(){
+    if (S.chat.attachments.length >= 9) { toast('附件上限 9 个'); return; }
+    S.chat.attachments.push(['spec.md','theme.dart','logs.txt'][S.chat.attachments.length % 3]);
+    render(); toast('已添加附件');
+  },
+  delAttachment(el){ S.chat.attachments.splice(+el.dataset.i, 1); render(); },
+  closeDraft(){
+    if (S.ui.draft) { const t = $('#draftArea'); if (t) S.chat.draft = t.value; S.ui.draft = false; render(); }
+  },
+  send(){ sendMessage(); },
+  stopTurn(){ stopTurn(); },
+  flushQueue(){ if (S.chat.queue.length) { const t = S.chat.queue.shift(); sendMessage(t, true); } },
+  clearQueue(){ S.chat.queue = []; render(); toast('已撤回排队消息'); },
+  approve(el){ decide(el.dataset.v); },
+  qpick(el){ if (S.question) { S.question.sel = +el.dataset.i; render(); } },
+  qsubmit(){
+    if (!S.question || S.question.sel == null) return;
+    S.question.answered = S.question.options[S.question.sel];
+    S.question.time = nowTime(); render();
+    setTimeout(() => completeTurn(), 500);
+  },
+  toggleThink(el){ const i = +el.dataset.i; const m = S.chat.messages[i]; if (m) m.open = !m.open; render(); },
+  toggleTool(el){ const i = +el.dataset.i; const m = S.chat.messages[i]; if (m) m.open = !m.open; render(); },
+  retrySend(){ startTurn('请重新执行刚才的修改，并把改动汇总给我。'); },
+  viewDiff(){ toast('demo 中不展开完整 diff'); },
+  copySummary(){ toast('摘要已复制'); },
+  goModelSettings(){ S.route = 'modelSettings'; render(); },
+  toggleAuto(){ S.chat.autoApprove = !S.chat.autoApprove; render(); },
+  permInfo(el){ toast(el.dataset.v || '策略已内置'); },
+  clean(el){ cleanDialog(el.dataset.k); },
+  doClean(el){
+    const k = el.dataset.k; closeLayer();
+    if (k === 'ws') { toast('需先选择要删除的工作区'); return; }
+    S.storage.cleaning = k; render();
+    setTimeout(() => {
+      const mb = k === 'cache' ? 240 : 60;
+      S.storage.free += mb; S.storage.cleaning = false;
+      if (S.storage.free >= 1024) S.storage.low = false;
+      if (S.storage.free >= 300) S.storage.readonly = false;
+      render(); toast(`已释放 ${mb}MB`);
+    }, 1200);
+  },
+  simSpace(){
+    if (!S.storage.low && !S.storage.readonly) { S.storage.low = true; S.storage.free = 820; }
+    else if (S.storage.low && !S.storage.readonly) { S.storage.low = false; S.storage.readonly = true; S.storage.free = 240; }
+    else { S.storage.low = false; S.storage.readonly = false; S.storage.free = 1800; }
+    render(); toast(S.storage.readonly ? '已进入只读模式（<300MB）' : S.storage.low ? '空间不足 1GB，发送被拦截' : '存储已恢复');
+  },
+  reinstallRuntimeConfirm(){ reinstallDialog(); },
+  doReinstall(){
+    closeLayer(); toast('正在重装运行时…');
+    setTimeout(() => { S.engine.status = 'stopped'; S.engine.progress = 0; S.storage.free = Math.max(0, S.storage.free - 300); render(); toast('运行时已重装 · 重新占用 300MB'); }, 1800);
+  },
+  exportDiag(){ exportDialog(); },
+  copyLogs(){ toast('日志已复制'); },
+  checkUpdate(){ toast('当前为最新版本 v3.16.2'); },
+  wipe(){ dialog(`<div class="t">删除全部本地数据？</div><div class="s">会话、工作区与配置将被删除；应用回到首启状态。此操作不可撤销。</div>
+    <div class="acts"><button class="btn ghost" data-act="closeLayer">取消</button><button class="btn dangerfill" data-act="doWipe">删除全部</button></div>`); },
+  doWipe(){
+    clearInterval(S.engine.timer); clearInterval(S.prep.timer); clearInterval(S.ws.timer); clearInterval(S.chat.timer);
+    S = freshState(); closeLayer(); document.documentElement.setAttribute('data-theme', 'light'); render(); toast('本地数据已删除');
+  },
+  goDevice(){ S.route = 'device'; render(); S.history = []; startDeviceCheck(); }
+};
+
+function dispatch(act, el, ev){
+  const fn = A[act];
+  if (fn) { fn(el, ev); return; }
+  const sim = {simReady:() => { S.engine.status = 'ready'; S.engine.startedAt = Date.now(); S.engine.progress = 100; render(); toast('已模拟：引擎运行中'); },
+    simStarting:() => { engineStart(); },
+    simStop:() => { stopEngine(); },
+    simFail:() => { crashEngine(true); },
+    simCrash:() => { crashEngine(false); },
+    simIdle:() => { S.idle = true; render(); toast('已模拟：5 分钟无任务'); },
+    simOffline:() => { S.offline = !S.offline; render(); toast(S.offline ? '已切换为离线' : '网络已恢复'); },
+    simSpace:() => A.simSpace(),
+    simInterrupt:() => { if (S.chat.streaming) stopTurn(); else { S.chat.messages.push({t:'interrupt', text:'演示：上一回合在工具执行阶段被中断。'}); render(); toast('已插入中断记录'); } }
+  }[act];
+  if (sim) { sim(); return; }
+  console.warn('未处理动作', act);
+}
+
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  if (act === 'closeLayer') {
+    if (e.target.closest('.sheet') || e.target.closest('.dialog')) return;
+    closeLayer(); return;
+  }
+  if (act === 'send' && lpFired) { lpFired = false; return; }
+  if (act === 'addAttachment' && lpPlusFired) { lpPlusFired = false; return; }
+  dispatch(act, el, e);
+});
+document.addEventListener('input', e => {
+  const t = e.target;
+  if (t.dataset && t.dataset.bind) {
+    const [, key] = t.dataset.bind.split('.');
+    if (t.dataset.bind.startsWith('byok.')) S.model.byok[key] = t.value;
+    return;
+  }
+  if (t.id === 'cmTa') { S.chat.draft = t.value; autoGrow(t); syncSend(); return; }
+  if (t.id === 'sessionSearch') {
+    S.search = t.value;
+    render();
+    const n = $('#sessionSearch');
+    if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+    return;
+  }
+});
+document.addEventListener('focusin', e => {
+  if (e.target.classList && e.target.classList.contains('cm-ta')) { const b = $('.cm-box'); if (b) b.classList.add('focus'); }
+});
+document.addEventListener('focusout', e => {
+  if (e.target.classList && e.target.classList.contains('cm-ta')) { const b = $('.cm-box'); if (b) b.classList.remove('focus'); }
+});
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-act="send"]');
+  if (b) { lpTimer = setTimeout(() => { lpFired = true; openSendModeSheet(); }, 460); return; }
+  const p = e.target.closest('[data-act="addAttachment"]');
+  if (p) { lpPlusTimer = setTimeout(() => { lpPlusFired = true; S.ui.draft = true; renderLayer(); }, 460); }
+});
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => document.addEventListener(ev, () => { clearTimeout(lpTimer); clearTimeout(lpPlusTimer); }));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (S.ui.flow) { S.ui.flow = false; renderFlow(); } else if (S.ui.sheet || S.ui.dialog) closeLayer(); else if (S.ui.draft) A.closeDraft(); }
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { const t = $('#cmTa'); if (t) sendMessage(); }
+});
+
+/* ============================================================
+   模拟：首启 / 引擎 / 对话 / 存储
+   ============================================================ */
+function startDeviceCheck(){
+  S.device.ran = false; S.device.checking = true; render();
+  clearTimeout(startDeviceCheck._t);
+  startDeviceCheck._t = setTimeout(() => { S.device.checking = false; S.device.ran = true; render(); }, 900);
+}
+function startPrep(){
+  S.prep.pct = 0; S.prep.paused = false; S.prep.failed = false; S.prep.running = true;
+  clearInterval(S.prep.timer); render(); tickPrep();
+}
+function tickPrep(){
+  clearInterval(S.prep.timer);
+  S.prep.timer = setInterval(() => {
+    if (S.prep.paused || S.prep.failed) { clearInterval(S.prep.timer); return; }
+    S.prep.pct = Math.min(100, S.prep.pct + 1.5);
+    if (S.prep.pct >= 100) {
+      clearInterval(S.prep.timer); S.prep.running = false;
+      S.route = 'workspace'; render(); startWorkspace(); return;
+    }
+    if (S.route === 'prepare') render(); else updateDump();
+  }, 80);
+}
+function startWorkspace(){
+  S.ws.pct = 0; clearInterval(S.ws.timer); render();
+  S.ws.timer = setInterval(() => {
+    S.ws.pct = Math.min(100, S.ws.pct + 4);
+    if (S.ws.pct >= 100) { clearInterval(S.ws.timer); completeWorkspace(); return; }
+    if (S.route === 'workspace') render(); else updateDump();
+  }, 70);
+}
+function completeWorkspace(){
+  clearInterval(S.ws.timer); S.ws.pct = 100;
+  S.route = 'model'; render();
+}
+
+function engineStart(){
+  clearInterval(S.engine.timer);
+  S.engine.status = 'starting'; S.engine.progress = 6; S.engine.reason = ''; S.engine.autoRestart = false;
+  render();
+  S.engine.timer = setInterval(() => {
+    const e = S.engine;
+    if (e.status !== 'starting' && e.status !== 'restarting') { clearInterval(e.timer); return; }
+    e.progress = Math.min(100, e.progress + (e.progress < 60 ? 3.6 : 2.2));
+    if (e.progress >= 100) {
+      clearInterval(e.timer); e.status = 'ready'; e.startedAt = Date.now(); e.progress = 100;
+      toast('引擎已启动 · 端口 ' + e.port);
+    }
+    if (S.route === 'chat' && S.chat.streaming) { updateDump(); return; }
+    if (['intro','device','prepare','workspace','model','modelSettings','home','sessions','chat','settings','engine','permissions','storage','about','rescue'].includes(S.route)) render();
+    else updateDump();
+  }, 150);
+}
+function stopEngine(){
+  clearInterval(S.engine.timer);
+  S.engine.status = 'stopped'; S.engine.progress = 0; S.engine.startedAt = 0;
+  render(); toast('引擎已停止 · 历史仍可浏览');
+}
+function crashEngine(manual){
+  clearInterval(S.engine.timer);
+  S.engine.status = 'failed';
+  S.engine.reason = '运行时进程退出（exit code 137），端口 18080 已释放。';
+  S.engine.restarts += 1;
+  render();
+  if (manual) { toast('已模拟启动异常'); return; }
+  toast('引擎异常，正在自动重启');
+  setTimeout(() => {
+    S.engine.status = 'restarting'; S.engine.progress = 0; S.engine.autoRestart = true; render();
+    setTimeout(() => engineStart(), 700);
+  }, 1300);
+}
+
+/* ---- 会话种子 ---- */
+const THINK_TEXT = '先定位设置页的主题读取方式：`lib/features/settings/settings_page.dart` 里 ThemeMode 是硬编码的。\n计划：1) 新增外观分组；2) 把选择写入本地配置；3) 保存后立即生效，不重启页面。';
+function seedDone(){
+  return [
+    {t:'user', text:'给设置页加一个深色模式切换。', time:'14:20'},
+    {t:'ai', text:'好的，我先看一下设置页的结构和主题读取方式。'},
+    {t:'think', text:THINK_TEXT, sec:9},
+    {t:'tool', name:'Bash', arg:'rg "ThemeMode" lib/', plus:12, minus:3, out:'lib/app.dart:24: themeMode: ThemeMode.light\nlib/features/settings/settings_page.dart:88: // TODO(theme)', open:false},
+    {t:'ai', text:'设置页目前直接使用 `ThemeMode.light`。我会在「外观」分组加入三选一并持久化，切换后立即生效。'},
+    {t:'diff', files:[{p:'lib/features/settings/settings_page.dart',add:38,del:4},{p:'lib/app.dart',add:9,del:2},{p:'lib/core/theme/theme_mode_store.dart',add:24,del:0}]},
+    {t:'summary', text:'12 步 · 1 分 24 秒 · 8.2K tokens'}
+  ];
+}
+function seedPending(){
+  return [
+    {t:'user', text:'修复登录接口 401，先跑一下测试。', time:'14:28'},
+    {t:'ai', text:'先运行鉴权相关的测试，确认失败点，再决定改哪里。'},
+    {t:'think', text:'测试命令会写入临时文件，属于普通工具调用；按当前策略需要逐次确认。', sec:4},
+    {t:'tool', name:'Bash', arg:'pnpm test --filter auth', waiting:true, plus:0, minus:0, out:'等待确认后执行…', open:false}
+  ];
+}
+function seedInterrupted(){
+  return [
+    {t:'user', text:'导出诊断包失败排查。', time:'昨天 18:02'},
+    {t:'ai', text:'我先检查导出目录的写权限和可用空间。'},
+    {t:'think', text:'导出流程使用系统分享，打包阶段需要 2.4MB 临时空间。', sec:6},
+    {t:'interrupt', text:'引擎重启后无法续跑；重新发送会作为新消息处理，已产出的内容保留。'}
+  ];
+}
+function openSession(id, readonly){
+  const x = S.sessions.find(s => s.id === id); if (!x) return;
+  clearInterval(S.chat.timer);
+  if (S.route !== 'chat') S.history.push(S.route);
+  Object.assign(S.chat, {title:x.title, readonly:!!readonly, streaming:false, queue:[], draft:'', attachments:[], autoscroll:true, autoApprove:false});
+  S.approval = null; S.question = null;
+  if (x.status === 'pending') {
+    S.chat.messages = seedPending();
+    S.approval = {tool:'Bash', cmd:'pnpm test --filter auth', status:'pending'};
+  } else if (x.status === 'interrupted') {
+    S.chat.messages = seedInterrupted();
+  } else {
+    S.chat.messages = seedDone();
+  }
+  S.route = 'chat'; render();
+}
+
+/* ---- 对话模拟 ---- */
+const STREAM_TEXT = '我先确认当前的设置页结构，再把主题选择接上。\n\n`settings_page.dart` 里 ThemeMode 是硬编码的，我会新增一个「外观」分组，把选择写入本地配置，并让引擎在保存后立即应用。';
+function startTurn(text){ sendMessage(text); }
+function sendMessage(forcedText){
+  const ta = $('#cmTa');
+  const text = (typeof forcedText === 'string' ? forcedText : (ta ? ta.value : S.chat.draft)).trim();
+  if (!text) return;
+  if (S.chat.readonly) { toast('只读模式，暂不能发送'); return; }
+  if (S.engine.status !== 'ready') { toast('引擎未运行，先启动引擎'); return; }
+  if (S.offline) { toast('当前离线，发送被拦截'); return; }
+  if (S.storage.readonly) { toast('空间不足，已进入只读模式'); return; }
+  if (S.chat.streaming) {
+    if (S.chat.sendMode === 'interrupt') { stopTurn(); setTimeout(() => sendMessage(text), 320); return; }
+    if (S.chat.queue.length >= 5) { toast('排队已达上限 5 条'); return; }
+    S.chat.queue.push(text); render(); toast(`已排队 · 第 ${S.chat.queue.length} 条`); return;
+  }
+  if (S.approval && S.approval.status === 'pending') { toast('先处理待确认的审批'); return; }
+  S.chat.messages.push({t:'user', text, time:nowTime()});
+  S.chat.draft = ''; if (ta) ta.value = '';
+  S.chat.streaming = true; S.chat.turn += 1;
+  S.chat.messages.push({t:'ai', text:'', streaming:true});
+  if (S.route !== 'chat') S.route = 'chat';
+  render();
+  streamAI();
+}
+function streamAI(){
+  let i = 0;
+  clearInterval(S.chat.timer);
+  S.chat.timer = setInterval(() => {
+    const m = S.chat.messages[S.chat.messages.length - 1];
+    if (!S.chat.streaming || !m || m.t !== 'ai') { clearInterval(S.chat.timer); return; }
+    i += 1.8;
+    m.text = STREAM_TEXT.slice(0, Math.floor(i));
+    if (i >= STREAM_TEXT.length) {
+      clearInterval(S.chat.timer); m.text = STREAM_TEXT; m.streaming = false;
+      afterStream(); return;
+    }
+    if (S.route === 'chat') render();
+  }, 38);
+}
+function afterStream(){
+  S.chat.messages.push({t:'think', text:THINK_TEXT, sec:3 + Math.floor(Math.random() * 6), streaming:false});
+  S.chat.messages.push({t:'tool', name:'Bash', arg:'rg "ThemeMode" lib/', running:true, plus:0, minus:0, out:'执行中…', open:false});
+  S.chat.autoscroll = true; render();
+  setTimeout(() => {
+    const tool = S.chat.messages.filter(m => m.t === 'tool').pop();
+    if (tool) { tool.running = false; tool.plus = 12; tool.minus = 3; tool.out = 'lib/app.dart:24: themeMode: ThemeMode.light\nlib/features/settings/settings_page.dart:88: // TODO(theme)'; }
+    S.approval = {tool:'Bash', cmd:'pnpm test --filter auth', status:'pending'};
+    const running = S.sessions.find(s => s.id === 1); if (running) { running.status = 'pending'; running.preview = '待确认 1 · 需要执行测试'; }
+    render();
+  }, 900);
+}
+function decide(v){
+  if (!S.approval || S.approval.status !== 'pending') return;
+  S.approval.status = 'processing'; render();
+  setTimeout(() => {
+    S.approval.status = v; S.approval.time = nowTime();
+    if (v === 'session') S.chat.autoApprove = true;
+    const x = S.sessions.find(s => s.id === 1); if (x) { x.status = 'running'; x.preview = '正在应用改动…'; }
+    render();
+    if (v === 'denied') {
+      const tool = S.chat.messages.filter(m => m.t === 'tool').pop();
+      if (tool && tool.waiting) { tool.waiting = false; tool.out = '已拒绝，未执行'; }
+      S.chat.messages.push({t:'fail', title:'操作已拒绝', text:'未执行命令，未修改任何文件。可以调整指令后重试。', retry:true});
+      finishTurn();
+    } else {
+      const tool = S.chat.messages.filter(m => m.t === 'tool').pop();
+      if (tool && tool.waiting) { tool.waiting = false; tool.plus = 0; tool.minus = 0; tool.out = 'PASS auth（12 tests） · 8.4s'; }
+      render();
+      setTimeout(() => {
+        S.question = {text:'单元测试需要一并更新吗？', options:['更新测试并重跑','先跳过测试'], sel:null};
+        render();
+      }, 600);
+    }
+  }, 600);
+}
+function completeTurn(){
+  S.question = null;
+  S.chat.messages.push({t:'diff', files:[{p:'lib/features/settings/settings_page.dart',add:38,del:4},{p:'lib/app.dart',add:9,del:2},{p:'lib/core/theme/theme_mode_store.dart',add:24,del:0}]});
+  S.chat.messages.push({t:'ai', text:'已完成：设置页新增「外观」三选一，切题选择写入本地配置并立即生效；测试已通过。'});
+  S.chat.messages.push({t:'summary', text:'12 步 · 1 分 24 秒 · 8.2K tokens'});
+  const x = S.sessions.find(s => s.id === 1); if (x) { x.status = 'none'; x.preview = '已完成 · 12 步'; x.time = '刚刚'; }
+  finishTurn();
+}
+function finishTurn(){
+  clearInterval(S.chat.timer);
+  S.chat.streaming = false;
+  S.chat.autoApprove = S.chat.autoApprove;
+  if (S.route === 'chat') render(); else updateDump();
+  if (S.chat.queue.length) {
+    setTimeout(() => { const t = S.chat.queue.shift(); sendMessage(t); }, 500);
+  }
+}
+function stopTurn(){
+  clearInterval(S.chat.timer);
+  const last = S.chat.messages[S.chat.messages.length - 1];
+  if (last && last.t === 'ai') last.streaming = false;
+  if (S.chat.streaming) S.chat.messages.push({t:'interrupt', text:'已停止当前回合；已产出的内容保留，可重新发送。'});
+  S.chat.streaming = false;
+  const x = S.sessions.find(s => s.id === 1); if (x) { x.status = 'interrupted'; x.preview = '上次运行中断'; }
+  render(); toast('已停止当前回合');
+}
+
+/* ============================================================
+   流程地图
+   ============================================================ */
+function renderFlow(){
+  const root = $('#flowRoot'); if (!root) return;
+  if (!S.ui.flow) { root.innerHTML = ''; return; }
+  root.innerHTML = `<div class="flow">
+    <div style="position:absolute;inset:0" data-act="flow"></div>
+    <div class="panel2" role="dialog" aria-label="流程地图">
+      <h3>流程地图 · ${flowSteps.length} 个关键页面</h3>
+      <p>点击任意节点直接跳转；跳转时会补齐必要前置状态（引擎、模型、会话）。Esc 关闭。</p>
+      <div class="flow-grid">
+        ${flowSteps.map(f => `<button class="flow-item ${S.route === f.r ? 'on' : ''}" data-act="jump" data-r="${f.r}"><span class="n">${f.n}</span><span class="tt">${f.t}</span></button>`).join('')}
+      </div>
+      <div class="flow-foot">
+        <span class="hint">演示控制台可触发启动进度、异常、崩溃自愈、离线、空间不足与 5 分钟闲置。</span>
+        <div style="display:flex;gap:8px">
+          <button class="flow-close" data-act="reset">重置演示</button>
+          <button class="flow-close" data-act="flow">关闭</button>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+function jump(r){
+  S.ui.flow = false;
+  S.model.loggedIn = true; S.model.auth = 'ok'; S.model.accountModel = S.model.accountModel || 'zcode-large';
+  S.engine.status = 'ready'; S.engine.progress = 100; S.engine.startedAt = Date.now() - 132000; S.engine.reason = '';
+  S.offline = false; S.storage.low = false; S.storage.readonly = false; S.storage.free = 1800;
+  if (r === 'device') { S.route = 'device'; render(); startDeviceCheck(); }
+  else if (r === 'prepare') { S.route = 'prepare'; startPrep(); }
+  else if (r === 'workspace') { S.route = 'workspace'; render(); startWorkspace(); }
+  else if (r === 'model') { S.route = 'model'; render(); }
+  else if (r === 'chat') { openSession(1, false); }
+  else if (r === 'rescue') { S.engine.status = 'failed'; S.engine.reason = '运行时进程退出（exit code 137）。'; S.route = 'rescue'; render(); }
+  else { S.route = r; render(); }
+  renderFlow();
+}
+A.jump = el => jump(el.dataset.r);
+
+/* ============================================================
+   启动与自检
+   ============================================================ */
+document.documentElement.setAttribute('data-theme', 'light');
+render();
+const qp = new URLSearchParams(location.search);
+if (qp.has('screen')) { jump(qp.get('screen')); }
+if (qp.get('theme') === 'dark') { S.theme = 'dark'; document.documentElement.setAttribute('data-theme', 'dark'); render(); }
+
+if (new URLSearchParams(location.search).has('selftest')) {
+  (function selftest(){
+    const out = [], errs = [];
+    window.addEventListener('error', e => errs.push(e.message));
+    const routes = ['intro','permIntro','device','prepare','workspace','model','home','sessions','chat','settings','engine','permissions','storage','about','rescue'];
+    routes.forEach(r => {
+      try {
+        if (r === 'chat') { openSession(1, false); }
+        else { S.route = r; render(); }
+        const len = $('#screen').innerHTML.length;
+        out.push((len > 300 ? 'PASS' : 'FAIL') + ' render ' + r + ' (' + len + ' bytes)');
+      } catch (e) { out.push('FAIL render ' + r + ' — ' + e.message); }
+    });
+    try {
+      S = freshState(); S.route = 'intro'; render();
+      A.toDevice(); A.recheck();
+      S.device.ran = true; S.device.checking = false; render();
+      S.prep.pct = 99; S.route = 'prepare'; render();
+      A.loginSuccess(); A.saveModel();
+      out.push((S.route === 'home' ? 'PASS' : 'FAIL') + ' onboarding → model → home');
+      S.engine.status = 'ready'; S.engine.startedAt = Date.now();
+      openSession(2, false);
+      out.push((S.approval && S.approval.status === 'pending' ? 'PASS' : 'FAIL') + ' approval card pending');
+      decide('allowed');
+      out.push((S.approval && S.approval.status === 'processing' ? 'PASS' : 'FAIL') + ' approval submits once');
+      A.clean({dataset:{k:'cache'}}); A.doClean({dataset:{k:'cache'}});
+      out.push((S.storage.cleaning === 'cache' ? 'PASS' : 'FAIL') + ' storage cleanup starts');
+      const ext = performance.getEntriesByType('resource').filter(x => /^https?:/.test(x.name));
+      out.push((ext.length === 0 ? 'PASS' : 'FAIL') + ' no external resources (' + ext.length + ')');
+    } catch (e) { out.push('FAIL interactions — ' + e.message); }
+    out.push((errs.length === 0 ? 'PASS' : 'FAIL') + ' runtime errors (' + errs.length + ')');
+    const fails = out.filter(x => x.startsWith('FAIL')).length;
+    const pre = document.createElement('pre');
+    pre.id = 'selftest';
+    pre.style.cssText = 'position:fixed;left:0;bottom:0;z-index:9999;background:#fff;color:#111;font:11px/1.5 monospace;padding:8px;margin:0;max-height:40vh;overflow:auto;border-top:1px solid #ccc';
+    pre.textContent = out.join('\n') + '\nRESULT ' + (fails ? 'FAIL ' + fails : 'PASS');
+    document.body.appendChild(pre);
+    document.title = 'SELFTEST ' + (fails ? 'FAIL' : 'PASS');
+    console.log('[zmo selftest]\n' + pre.textContent);
+  })();
+}
+</script>
+</body>
+</html>
