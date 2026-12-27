@@ -226,6 +226,10 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
         main.post { runCatching { channel.invokeMethod("authEvent", payload) } }
     }
 
+    /**
+     * proot 内直接执行运行时 node（不经过 `/usr/bin/env`：rootfs 里没有它）。
+     * 环境变量全部通过宿主进程环境传给 proot，再由 proot 原样交给 node。
+     */
     private fun buildArgv(node: File, agentEntry: File): List<String> {
         val nativeDir = context.applicationInfo.nativeLibraryDir
         val filesDir = context.filesDir.absolutePath
@@ -246,17 +250,6 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             "/sys",
             "-b",
             filesDir,
-            "/usr/bin/env",
-            "-i",
-            "HOME=/root",
-            "PATH=/usr/local/bin:/usr/bin:/bin",
-            "TERM=dumb",
-            "TMPDIR=/tmp",
-            "ZCODE_DATA_BASE_DIR=${EnginePaths.serverRoot(context).absolutePath}",
-            "ZCODE_SERVER_ROOT=${EnginePaths.serverRoot(context).absolutePath}",
-            "ZCODE_CREDENTIALS_FILE=${credentialsFile().absolutePath}",
-            "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE=${providerConfigFile().absolutePath}",
-            "ZCODE_SERVER_SKIP_SERVICE_REGISTRATION=1",
             node.absolutePath,
             agentEntry.absolutePath,
             "login",
@@ -268,10 +261,18 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
     private fun buildEnv(): Map<String, String> {
         val nativeDir = context.applicationInfo.nativeLibraryDir
         val tmp = File(context.filesDir, "tmp").apply { mkdirs() }
+        val serverRoot = EnginePaths.serverRoot(context).absolutePath
         return mapOf(
-            "PATH" to "/system/bin:/system/xbin",
+            "HOME" to "/root",
+            "PATH" to "/usr/local/bin:/usr/bin:/bin",
+            "TERM" to "dumb",
             "TMPDIR" to tmp.absolutePath,
             "LD_LIBRARY_PATH" to nativeDir,
+            "ZCODE_DATA_BASE_DIR" to serverRoot,
+            "ZCODE_SERVER_ROOT" to serverRoot,
+            "ZCODE_CREDENTIALS_FILE" to credentialsFile().absolutePath,
+            "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE" to providerConfigFile().absolutePath,
+            "ZCODE_SERVER_SKIP_SERVICE_REGISTRATION" to "1",
         )
     }
 

@@ -26,9 +26,9 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 | 命令 | 结果 |
 |---|---|
 | `flutter analyze` | 通过，0 issue |
-| `flutter test` | 通过，63 个测试（设备检查/首启门禁、BYOK 表单与配置、账号登录 URL 解析/脱敏/状态机/备份恢复） |
+| `flutter test` | 通过，68 个测试（设备检查/首启门禁、BYOK、账号登录 URL 解析/脱敏/状态机/启动即失败/超时/备份恢复） |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
-| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-account-auth-arm64-release.apk`（115,522,071 B，sha256 `453d0762…688c4d`，minSdk 24 / targetSdk 36） |
+| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-account-auth-r2-arm64-release.apk`（115,523,311 B，sha256 `8803a996…1b00eab`，minSdk 24 / targetSdk 36） |
 | rootfs 可执行文件校验 | `tool/m0_assets.py --userland` 输出「补入 0 项」（base 已自带），并断言 `usr/bin/{bash,sh,env,ls,cat,echo,sed,grep,find,tar,mkdir,rm,cp,mv,ln,chmod,date,sleep}` 全在归档内；rootfs sha256 未变（29,050,592 B），设备上不会重复解压 |
 | Manifest 校验（aapt2） | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `POST_NOTIFICATIONS` 已声明；`EngineService` 为 `specialUse`(0x40000000)、`stopWithTask=false`、带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` |
 | APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致（`192600d4…`, 8745 文件） |
@@ -126,6 +126,8 @@ adb logcat -c && adb logcat -s ZmoEngine
 
 - 设置页顶部「ZCode 账号」卡：未登录 / 等待授权 / 已登录（账号名从 `credentials.json` 的 `user_info` 读，读不到显示「已登录」），登录与取消都在这里。
 - 登录走的仍是官方实现：原生 `zmo/auth` 在 proot 里跑 `runtime/zcode.cjs login zai --no-browser`，stdout 回传给 Flutter 解析 `authorize_url`，再用 Custom Tabs / 系统浏览器打开；device flow 由 CLI 自己轮询，不做自研 OAuth。
+- 登录进程不经过 `/usr/bin/env`（rootfs 里没有它）：proot 内直接执行运行时 `node` 绝对路径 + `zcode.cjs login zai --no-browser`，`ZCODE_*`、`HOME`、`LD_LIBRARY_PATH` 等全部经宿主进程环境交给 proot。
+- 等授权链接最多 60s：进程提前退出（如 CLI 起不来）或超时会立刻把账号卡切到失败并显示脱敏原因，不会停在「等待浏览器授权…」；「取消」结束登录进程、恢复登录前配置并回到未登录。
 - 登录前把 `provider_config.json` 备份成同目录 `provider_config.json.zmo-backup`：失败/取消恢复（原来没有就删掉新文件），成功保留官方写入并提示默认模型已切换；BYOK 仍可切回。备份/恢复可重入。
 - 成功后自动 stop→start 引擎并等 ready；若账号没有可用模型（没有 Coding Plan），会如实提示「未检测到默认模型」。
 - 脱敏：stdout 行在 Dart 侧统一打码（JWT / Bearer / access_token / code / 32 位以上 hex），日志与 UI 不出现 token 或授权码。

@@ -12,6 +12,7 @@ class _FakeBackend implements AuthBackend {
   final StreamController<AuthStatus> _states = StreamController<AuthStatus>.broadcast();
   bool cancelCalled = false;
   bool startFails = false;
+  Object? startThrows;
   Duration successDelay = const Duration(milliseconds: 5);
   bool emitSuccess = true;
 
@@ -26,6 +27,7 @@ class _FakeBackend implements AuthBackend {
 
   @override
   Future<String> startAndWaitForUrl() async {
+    if (startThrows != null) throw startThrows!;
     if (startFails) throw StateError('runtime-missing');
     if (emitSuccess) {
       Timer(successDelay, () {
@@ -162,7 +164,7 @@ void main() {
     controller.dispose();
   });
 
-  test('取消：结束进程并恢复备份', () async {
+  test('取消：结束进程、恢复备份并回到未登录', () async {
     final _FakeBackend backend = _FakeBackend()..emitSuccess = false;
     backend.successDelay = const Duration(seconds: 30);
     final _FakeBackup backup = _FakeBackup();
@@ -180,8 +182,42 @@ void main() {
 
     expect(backend.cancelCalled, isTrue);
     expect(backup.restores, greaterThanOrEqualTo(1));
+    expect(controller.snapshot.phase, AccountPhase.idle);
+    controller.dispose();
+  });
+
+  test('启动即失败：不等待终态，直接进失败并恢复备份', () async {
+    final _FakeBackend backend = _FakeBackend()..startThrows = AuthStartException('登录失败（exit=1）');
+    final _FakeBackup backup = _FakeBackup();
+    final AccountLoginController controller = AccountLoginController(
+      backend: backend,
+      backup: backup,
+      restartEngine: () async => const EngineStatus(state: EngineState.ready),
+    );
+
+    await controller.login();
+
+    expect(backup.restores, 1);
     expect(controller.snapshot.phase, AccountPhase.failed);
-    expect(controller.snapshot.message, contains('已取消'));
+    expect(controller.snapshot.message, contains('exit=1'));
+    controller.dispose();
+  });
+
+  test('超时无 URL：取消进程、恢复备份并提示超时', () async {
+    final _FakeBackend backend = _FakeBackend()..startThrows = TimeoutException('等待授权链接超时（60s）');
+    final _FakeBackup backup = _FakeBackup();
+    final AccountLoginController controller = AccountLoginController(
+      backend: backend,
+      backup: backup,
+      restartEngine: () async => const EngineStatus(state: EngineState.ready),
+    );
+
+    await controller.login();
+
+    expect(backend.cancelCalled, isTrue);
+    expect(backup.restores, 1);
+    expect(controller.snapshot.phase, AccountPhase.failed);
+    expect(controller.snapshot.message, contains('超时'));
     controller.dispose();
   });
 }

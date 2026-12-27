@@ -111,18 +111,22 @@ class AccountLoginController extends ChangeNotifier {
       await backend.cancel();
       await backup.restore();
       _emit(const AccountSnapshot(phase: AccountPhase.failed, message: '等待授权超时，请重试'));
+    } on AuthStartException catch (error) {
+      // 进程在拿到 URL 前就退出：不再等终态事件，直接判失败。
+      await backup.restore();
+      _emit(AccountSnapshot(phase: AccountPhase.failed, message: '登录失败：${error.message}'));
     } on Object catch (error) {
       await backup.restore();
       _emit(AccountSnapshot(phase: AccountPhase.failed, message: '登录失败：${_describe(error)}'));
     }
   }
 
-  /// 取消：结束登录进程并恢复登录前的配置。
+  /// 取消：结束登录进程、恢复登录前的配置，回到未登录。
   Future<void> cancel() async {
     if (!_snapshot.busy) return;
     await backend.cancel();
     await backup.restore();
-    _emit(const AccountSnapshot(phase: AccountPhase.failed, message: '已取消登录'));
+    _emit(const AccountSnapshot(phase: AccountPhase.idle));
   }
 
   void _onState(AuthStatus status) {

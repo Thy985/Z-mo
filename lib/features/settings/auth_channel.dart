@@ -68,16 +68,26 @@ abstract interface class AuthBackend {
   Future<String> providerConfigPath();
 }
 
+/// 登录进程在拿到授权链接前就结束（失败）时抛出，[message] 已脱敏。
+class AuthStartException implements Exception {
+  AuthStartException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// `zmo/auth` 通道实现：原生在 proot 里跑官方 CLI 的 `login zai --no-browser`。
 class AuthChannel implements AuthBackend {
-  AuthChannel({MethodChannel? channel, this.urlTimeout = const Duration(seconds: 45)})
+  AuthChannel({MethodChannel? channel, this.urlTimeout = const Duration(seconds: 60)})
     : _channel = channel ?? const MethodChannel('zmo/auth') {
     _channel.setMethodCallHandler(_onCall);
   }
 
   final MethodChannel _channel;
 
-  /// 等 authorize_url 的上限：超过就当作失败（CLI 没打印 URL）。
+  /// 等 authorize_url 的上限：超时就判定失败（CLI 没打印 URL）。
   final Duration urlTimeout;
 
   final StreamController<String> _stdout = StreamController<String>.broadcast();
@@ -91,13 +101,35 @@ class AuthChannel implements AuthBackend {
   @override
   Stream<AuthStatus> get states => _states.stream;
 
-  /// 启动登录并等 authorize_url；超时抛 [TimeoutException]。
+  /// 启动登录并等 authorize_url；进程提前结束抛 [AuthStartException]，超时抛 [TimeoutException]。
   @override
   Future<String> startAndWaitForUrl() async {
     if (_url.isCompleted) _url = Completer<String>();
     _output.clear();
-    await start();
-    return _url.future.timeout(urlTimeout, onTimeout: () => throw TimeoutException('等待授权链接超时'));
+    final Completer<String> url = _url;
+    final Completer<AuthStatus> ended = Completer<AuthStatus>();
+    final StreamSubscription<AuthStatus> watch = _states.stream.listen((AuthStatus status) {
+      if (ended.isCompleted || url.isCompleted) return;
+      if (status.state == AuthState.failed || status.state == AuthState.success) {
+        ended.complete(status);
+      }
+    });
+    try {
+      await start();
+      return await Future.any<Object?>(<Future<Object?>>[
+            url.future,
+            ended.future.then<Object?>((AuthStatus status) {
+              throw AuthStartException(status.message.isEmpty ? '登录进程已结束' : status.message);
+            }),
+          ])
+          .then((Object? value) => value! as String)
+          .timeout(
+            urlTimeout,
+            onTimeout: () => throw TimeoutException('等待授权链接超时（${urlTimeout.inSeconds}s）'),
+          );
+    } finally {
+      await watch.cancel();
+    }
   }
 
   @override
