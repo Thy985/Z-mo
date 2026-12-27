@@ -240,7 +240,9 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
             _appendLog('state: phase=${control['phase']} canStop=${control['canStop']}');
           }
           final Object? lastError = control is Map ? control['lastError'] : null;
-          if (lastError is Map) _appendLog('引擎错误: ${lastError['code']} ${lastError['message']}');
+          if (lastError is Map) {
+            _appendLog('引擎错误: ${lastError['code']} ${lastError['message']}');
+          }
         }
     }
   }

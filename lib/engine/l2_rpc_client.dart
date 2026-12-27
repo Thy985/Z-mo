@@ -234,7 +234,9 @@ class L2RpcClient {
       ], channelName: kProjectChannel);
       final Object? project = saved['project'];
       final String? id = project is Map ? project['id']?.toString() : saved['id']?.toString();
-      if (id == null || id.isEmpty) throw L2RpcException('rpc', 'saveProject 未返回 projectId');
+      if (id == null || id.isEmpty) {
+        throw L2RpcException('rpc', 'saveProject 未返回 projectId');
+      }
       projectId = id;
       _log('已注册项目 $id → $workspacePath');
     }
@@ -242,7 +244,9 @@ class L2RpcClient {
       <String, Object?>{'projectId': projectId},
     ], channelName: kProjectChannel);
     final String preparedPath = directories['workspacePath']?.toString() ?? '';
-    if (preparedPath.isEmpty) throw L2RpcException('rpc', 'prepareSession 未返回 workspacePath');
+    if (preparedPath.isEmpty) {
+      throw L2RpcException('rpc', 'prepareSession 未返回 workspacePath');
+    }
     final Object? identity = directories['workspaceIdentity'];
     final Object? additional = directories['additionalDirectories'];
     return WorkspaceProject(
@@ -625,7 +629,9 @@ class _Reader {
   }
 
   Uint8List read(int count) {
-    if (position + count > bytes.length) throw L2RpcException('protocol', '读取越界');
+    if (position + count > bytes.length) {
+      throw L2RpcException('protocol', '读取越界');
+    }
     final Uint8List slice = Uint8List.sublistView(bytes, position, position + count);
     position += count;
     return slice;

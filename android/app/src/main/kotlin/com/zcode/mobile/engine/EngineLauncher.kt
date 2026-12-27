@@ -235,6 +235,11 @@ internal class EngineLauncher(
      * 日志只记录路径与字节数，绝不打 apiKey。
      */
     private fun importProviderConfig() {
+        // 应用内保存过配置就以它为准：外部导入只作为兜底，避免每次启动把界面里保存的覆盖回去。
+        if (com.zcode.mobile.ByokStore(context).hasInAppConfig()) {
+            log("[start] 已存在应用内模型配置，跳过 /sdcard 导入")
+            return
+        }
         val source = context.getExternalFilesDir(null)?.let { File(File(it, "zmo-provider"), "provider_config.json") }
         if (source == null || !source.isFile) return
         val v2 = File(File(root, ".zcode"), "v2")

@@ -34,6 +34,11 @@ class MainActivity : FlutterActivity() {
         val deviceCheck = DeviceCheck(applicationContext)
         deviceChannel.setMethodCallHandler(deviceCheck::handle)
 
+        // 应用内模型配置：Key 走 Keystore 加密，配置文件写到 serverRoot 下。
+        val byokChannel = MethodChannel(messenger, ByokStore.CHANNEL)
+        val byok = ByokStore(applicationContext)
+        byokChannel.setMethodCallHandler(byok::handle)
+
         // 引擎控制器跨 Activity 重建复用；start/stop 都经由前台服务，避免重复拉起 proot supervisor。
         EngineController.obtain(applicationContext)
             .bind(MethodChannel(messenger, EngineController.CHANNEL))

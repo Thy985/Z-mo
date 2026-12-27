@@ -18,6 +18,7 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 - **E5 前台服务保活**：引擎生命周期改由 `EngineService`（`specialUse` 前台服务）托管，通知渠道 `IMPORTANCE_LOW` + 「停止引擎」按钮；`startForegroundService` 启动、`START_STICKY` 恢复、`stopWithTask=false` + 不响应 `onTaskRemoved`，因此切后台、锁屏、划掉最近任务都不会结束引擎。Activity 只绑定 `zmo/engine` 通道并从服务取状态，`start`/`stop` 都转给服务；控制器仍是进程内单例，重复调用幂等，不会拉起第二个 supervisor。Android 13+ 在 `MainActivity` 运行时申请 `POST_NOTIFICATIONS`。停止时 `EngineLauncher` 按 `/proc/<pid>/stat` 的 PPID 关系自底向上结束整棵进程树（SIGTERM → 兜底 SIGKILL/按 cmdline 清理），再用 TCP 探测确认端口真正释放；`EngineController` 用 `stopRequested` + `busy` 互斥，停止未完成时再次启动会排队，不会撞旧实例。
 - **E6 工具链路收口**：引擎启动时用 `EnginePaths.ensureWorkspace` 建好默认工作区并写一份最小 `README.md`（不覆盖已有内容）；会话工作区改走官方远端序列 `project.readTree` → `saveProject` → `prepareSession` → `createSession(workspaceId=路径/identity)`，不再碰 host-only 的 `cwd` 字段；首页在 `not_installed` 状态补「启动引擎」按钮，停止后不必冷启应用即可恢复；启动审计记录 guest 里 `bash/sh/ls/cat/echo` 的实际存在情况。
 - **M1 首启引导与设备检查**：首启先看分发与数据说明（侧载 APK、数据在应用私有目录、卸载即删本机会话与工作区），再进设备检查。检查项：Android 版本（API 29+ 硬性）、CPU 架构（arm64-v8a 硬性）、可用存储（< 350 MB 失败、< 500 MB 警告并提示清理）、内存（< 2 GB 只警告）。通过后写原生完成标记，之后启动直接进首页；首页底部「设备检查」可随时回看并重新检查。检查逻辑由 Dart 判定（有单测），原生 `zmo/device` 只提供 `sdkInt / abis / availableBytes / totalMemBytes` 与 `isOnboarded / markOnboarded`。minSdk 保持 24，由首启门禁挡低版本系统。
+- **M1 BYOK 模型配置**：首页「模型设置」可填 Base URL / API Key / 多模型 / 协议类型，先「测试连接」（`GET /models`，失败退化 chat），再「保存并生效」——Key 走 Android Keystore AES-GCM 加密，配置生成到 `<serverRoot>/.zcode/v2/provider_config.json` 并自动重启引擎等 ready。`/sdcard` 导入保留为兜底，应用内保存后以应用内为准。
 - **首页**接真实状态：未安装 / 安装中 / 启动中 / 就绪（含端口与 releaseId）/ 失败（含原因与重试）；就绪后可进入「会话验证（E4）」最小页面（输入框 + 消息流 + 协议日志）。
 
 已验证：
@@ -25,9 +26,9 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 | 命令 | 结果 |
 |---|---|
 | `flutter analyze` | 通过，0 issue |
-| `flutter test` | 通过，24 个测试（含设备检查四项判定与首启门禁跳转） |
+| `flutter test` | 通过，37 个测试（设备检查四项判定与首启门禁、BYOK 表单校验/配置生成/连接测试） |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
-| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-onboarding-arm64-release.apk`（115,390,775 B，sha256 `c96f2d8f…095e25`，minSdk 24 / targetSdk 36） |
+| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m1-byok-arm64-release.apk`（115,492,587 B，sha256 `2f1973c0…9c459f32`，minSdk 24 / targetSdk 36） |
 | rootfs 可执行文件校验 | `tool/m0_assets.py --userland` 输出「补入 0 项」（base 已自带），并断言 `usr/bin/{bash,sh,env,ls,cat,echo,sed,grep,find,tar,mkdir,rm,cp,mv,ln,chmod,date,sleep}` 全在归档内；rootfs sha256 未变（29,050,592 B），设备上不会重复解压 |
 | Manifest 校验（aapt2） | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_SPECIAL_USE` / `POST_NOTIFICATIONS` 已声明；`EngineService` 为 `specialUse`(0x40000000)、`stopWithTask=false`、带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` |
 | APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致（`192600d4…`, 8745 文件） |
@@ -72,7 +73,7 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 ### 真机验证步骤
 
 ```bash
-adb install -r dist/zcode-m1-onboarding-arm64-release.apk
+adb install -r dist/zcode-m1-byok-arm64-release.apk
 # 首启：清除数据模拟首次安装（卸载重装同样可以）
 adb shell pm clear com.zcode.mobile
 # 可选：投递模型凭据（pm clear 之后，否则会被一起清掉）
@@ -84,6 +85,14 @@ adb logcat -c && adb logcat -s ZmoEngine
 #   拒绝场景：低版本或非 arm64 设备上对应项红色失败，「继续」禁用，改环境后「重新检查」可恢复
 #   通过后进首页；再杀进程重开（不清数据）应直接进首页，不再拦
 # 回看：首页底部「设备检查」→ 只读模式，只有「重新检查」，没有「继续」
+# BYOK：首页「模型设置」
+#   Base URL 填 https://developer.amd.com.cn/radeon/api/v1，协议保持 openai-chat-completions
+#   模型 ID 依次「添加」Hy4.1-flash、Qwen3.8-Flash-Next（列表里可删）；API Key 在界面输入（默认遮蔽）
+#   「测试连接」：显示阶段（GET /models 或 POST /chat/completions）+ HTTP 状态 + 耗时
+#   「保存并生效」：自动 stop→start，状态回到「就绪」；logcat 里能看到新的 [start] 审计
+#   之后进「会话验证（E4）」建会话，发 `Read README.md and run echo ok.`，期望 Read/Bash 工具成功并带回正文
+# 错误 Key：填入一个错误 Key 再「测试连接」，应提示 HTTP 401 / 鉴权失败；
+#   同时确认 UI 与 logcat 都不出现该 Key 明文（provider_config.json 里的明文属引擎要求）
 # 之后照旧：停止→启动、建会话、发 `Read README.md and run echo ok`
 # 打开应用 → 等首页显示「就绪」→ 进入「会话验证（E4）」→ 创建会话 → 看到 snapshot 帧
 # 保活验证：Home/返回桌面/锁屏 30s 后回到应用，状态仍是「就绪」；adb shell dumpsys activity services com.zcode.mobile 可看到 EngineService 在前台
@@ -108,6 +117,20 @@ adb logcat -c && adb logcat -s ZmoEngine
 - 原生 `zmo/device`（`android/app/src/main/kotlin/com/zcode/mobile/DeviceCheck.kt`）：`facts` 返回 `Build.VERSION.SDK_INT` / `Build.SUPPORTED_ABIS` / `StatFs(filesDir).availableBytes` / `ActivityManager.MemoryInfo.totalMem`；`isOnboarded`、`markOnboarded` 用 SharedPreferences（`zmo_onboarding`）。
 - 存储取的是应用私有目录所在分区（rootfs 与运行时都解压到这里），不用 `/data` 总量，避免给出过于乐观的结论。
 - 清除数据即模拟首启：`adb shell pm clear com.zcode.mobile`。
+
+### 应用内模型配置（BYOK）
+
+- 入口：首页「模型设置」。设置页显示当前配置状态（已配置/未配置、provider、模型、默认模型）与引擎实时状态。
+- 表单：Base URL、API Key（默认遮蔽，可切换显示）、模型 ID（可添加多个，列表展示）、协议类型（`openai-chat-completions` 默认 / `anthropic-messages`）、供应商名称（留空按域名自动生成）。
+- 「测试连接」：先 `GET {base}/models`，401/403 直接提示鉴权失败；其它失败退化一次极小 chat（OpenAI 走 `/chat/completions`，Anthropic 走 `/messages`），展示阶段、HTTP 状态、耗时与错误摘要。任何日志与 UI 都不回显 API Key。
+- 「保存并生效」：校验表单 → Key 交原生加密保存 → 生成并写入 `<serverRoot>/.zcode/v2/provider_config.json` → 用 `EngineController` 走 stop→start 重启引擎并等 ready；重启失败会把引擎真实 `detail` 显示出来。
+- 生成结构（每个模型都显式关推理，避免 E4 的 `reasoning_effort` + `reasoning.effort` 双写 400）：`modelConfigRules.providerModelRules[].config.optionSpecs` 为
+  `reasoningLevel = {values:["disabled"], map:'{"reasoning_effort": "none"}'}`、
+  `maxOutputTokens = {max:8192, map:'{"max_tokens": maxOutputTokens}'}`；
+  `defaultModelSelection` 指向第一个模型且 `options.reasoningLevel='disabled'`。
+- 安全：API Key 用 Android Keystore 的 AES-256-GCM 密钥加密，SharedPreferences 只存 IV 与密文；**`provider_config.json` 是引擎读取的正式文件，必须明文落盘**（`access.apiKey`），这是官方约定，不是本应用额外引入的明文。
+- `/sdcard` 导入（`files/zmo-provider/provider_config.json`）仍是兜底通道；应用内保存过配置后，引擎启动会跳过外部导入，以应用内为准（设置页会提示检测到外部导入）。
+- Keystore 加解密只在原生侧（`ByokStore.kt`），Dart/JVM 单测拿不到 AndroidKeyStore Provider，所以 round-trip 不放进 Dart 单测；真机验证方式：保存后不重填 Key 直接「测试连接」应成功（证明解密可用），杀进程重开后再测一次同样应成功。Dart 单测覆盖表单校验、配置生成与连接测试（本地 HttpServer 假端点）。
 
 ### 默认工作区与工具可执行文件
 
