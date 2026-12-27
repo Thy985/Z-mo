@@ -58,6 +58,10 @@ class EngineController(private val context: Context) {
     private val busy = AtomicBoolean(false)
     private val logEvents = AtomicInteger(0)
 
+    /** 用户/通知触发过停止：install 与启动之间的检查点据此中止，避免停完又冒出实例。 */
+    @Volatile
+    private var stopRequested = false
+
     @Volatile
     private var snapshot = Snapshot("not_installed", "运行时未安装")
 
@@ -124,10 +128,17 @@ class EngineController(private val context: Context) {
             return
         }
         if (!busy.compareAndSet(false, true)) {
+            if (stopRequested) {
+                // 停止还在清理进程树：排到停止任务之后再启动，避免旧实例未死就抢端口。
+                log("info", "等待停止完成后再启动")
+                worker.execute { startEngine() }
+                return
+            }
             log("info", "已在进行中，重播当前状态")
             publish(snapshot)
             return
         }
+        stopRequested = false
         publish(Snapshot("installing", "读取内置运行时清单…"))
         worker.execute {
             try {
@@ -142,18 +153,27 @@ class EngineController(private val context: Context) {
         }
     }
 
-    /** 结束引擎进程；stopForeground/stopSelf 由服务在调用后立即处理。 */
+    /**
+     * 结束引擎：标记 stopRequested 后先占住 busy，等整棵进程树清理与端口释放完成才允许再次启动；
+     * stopForeground/stopSelf 由服务在调用后立即处理。
+     */
     fun stopEngine() {
+        stopRequested = true
         val current = launcher
         launcher = null
         if (current == null) {
-            publish(Snapshot("not_installed", "引擎未在运行"))
+            // 安装/启动进行中：execute 会在下一个检查点自行退出并发布 stopped。
+            if (!busy.get()) publish(Snapshot("not_installed", "引擎未在运行"))
             return
         }
-        // 结束进程要等 proot 退出，不能占着主线程（Activity 退出时也会走到这里）。
+        busy.set(true)
         worker.execute {
-            current.stop()
-            publish(Snapshot("not_installed", "引擎已停止"))
+            try {
+                current.stop()
+                publish(Snapshot("not_installed", "引擎已停止"))
+            } finally {
+                busy.set(false)
+            }
         }
     }
 
@@ -166,8 +186,18 @@ class EngineController(private val context: Context) {
         )
         publish(Snapshot("installing", "校验并安装运行时 ${manifest.releaseId}"))
         val release = RuntimeInstaller(context, manifest, { line -> log("info", line) }).install()
+        if (stopRequested) {
+            log("info", "安装期间收到停止请求，放弃启动")
+            publish(Snapshot("not_installed", "引擎已停止"))
+            return
+        }
 
         val rootfs = Rootfs.ensure(context, manifest.rootfs.sha256, { line -> log("info", line) })
+        if (stopRequested) {
+            log("info", "准备 rootfs 期间收到停止请求，放弃启动")
+            publish(Snapshot("not_installed", "引擎已停止"))
+            return
+        }
 
         publish(
             Snapshot(
@@ -181,6 +211,14 @@ class EngineController(private val context: Context) {
         })
         this.launcher = launcher
         val health = launcher.start()
+        if (stopRequested) {
+            // 启动过程中用户已点停止：连刚拉起的实例一起清掉，避免留下“幽灵引擎”。
+            log("info", "启动完成时收到停止请求，回收本次实例")
+            launcher.stop()
+            this.launcher = null
+            publish(Snapshot("not_installed", "引擎已停止"))
+            return
+        }
         publish(
             Snapshot(
                 "ready",

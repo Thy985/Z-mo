@@ -5,6 +5,8 @@ import android.util.Log
 import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -42,6 +44,10 @@ internal class EngineLauncher(
     }
 
     private var process: Process? = null
+
+    /** 最近一次就绪端口：停止时用它确认端口真的释放，而不是只看 proot 主进程是否退出。 */
+    @Volatile
+    private var healthPort: Int? = null
     private val tail = ArrayDeque<String>()
     private val tailing = AtomicBoolean(true)
     private val forwarded = java.util.concurrent.atomic.AtomicInteger(0)
@@ -97,6 +103,7 @@ internal class EngineLauncher(
                         pid = status.optInt("pid"),
                         version = status.optString("version"),
                     )
+                    healthPort = port
                     log("[start] L0 通过: ${status.optString("host")}:$port version=${health.version}")
                     return health
                 }
@@ -119,9 +126,73 @@ internal class EngineLauncher(
     fun stop() {
         tailing.set(false)
         val process = process ?: return
-        log("[stop] 结束引擎进程")
-        process.destroy()
-        if (!process.waitFor(10, TimeUnit.SECONDS)) process.destroyForcibly()
+        this.process = null
+        val rootPid = ProcessTree.findChild(android.os.Process.myPid(), "libproot.so") ?: -1
+        val children = if (rootPid > 0) runCatching { ProcessTree.descendants(rootPid) }.getOrDefault(emptyList()) else emptyList()
+        log("[stop] 结束引擎进程树 pid=$rootPid，子进程 ${children.size} 个")
+
+        // 先子后父发 SIGTERM，让 node 有机会关闭端口；proot 先死会把子进程留给 init 收养。
+        for (pid in children.asReversed()) runCatching { android.os.Process.sendSignal(pid, 15) }
+        if (rootPid > 0) runCatching { android.os.Process.sendSignal(rootPid, 15) }
+        if (!process.waitFor(3, TimeUnit.SECONDS)) {
+            process.destroy()
+            process.waitFor(2, TimeUnit.SECONDS)
+        }
+        if (process.isAlive) process.destroyForcibly()
+
+        // SIGTERM 不生效的残留（含已被收养的）直接 SIGKILL，再按端口做最终判据。
+        val survivors = children.filter { ProcessTree.isAlive(it) }
+        survivors.forEach { pid ->
+            log("[stop] 强制结束残留子进程 pid=$pid")
+            runCatching { android.os.Process.killProcess(pid) }
+        }
+        process.waitFor(2, TimeUnit.SECONDS)
+
+        val port = healthPort
+        healthPort = null
+        if (rootPid <= 0) {
+            log("[stop] 未找到 proot 子进程，直接按 cmdline 兜底清理")
+            killByEngineCmdline(port ?: 0)
+        } else if (port != null && port > 0) {
+            val closed = waitPortClosed(port, 8_000)
+            log(if (closed) "[stop] 端口 $port 已释放" else "[stop] 警告：端口 $port 仍被占用，开始兜底清理")
+            if (!closed) killByEngineCmdline(port)
+        }
+    }
+
+    /** TCP 连得上就说明还有进程在 LISTEN；不能只依赖进程退出。 */
+    private fun isPortOpen(port: Int): Boolean = runCatching {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 200) }
+    }.isSuccess
+
+    private fun waitPortClosed(port: Int, timeoutMillis: Long): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMillis
+        while (System.currentTimeMillis() < deadline) {
+            if (!isPortOpen(port)) return true
+            Thread.sleep(200)
+        }
+        return !isPortOpen(port)
+    }
+
+    /**
+     * 兜底：端口仍被占用时按 cmdline 找本应用目录下启动的引擎进程（server-cli / server-core / agent），
+     * 只能命中同一 uid 且带我们 root 路径的进程，不会误杀别的应用。
+     */
+    private fun killByEngineCmdline(port: Int) {
+        val markers = listOf(root.absolutePath, "server-cli.js", "server-core.js", "zcode.cjs")
+        var killed = 0
+        File("/proc").listFiles()?.forEach { dir ->
+            val pid = dir.name.toIntOrNull() ?: return@forEach
+            if (pid == android.os.Process.myPid()) return@forEach
+            val cmdline = runCatching {
+                File(dir, "cmdline").readBytes().toString(Charsets.UTF_8)
+            }.getOrNull() ?: return@forEach
+            if (cmdline.isBlank() || markers.none { cmdline.contains(it) }) return@forEach
+            log("[stop] 端口 $port 兜底结束 pid=$pid ${cmdline.replace('\u0000', ' ').trim().take(120)}")
+            runCatching { android.os.Process.killProcess(pid) }
+            killed++
+        }
+        log("[stop] 兜底清理 $killed 个残留进程")
     }
 
     /**
