@@ -468,6 +468,7 @@ html[data-theme="dark"] #layer .ov{background:rgba(0,0,0,.55)}
 .progress-head .lbl{font-size:13px;line-height:19px;color:var(--text-2);text-align:right;padding-bottom:3px}
 
 @media (max-width:1080px){.console{display:none}.side{display:none}.desk{padding:16px 8px 32px}}
+body.layered .mfabs{display:none}
 .mfabs{display:none}
 @media (max-width:460px){
   .mfabs{display:flex;flex-direction:column;gap:6px;position:fixed;right:10px;bottom:132px;z-index:70}
@@ -475,6 +476,33 @@ html[data-theme="dark"] #layer .ov{background:rgba(0,0,0,.55)}
 }
 @media (max-width:460px){.device{width:100%;height:auto;padding:0;border-radius:0;box-shadow:none;background:none}.phone{width:100%;height:calc(100vh - 32px);border-radius:0}.device::after{display:none}.desk{padding:0}}
 @media (prefers-reduced-motion:reduce){*{animation-duration:0.001ms !important;transition-duration:0.001ms !important}}
+
+/* ===== 首页主位（v1.1）：默认新会话，执行中/刚中断才临时换成继续 ===== */
+.hero{background:var(--surface);border:1px solid var(--border);border-radius:20px;padding:16px}
+.hero-eyebrow{display:flex;align-items:center;gap:6px;font-size:12px;line-height:17px;color:var(--text-3)}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:0 0 6px}
+.live-dot.warn{background:var(--warning)}
+.live-dot.pulse{animation:breath 2400ms ease-in-out infinite}
+.hero-title{font-size:19px;line-height:26px;font-weight:600;letter-spacing:-.01em;margin-top:7px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hero-last{font-size:14px;line-height:21px;color:var(--text-2);margin-top:5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.hero-meta{display:flex;align-items:center;gap:6px;font-size:12px;line-height:17px;color:var(--text-3);margin-top:9px}
+.hero-meta .sep{width:2px;height:2px;border-radius:50%;background:currentColor;opacity:.6}
+.hero-acts{display:flex;gap:8px;margin-top:14px}
+.hero-acts .btn{flex:1}
+.mini-note{font-size:12px;line-height:17px;color:var(--text-3);margin-top:10px}
+.hero-input{background:var(--bg-subtle);border:1px solid var(--border);border-radius:16px;padding:10px 10px 8px;margin-top:10px;transition:border-color .16s,background .16s}
+.hero-input:focus-within{border-color:var(--accent);background:var(--surface)}
+.hero-input.off{background:var(--bg-subtle)}
+.hero-input textarea{display:block;width:100%;border:0;background:none;resize:none;outline:none;font-family:inherit;font-size:15px;line-height:23px;color:var(--text);min-height:46px;max-height:120px;padding:2px 2px 0}
+.hero-input textarea::placeholder{color:var(--text-3)}
+.hi-foot{display:flex;align-items:center;gap:8px;margin-top:4px}
+.hi-foot .chip{height:30px;max-width:100%;overflow:hidden}
+.hi-foot .chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hi-foot .send{margin-left:auto;width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center;flex:0 0 36px;transition:background .16s,transform .09s}
+.hi-foot .send:active{transform:scale(.94)}
+.hi-foot .send.off{background:var(--bg-subtle);color:var(--text-3);pointer-events:none}
+.row .cont{font-size:13px;font-weight:500;color:var(--accent);white-space:nowrap;margin-left:auto}
+@media (max-width:379px){.hero-acts{flex-wrap:wrap}.hero-acts .btn{flex:1 1 100%}}
 </style>
 </head>
 <body>
@@ -489,7 +517,7 @@ html[data-theme="dark"] #layer .ov{background:rgba(0,0,0,.55)}
         <button class="tool" data-act="reset"><span>重置演示</span><span class="k">RESET</span></button>
       </div>
       <div class="keys">
-        <b>提示</b> · 顶栏胶囊可进引擎页<br>
+        <b>提示</b> · 顶栏胶囊可打开引擎详情<br>
         <b>长按</b> · 发送键切换发送模式，长按 + 进入全屏草稿<br>
         <b>右侧</b> · 演示控制台可触发异常状态
       </div>
@@ -525,7 +553,8 @@ html[data-theme="dark"] #layer .ov{background:rgba(0,0,0,.55)}
         <button class="sim" data-act="sim-starting">启动进度</button>
         <button class="sim" data-act="sim-stop">停止引擎</button>
         <button class="sim" data-act="sim-fail">启动异常</button>
-        <button class="sim" data-act="sim-crash">崩溃自愈</button>
+        <button class="sim" data-act="sim-crash">模拟引擎崩溃</button>
+        <button class="sim" data-act="sim-live">后台执行</button>
         <button class="sim" data-act="sim-idle">闲置 5 分钟</button>
         <button class="sim" data-act="sim-offline">切换离线</button>
         <button class="sim" data-act="sim-space">存储不足</button>
@@ -626,15 +655,16 @@ function freshState(){
     device:{checking:false, ran:false, fail:false, checks:[]},
     prep:{pct:0, paused:false, failed:false, running:false, timer:null, stage:0},
     ws:{pct:0, timer:null},
+    live:null, homeDraft:'',
     model:{
       tab:'account', loggedIn:false, auth:'idle', accountModel:'zcode-large',
       byok:{base:'https://api.zcode.dev/v1', key:'', vendor:'ZCode', protocol:'OpenAI 兼容', models:['zcode-large'], test:'idle', msg:''}
     },
     sessions:[
-      {id:1, title:'给设置页加暗色模式', model:'zcode-large', time:'3 分钟前', status:'running', pinned:true, preview:'正在修改 theme.dart…', unread:0},
+      {id:1, title:'给设置页加暗色模式', model:'zcode-large', time:'3 分钟前', status:'none', pinned:true, preview:'改完 3 个文件，等你确认是否补测试', unread:0},
       {id:2, title:'修复登录接口 401', model:'zcode-large', time:'20 分钟前', status:'pending', pinned:true, preview:'需要执行 shell 测试', unread:0},
       {id:3, title:'重构会话列表分页', model:'zcode-fast', time:'昨天', status:'none', preview:'已完成 · 12 步', unread:2},
-      {id:4, title:'导出诊断包失败排查', model:'zcode-large', time:'昨天', status:'interrupted', preview:'上次运行中断', unread:0},
+      {id:4, title:'导出诊断包失败排查', model:'zcode-large', time:'3 小时前', status:'interrupted', preview:'上次运行中断', stopNote:'停在第 8 步：检查导出目录写权限；重新发送会从这条消息继续。', interruptedAt:Date.now() - 3 * 3600 * 1000, unread:0},
       {id:5, title:'补全 README 快速开始', model:'zcode-fast', time:'2 天前', status:'none', preview:'已完成 · 6 步', unread:0},
       {id:6, title:'Android 端权限文案调整', model:'zcode-large', time:'4 天前', status:'none', preview:'已完成 · 4 步', unread:0}
     ],
@@ -658,21 +688,21 @@ const flowSteps = [
   {r:'prepare', n:'04', t:'运行时准备'},
   {r:'workspace', n:'05', t:'工作区初始化'},
   {r:'model', n:'06', t:'模型配置'},
-  {r:'home', n:'07', t:'首页 / 引擎'},
+  {r:'home', n:'07', t:'首页 / 新会话'},
   {r:'sessions', n:'08', t:'会话列表'},
   {r:'chat', n:'09', t:'对话流'},
   {r:'settings', n:'10', t:'设置'},
   {r:'storage', n:'11', t:'存储管理'},
   {r:'rescue', n:'12', t:'救援模式'}
 ];
-const stageName = {intro:'首启引导', permIntro:'权限说明', device:'设备检查', prepare:'运行时准备', workspace:'工作区初始化', model:'模型配置', home:'首页 / 引擎状态', sessions:'会话列表', chat:'对话流', settings:'设置', engine:'设置 › 引擎', modelSettings:'设置 › 模型', permissions:'设置 › 权限', storage:'设置 › 存储', about:'设置 › 关于', rescue:'救援模式'};
+const stageName = {intro:'首启引导', permIntro:'权限说明', device:'设备检查', prepare:'运行时准备', workspace:'工作区初始化', model:'模型配置', home:'首页 / 新会话', sessions:'会话列表', chat:'对话流', settings:'设置', engine:'设置 › 引擎', modelSettings:'设置 › 模型', permissions:'设置 › 权限', storage:'设置 › 存储', about:'设置 › 关于', rescue:'救援模式'};
 
 /* ---- 通用片段 ---- */
-function capsule(extra = ''){
-  const e = S.engine, map = {notReady:['stopped','未准备'],starting:['starting','启动中'],ready:['ready','运行中'],stopped:['stopped','已停止'],failed:['failed','异常'],restarting:['starting','重启中']};
-  const [cls, txt] = map[e.status] || map.stopped;
-  const pct = e.status === 'starting' ? ` ${Math.round(e.progress)}%` : '';
-  return `<button class="capsule ${cls} ${extra}" data-act="engine" aria-label="引擎状态：${txt}">${e.status === 'starting' || e.status === 'restarting' ? '<span class="dt pulse"></span>' : '<span class="dt"></span>'}<span>${txt}${pct ? `<span class="mono">${pct}</span>` : ''}</span></button>`;
+function capsule(extra = '', act = 'engine'){
+  const u = engineUiState();
+  const starting = S.engine.status === 'starting' || S.engine.status === 'restarting';
+  const pct = starting ? Math.round(S.engine.progress) : null;
+  return `<button class="capsule ${u.tone} ${extra}" data-act="${act}" aria-label="引擎状态：${u.label}" title="${esc(u.note)}"><span class="dt${starting ? ' pulse' : ''}"></span><span>${u.label}${pct != null ? `<span class="mono"> ${pct}%</span>` : ''}</span></button>`;
 }
 function bar(o = {}){
   const left = o.back
@@ -743,6 +773,7 @@ function updateDump(){
     `engine ${S.engine.status}${S.engine.status === 'starting' ? ' ' + Math.round(S.engine.progress) + '%' : ''}`,
     `model  ${S.model.tab} · ${selModel() || '未配置'}`,
     `turn   ${S.chat.streaming ? 'streaming' : 'idle'} · queue ${S.chat.queue.length}`,
+    `live   ${S.live ? '#' + S.live.id + ' · step ' + S.live.step : 'none'}`,
     `space  ${fmtMB(S.storage.free)}${S.storage.readonly ? ' · readonly' : ''}`,
     `net    ${S.offline ? 'offline' : 'online'}`
   ].join('<br>');
@@ -982,74 +1013,115 @@ views.model = () => {
 
 /* ---------- 06 首页 ---------- */
 views.modelSettings = views.model;
-function engineCard(){
+const RECENT_INTERRUPT_MS = 30 * 60 * 1000;
+function runningSession(){
+  if (!S.live) return null;
+  return S.sessions.find(x => x.id === S.live.id && !x.archived) || null;
+}
+function resumeTarget(){
+  const live = runningSession();
+  if (live) return {kind:'running', x:live};
+  const it = S.sessions.filter(x => !x.archived && x.status === 'interrupted' && x.interruptedAt && (Date.now() - x.interruptedAt) < RECENT_INTERRUPT_MS)[0];
+  return it ? {kind:'interrupted', x:it} : null;
+}
+function engineUiState(){
   const e = S.engine;
-  const st = {notReady:'未准备', starting:'启动中', ready:'运行中', stopped:'已停止', failed:'异常', restarting:'重启中'}[e.status];
-  const desc = e.status === 'ready' ? '本机运行时已就绪，可发送消息。'
-    : e.status === 'starting' || e.status === 'restarting' ? '正在分配端口并加载运行时…'
-    : e.status === 'stopped' ? '引擎未运行，历史可浏览，发送需先启动。'
-    : e.status === 'failed' ? (e.reason || '运行时进程异常退出。')
-    : '运行时尚未准备，先完成首启准备。';
-  const up = e.status === 'ready' && e.startedAt ? Math.max(1, Math.round((Date.now() - e.startedAt) / 60000)) + ' 分钟' : '—';
-  let acts = '';
-  if (e.status === 'ready') acts = `<button class="btn danger sm" data-act="engineStop">停止</button><button class="btn secondary sm" data-act="engineRestart">重启</button>`;
-  else if (e.status === 'starting' || e.status === 'restarting') acts = `<button class="btn ghost sm" data-act="engine">查看进度</button>`;
-  else if (e.status === 'failed') acts = `<button class="btn primary sm" data-act="engineStart">重新启动</button><button class="btn ghost sm" data-act="goRescue">进入救援</button>`;
-  else if (e.status === 'stopped') acts = `<button class="btn primary sm" data-act="engineStart">启动引擎</button><button class="btn ghost sm" data-act="engineLogs">查看日志</button>`;
-  else acts = `<button class="btn primary sm" data-act="goDevice">开始准备</button>`;
-  return `<div class="card">
-    <div class="card-h">${ico('dns')}<div class="ttl">本机引擎</div><span class="card-h r" style="font-size:13px">${st}</span></div>
-    <div class="card-title-lg">${st}</div>
-    <div class="card-sec" style="margin-top:4px">${esc(desc)}</div>
-    ${e.status === 'starting' || e.status === 'restarting' ? `
-      <div class="progress" style="margin-top:12px"><i style="width:${e.progress}%"></i></div>
-      <div class="split" style="margin-top:6px"><span class="card-sec" style="font-size:12px">${e.progress < 35 ? '分配端口' : e.progress < 75 ? '加载运行时' : '探测健康状态'}</span><span class="mono" style="margin-left:auto;font-size:12px;color:var(--text-2)">${Math.round(e.progress)}%</span></div>` : ''}
-    <div class="metrics">
-      <div class="metric"><div class="k">运行时长</div><div class="v">${up}</div></div>
-      <div class="metric"><div class="k">运行时</div><div class="v">${e.runtime}</div></div>
-      <div class="metric"><div class="k">端口</div><div class="v">${e.status === 'ready' ? ':' + e.port : '—'}</div></div>
+  if (e.status === 'failed') return {tone:'failed', label:'异常', note:e.reason || '运行时进程异常退出。'};
+  if (e.status === 'notReady') return {tone:'failed', label:'异常', note:'运行时还没准备好，先完成首启准备。'};
+  if (e.status === 'starting' || e.status === 'restarting') return {tone:'starting', label:'执行中', note:`正在启动引擎 ${Math.round(e.progress)}%`};
+  if (e.status === 'stopped') return {tone:'stopped', label:'空闲', note:'引擎已停止，历史仍可浏览。'};
+  const live = runningSession();
+  return live
+    ? {tone:'starting', label:'执行中', note:`正在执行「${live.title}」`}
+    : {tone:'ready', label:'空闲', note:'可以发送消息。'};
+}
+function modelLabel(){
+  if (!(S.model.loggedIn || S.model.byok.key)) return null;
+  return (S.model.tab === 'account' ? '账号' : 'BYOK') + ' · ' + modelName(selModel());
+}
+function homeComposer(){
+  const e = S.engine;
+  const canType = e.status === 'ready' && !S.offline && !S.storage.readonly;
+  const reason = e.status === 'failed' ? (e.reason || '运行时进程异常退出。')
+    : (e.status === 'starting' || e.status === 'restarting') ? `引擎启动中 ${Math.round(e.progress)}%，稍候可以发送。`
+    : e.status === 'stopped' ? '引擎已停止，启动后可以发送。'
+    : e.status === 'notReady' ? '运行时还没准备好，先完成首启准备。'
+    : S.storage.readonly ? '空间不足，已进入只读模式。'
+    : S.offline ? '当前离线，恢复后可以发送。' : '';
+  const typed = (S.homeDraft || '').trim();
+  return `<div class="hero">
+    <div class="hero-eyebrow">新会话${modelLabel() ? '' : ' · 先配置模型'}</div>
+    <div class="hero-input ${canType ? '' : 'off'}">
+      <textarea id="homeDraft" rows="2" placeholder="${canType ? '描述你想改的代码或问题…' : '引擎可用后在这里开始'}" ${canType ? '' : 'disabled'}>${esc(S.homeDraft || '')}</textarea>
+      <div class="hi-foot">
+        <button class="chip" data-act="goModel">${ico('tune','ico-16')}<span style="margin-left:6px">${esc(modelLabel() || '未配置模型')}</span></button>
+        <button class="send ${canType && typed ? '' : 'off'}" data-act="homeStart" aria-label="开始新会话">${ico('up','ico-18')}</button>
+      </div>
     </div>
-    <div class="split" style="margin-top:12px"><span class="tag mono">${e.release} · arm64</span><span style="margin-left:auto;display:flex;gap:8px">${acts}</span></div>
+    ${canType ? `<div class="mini-note">发送后进入对话页，可随时停止。</div>` : `
+    <div class="hero-acts">
+      ${e.status === 'stopped' ? `<button class="btn primary" data-act="doEngineStart">启动引擎</button>` : ''}
+      ${e.status === 'failed' ? `<button class="btn primary" data-act="engineRestartAsk">重启引擎</button>` : ''}
+      ${e.status === 'notReady' ? `<button class="btn primary" data-act="goDevice">去准备</button>` : ''}
+      <button class="btn secondary" data-act="engineSheet">查看引擎</button>
+    </div>
+    <div class="mini-note">${esc(reason)}</div>`}
   </div>`;
 }
-function modelCard(){
-  const configured = S.model.loggedIn || S.model.byok.key;
-  const mid = selModel();
-  if (!configured) return `<div class="card tap" data-act="goModel">
-    <div class="card-h">${ico('tune')}<div class="ttl">模型</div><span class="tag warn">未配置</span></div>
-    <div class="card-sec">还没有可用的模型，配置后即可开始对话。</div>
-    <div class="btnrow" style="margin-top:12px"><span class="btn primary sm" style="flex:0 0 auto">配置模型</span></div>
+function homeResume(t){
+  const x = t.x;
+  if (t.kind === 'running') {
+    const mins = Math.max(1, Math.round((Date.now() - ((S.live && S.live.startedAt) || Date.now())) / 60000));
+    return `<div class="hero">
+      <div class="hero-eyebrow"><span class="live-dot pulse"></span>正在执行 · 第 ${(S.live && S.live.step) || 3} 步</div>
+      <div class="hero-title">${esc(x.title)}</div>
+      <div class="hero-last">${esc(x.preview)}</div>
+      <div class="hero-meta"><span>已 ${mins} 分钟</span><span class="sep"></span><span>${esc(modelName(x.model))}</span></div>
+      <div class="hero-acts">
+        <button class="btn secondary" data-act="openSession" data-id="${x.id}">查看进度</button>
+        <button class="btn danger" data-act="liveStopAsk">停止</button>
+      </div>
+      <div class="mini-note">停止会中断当前回合，已产出的内容保留。</div>
+    </div>`;
+  }
+  return `<div class="hero">
+    <div class="hero-eyebrow"><span class="live-dot warn"></span>刚中断 · 可继续</div>
+    <div class="hero-title">${esc(x.title)}</div>
+    <div class="hero-last">${esc(x.stopNote || x.preview)}</div>
+    <div class="hero-meta"><span>${esc(x.time)}</span><span class="sep"></span><span>${esc(modelName(x.model))}</span></div>
+    <div class="hero-acts">
+      <button class="btn primary" data-act="openSession" data-id="${x.id}">继续</button>
+      <button class="btn secondary" data-act="newChat">新会话</button>
+    </div>
+    <div class="mini-note">从上次中断处继续；重新发送会作为新消息处理。</div>
   </div>`;
-  return `<div class="card tap" data-act="goModel">
-    <div class="card-h">${ico('tune')}<div class="ttl">模型</div><span class="tag ${S.model.tab === 'account' ? 'accent' : ''}">${S.model.tab === 'account' ? '账号' : 'BYOK'}</span></div>
-    <div class="split"><div><div style="font-size:15px;font-weight:500">${modelName(mid)}</div><div class="mono" style="font-size:12px;color:var(--text-3);margin-top:2px">${esc(mid)}</div></div><span style="margin-left:auto;color:var(--text-3)">${ico('right','ico-16')}</span></div>
-  </div>`;
+}
+function homeSessionRow(x){
+  const m = sessionStatusMeta(x);
+  return `<button class="row h72" data-act="openSession" data-id="${x.id}">
+    <span style="width:6px;height:6px;border-radius:50%;background:${m.dot};flex:0 0 6px;margin-left:2px" class="${x.status === 'running' ? 'pulse' : ''}"></span>
+    <div class="main"><div class="t">${esc(x.title)}</div><div class="s">${esc(m.sub)}</div></div>
+    <span class="cont">${x.status === 'running' ? '查看' : '继续'}</span>${ico('right','ico-16')}
+  </button>`;
+}
+function homeRecent(){
+  const live = S.sessions.filter(x => !x.archived);
+  const list = live.slice(0, 5);
+  if (!list.length) return `<div class="group-label">最近会话</div>
+    <div class="empty" style="padding:20px 8px"><div class="fig">${ico('forum')}</div><div class="t">还没有会话</div><div class="s">从上面的输入框开始第一条</div></div>`;
+  return `<div class="group-label">最近会话<span style="margin-left:auto;font-weight:400">${live.length} 个</span></div>
+  <div class="rowlist">${list.map(homeSessionRow).join('')}</div>
+  <button class="btn ghost block" style="margin-top:8px" data-act="goSessions">全部会话</button>`;
 }
 views.home = () => {
-  const s = S.sessions.filter(x => !x.archived);
-  const last = s[0];
-  return `${bar({title:'ZCode', right: capsule() + iconBtn('newChat', 'addc', '新对话')})}
+  const t = resumeTarget();
+  return `${bar({title:'Z-mo', right: capsule('','engineSheet') + iconBtn('newChat','addc','新会话') + `<button class="iconbtn" data-act="goSettings" aria-label="账户与设置">${ico('person')}</button>`})}
   ${topBanner()}
   <div class="content"><div class="pad">
     <div class="stack">
-      ${engineCard()}
-      <div class="split" style="margin:4px 2px 0"><span class="group-label" style="padding:0">继续工作</span><button class="btn ghost xs" style="margin-left:auto" data-act="goSessions">全部会话</button></div>
-      ${last ? `<div class="card tap" data-act="openLast">
-        <div class="split"><div style="min-width:0"><div class="t" style="font-size:15px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(last.title)}</div>
-        <div class="s" style="font-size:12px;color:var(--text-3);margin-top:2px">${esc(last.time)} · ${modelName(last.model)} · ${esc(last.preview)}</div></div>
-        <span style="margin-left:auto;color:var(--text-3)">${ico('right','ico-16')}</span></div>
-      </div>` : `<div class="card"><div class="empty" style="padding:16px 8px 8px">
-        <div class="fig">${ico('forum')}</div><div class="t">还没有会话</div><div class="s">发出第一条消息后会出现在这里</div>
-        <button class="btn secondary sm a" data-act="newChat">新建对话</button>
-      </div></div>`}
-      ${modelCard()}
-      <div class="rowlist" style="margin-top:2px">
-        <button class="row" data-act="engine"><div class="lead">${ico('dns','ico-18')}</div><div class="main"><div class="t">引擎详情</div><div class="s">端口、运行时与诊断</div></div><div class="rt">${({ready:'运行中',starting:'启动中',stopped:'已停止',failed:'异常',notReady:'未准备',restarting:'重启中'})[S.engine.status]}${ico('right','ico-16')}</div></button>
-        <button class="row" data-act="goStorage"><div class="lead">${ico('storage','ico-18')}</div><div class="main"><div class="t">存储与空间</div></div><div class="rt">${fmtMB(S.storage.free)} 可用${ico('right','ico-16')}</div></button>
-        <button class="row" data-act="goSettings"><div class="lead">${ico('settings','ico-18')}</div><div class="main"><div class="t">设置</div></div><div class="rt">${ico('right','ico-16')}</div></button>
-      </div>
-      ${S.engine.status === 'ready' ? `<button class="btn ghost block" style="margin-top:12px" data-act="engineCrash">模拟引擎崩溃（自动重启）</button>` : ''}
-      <div class="spacer"></div>
+      ${t ? homeResume(t) : homeComposer()}
+      ${homeRecent()}
+      <div style="height:56px"></div>
     </div>
   </div></div>`;
 };
@@ -1261,36 +1333,36 @@ views.settings = () => {
   </div></div>`;
 };
 views.engine = () => {
-  const e = S.engine;
-  const st = ({notReady:'未准备',starting:'启动中',stopped:'已停止',failed:'异常',restarting:'重启中',ready:'运行中'})[e.status];
-  const up = e.status === 'ready' && e.startedAt ? Math.max(1, Math.round((Date.now() - e.startedAt) / 60000)) + ' 分钟' : '—';
+  const e = S.engine, u = engineUiState();
+  const starting = e.status === 'starting' || e.status === 'restarting';
+  const live = runningSession();
+  const phaseLabel = starting ? `启动中 ${Math.round(e.progress)}%` : e.status === 'ready' ? '运行中' : e.status === 'stopped' ? '已停止' : e.status === 'failed' ? '启动失败' : e.status === 'notReady' ? '未准备' : '重启中';
   return `${bar({back:true, title:'引擎', right: capsule()})}
   ${topBanner()}
   <div class="content"><div class="pad">
     <div class="card">
-      <div class="card-h">${ico('dns')}<div class="ttl">本机引擎</div></div>
-      <div class="card-title-lg">${st}</div>
-      <div class="card-sec" style="margin-top:4px">${e.status === 'failed' ? esc(e.reason) : e.status === 'ready' ? '健康检查通过，可发送消息。' : e.status === 'starting' ? '正在启动，通常需要 3–8 秒。' : '停止状态下历史仍可浏览。'}</div>
-      ${e.status === 'starting' || e.status === 'restarting' ? `<div class="progress" style="margin-top:12px"><i style="width:${e.progress}%"></i></div>` : ''}
-      <div class="metrics">
-        <div class="metric"><div class="k">端口</div><div class="v">${e.status === 'ready' ? ':' + e.port : '—'}</div></div>
-        <div class="metric"><div class="k">运行时长</div><div class="v">${up}</div></div>
-        <div class="metric"><div class="k">重启次数</div><div class="v">${e.restarts}</div></div>
+      <div class="card-h">${ico('dns')}<div class="ttl">${u.label}</div><span class="card-h r" style="font-size:13px">${phaseLabel}</span></div>
+      <div class="card-title-lg">${u.label}</div>
+      <div class="card-sec" style="margin-top:4px">${esc(u.note)}</div>
+      ${starting ? `<div class="progress" style="margin-top:12px"><i style="width:${e.progress}%"></i></div>` : ''}
+      ${live ? `<div class="tipbox" style="margin-top:12px">${ico('warn','ico-16')} 有回合正在执行，停止或重启会中断它。</div>` : ''}
+      <div style="margin-top:14px">
+        <div class="split" style="padding:7px 0"><span class="card-sec">端口</span><span class="mono" style="font-size:12px;color:var(--text-2)">${e.status === 'ready' ? ':' + e.port : '—'}</span></div>
+        <div class="split" style="padding:7px 0;border-top:1px solid var(--border)"><span class="card-sec">运行时版本</span><span class="mono" style="font-size:12px;color:var(--text-2)">${e.runtime}</span></div>
+        <div class="split" style="padding:7px 0;border-top:1px solid var(--border)"><span class="card-sec">Release</span><span class="mono" style="font-size:12px;color:var(--text-2)">${e.release}</span></div>
       </div>
       <div class="btnrow" style="margin-top:14px">
-        ${e.status === 'ready' ? `<button class="btn secondary" data-act="engineStop">停止</button><button class="btn primary" data-act="engineRestart">重启</button>` : `<button class="btn primary" data-act="engineStart">启动引擎</button><button class="btn secondary" data-act="engineCrash">模拟崩溃</button>`}
+        ${e.status === 'ready'
+          ? `<button class="btn secondary" data-act="engineRestartAsk">重启</button><button class="btn danger" data-act="engineStopAsk">停止引擎</button>`
+          : starting ? `<button class="btn secondary block" disabled>处理中…</button>`
+          : `<button class="btn primary block" data-act="doEngineStart">${e.status === 'failed' ? '重新启动' : '启动引擎'}</button>`}
       </div>
     </div>
     <div class="group-label">诊断</div>
     <div class="rowlist">
-      <button class="row" data-act="engineLogs"><div class="main"><div class="t">查看运行日志</div><div class="s">最近 200 行，脱敏</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="engineLogs"><div class="main"><div class="t">运行日志</div><div class="s">最近 200 行，已脱敏</div></div><div class="rt">${ico('right','ico-16')}</div></button>
       <button class="row" data-act="exportDiag"><div class="main"><div class="t">导出诊断包</div><div class="s">含日志，不含消息正文</div></div><div class="rt">${ico('right','ico-16')}</div></button>
-      <button class="row" data-act="goRescue"><div class="main"><div class="t">进入救援模式</div></div><div class="rt">${ico('right','ico-16')}</div></button>
-    </div>
-    <div class="group-label">运行时</div>
-    <div class="rowlist">
-      <div class="row"><div class="main"><div class="t mono" style="font-size:14px">${e.release}</div><div class="s">release · arm64-v8a</div></div><div class="rt">最新</div></div>
-      <div class="row"><div class="main"><div class="t mono" style="font-size:14px">runtime ${e.runtime}</div><div class="s">Node 24.14.0 · bundled</div></div><div class="rt">已校验</div></div>
+      <button class="row" data-act="goRescue"><div class="main"><div class="t">进入救援模式</div><div class="s">只读历史 · 可重启或重装</div></div><div class="rt">${ico('right','ico-16')}</div></button>
     </div>
     <div class="spacer"></div>
   </div></div>`;
@@ -1399,6 +1471,7 @@ function renderLayer(){
   if (S.ui.dialog) h += `<div class="ov dialog-wrap" data-act="closeLayer"><div class="dialog">${S.ui.dialog}</div></div>`;
   if (S.ui.toast) h += `<div class="toast">${ico('check','ico-16')}<span>${esc(S.ui.toast)}</span>${S.ui.toastAction ? `<span class="a" data-act="${S.ui.toastAction.act}">${esc(S.ui.toastAction.label)}</span>` : ''}</div>`;
   l.innerHTML = h;
+  document.body.classList.toggle('layered', !!(S.ui.sheet || S.ui.dialog || S.ui.draft));
   const ta = $('#draftArea');
   if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
 }
@@ -1467,6 +1540,58 @@ function deleteDialog(x){
     <div class="s">会话记录将被删除，工作区文件不受影响。此操作不可撤销。</div>
     <div class="acts"><button class="btn ghost" data-act="closeLayer">取消</button><button class="btn dangerfill" data-act="doDelete" data-id="${x.id}">删除</button></div>`);
 }
+function openEngineSheet(){
+  const e = S.engine, u = engineUiState();
+  const starting = e.status === 'starting' || e.status === 'restarting';
+  const live = runningSession();
+  const phaseLabel = starting ? `启动中 ${Math.round(e.progress)}%`
+    : e.status === 'ready' ? '运行中'
+    : e.status === 'stopped' ? '已停止'
+    : e.status === 'failed' ? '启动失败'
+    : e.status === 'notReady' ? '未准备' : '重启中';
+  const tone = u.tone === 'failed' ? 'danger' : u.tone === 'ready' ? 'accent' : '';
+  const acts = e.status === 'ready'
+    ? `<button class="btn secondary" data-act="engineRestartAsk">重启</button><button class="btn danger" data-act="engineStopAsk">停止引擎</button>`
+    : starting ? `<button class="btn secondary block" disabled>处理中…</button>`
+    : `<button class="btn primary" data-act="doEngineStart">${e.status === 'failed' ? '重新启动' : '启动引擎'}</button>`;
+  sheet(`<div class="grab"></div>
+  <div class="sheet-h"><div class="t">引擎</div><span class="tag ${tone}">${u.label}</span>${iconBtn('closeLayer','close','关闭')}</div>
+  <div class="sheet-b">
+    <div class="card" style="padding:14px">
+      <div class="card-h" style="margin-bottom:4px">${ico('dns')}<div class="ttl">${u.label}</div><span class="card-h r" style="font-size:13px">${phaseLabel}</span></div>
+      <div class="card-sec">${esc(u.note)}</div>
+      ${starting ? `<div class="progress" style="margin-top:10px"><i style="width:${e.progress}%"></i></div>` : ''}
+      ${live ? `<div class="tipbox" style="margin-top:12px">${ico('warn','ico-16')} 有回合正在执行，停止或重启会中断它；已产出的内容保留。</div>` : ''}
+      <div class="btnrow" style="margin-top:12px">${acts}</div>
+    </div>
+    <div class="group-label">连接信息</div>
+    <div class="rowlist">
+      <div class="row"><div class="main"><div class="t">端口</div></div><div class="rt mono">${e.status === 'ready' ? ':' + e.port : '—'}</div></div>
+      <div class="row"><div class="main"><div class="t">运行时版本</div><div class="s">随安装包内置</div></div><div class="rt mono">${e.runtime}</div></div>
+      <div class="row"><div class="main"><div class="t">Release</div><div class="s">本机运行环境</div></div><div class="rt mono">${e.release}</div></div>
+    </div>
+    <div class="group-label">诊断</div>
+    <div class="rowlist">
+      <button class="row" data-act="engineLogs"><div class="main"><div class="t">运行日志</div><div class="s">最近 200 行，已脱敏</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+      <button class="row" data-act="exportDiag"><div class="main"><div class="t">导出诊断包</div><div class="s">含日志，不含消息正文</div></div><div class="rt">${ico('right','ico-16')}</div></button>
+    </div>
+  </div>`);
+}
+function engineStopDialog(){
+  const live = runningSession();
+  dialog(`<div class="t">停止引擎？</div><div class="s">${live ? `「${esc(live.title)}」正在执行，停止会中断当前回合，已产出的内容保留。` : '停止后历史仍可浏览，发送消息前需要先启动。'}</div>
+    <div class="acts"><button class="btn ghost" data-act="closeLayer">取消</button><button class="btn dangerfill" data-act="doEngineStop">停止引擎</button></div>`);
+}
+function engineRestartDialog(){
+  const live = runningSession();
+  dialog(`<div class="t">重启引擎？</div><div class="s">${live ? '当前回合会中断，已产出的内容保留。' : ''}重启通常需要 3–8 秒，期间不能发送消息。</div>
+    <div class="acts"><button class="btn ghost" data-act="closeLayer">取消</button><button class="btn primary" data-act="doEngineRestart">重启</button></div>`);
+}
+function liveStopDialog(){
+  const live = runningSession(); if (!live) return;
+  dialog(`<div class="t">停止当前回合？</div><div class="s">「${esc(live.title)}」会中断在第 ${(S.live && S.live.step) || 3} 步，已产出的内容保留，可重新发送。</div>
+    <div class="acts"><button class="btn ghost" data-act="closeLayer">取消</button><button class="btn dangerfill" data-act="doLiveStop">停止回合</button></div>`);
+}
 function logsSheet(){
   const lines = [
     '[09:41:02] runtime boot start · release v3.16.2',
@@ -1529,6 +1654,25 @@ const A = {
   goAbout(){ S.route = 'about'; render(); },
   goRescue(){ S.route = 'rescue'; render(); },
   engine(){ S.route = 'engine'; render(); },
+  engineSheet(){ openEngineSheet(); },
+  engineStopAsk(){ engineStopDialog(); },
+  engineRestartAsk(){ engineRestartDialog(); },
+  doEngineStop(){ closeLayer(); stopEngine(); },
+  doEngineRestart(){ closeLayer(); engineStart(); toast('正在重启引擎…'); },
+  doEngineStart(){ closeLayer(); engineStart(); },
+  liveStopAsk(){ liveStopDialog(); },
+  doLiveStop(){ closeLayer(); clearLive(); render(); toast('已停止当前回合 · 内容保留'); },
+  homeStart(){
+    const text = (S.homeDraft || '').trim();
+    if (!text) { toast('先写点什么'); return; }
+    if (S.engine.status !== 'ready') { toast('引擎未运行，先启动引擎'); return; }
+    if (S.offline) { toast('当前离线，发送被拦截'); return; }
+    if (S.storage.readonly) { toast('空间不足，已进入只读模式'); return; }
+    S.homeDraft = '';
+    A.newChat();
+    S.chat.draft = text; render();
+    setTimeout(() => sendMessage(text), 60);
+  },
   toDevice(){ go('device'); startDeviceCheck(); },
   toPerm(){ go('permIntro'); },
   recheck(){ startDeviceCheck(true); },
@@ -1576,7 +1720,6 @@ const A = {
   engineStart(){ engineStart(); },
   engineStop(){ stopEngine(); },
   engineRestart(){ engineStart(true); toast('正在重启引擎…'); },
-  engineCrash(){ crashEngine(false); },
   engineLogs(){ logsSheet(); },
   retryNet(){ S.offline = false; render(); toast('网络已恢复'); },
   keepAwake(){ S.idle = false; render(); toast('已保持运行，本会话不再休眠'); },
@@ -1587,7 +1730,6 @@ const A = {
   },
   goSessions(){ S.route = 'sessions'; render(); },
   goSessionsReadonly(){ S.route = 'sessions'; render(); toast('救援模式：会话为只读'); },
-  openLast(){ const x = S.sessions.filter(y => !y.archived)[0]; if (x) A.openSession({dataset:{id:String(x.id)}}); },
   openSession(el){ openSession(+el.dataset.id, false); },
   openReadonly(el){ openSession(+el.dataset.id, true); },
   filter(el){ S.filter = el.dataset.v; render(); },
@@ -1683,18 +1825,30 @@ const A = {
 };
 
 function dispatch(act, el, ev){
-  const fn = A[act];
+  const key = act.replace(/-([a-z])/g, (m, c) => c.toUpperCase());
+  const fn = A[act] || A[key];
   if (fn) { fn(el, ev); return; }
   const sim = {simReady:() => { S.engine.status = 'ready'; S.engine.startedAt = Date.now(); S.engine.progress = 100; render(); toast('已模拟：引擎运行中'); },
     simStarting:() => { engineStart(); },
     simStop:() => { stopEngine(); },
     simFail:() => { crashEngine(true); },
     simCrash:() => { crashEngine(false); },
+    simLive:() => {
+      if (S.engine.status !== 'ready') { S.engine.status = 'ready'; S.engine.progress = 100; S.engine.startedAt = Date.now(); }
+      const x = S.sessions.find(s => s.id === 1);
+      if (x) { x.status = 'running'; x.preview = '正在修改 theme.dart…'; x.interruptedAt = 0; }
+      S.live = {id:1, step:3, startedAt: Date.now() - 4 * 60000};
+      render(); toast('已模拟：后台正在执行一个回合');
+    },
     simIdle:() => { S.idle = true; render(); toast('已模拟：5 分钟无任务'); },
     simOffline:() => { S.offline = !S.offline; render(); toast(S.offline ? '已切换为离线' : '网络已恢复'); },
     simSpace:() => A.simSpace(),
-    simInterrupt:() => { if (S.chat.streaming) stopTurn(); else { S.chat.messages.push({t:'interrupt', text:'演示：上一回合在工具执行阶段被中断。'}); render(); toast('已插入中断记录'); } }
-  }[act];
+    simInterrupt:() => {
+      if (S.live) { clearLive(); render(); toast('已中断后台回合，可回到首页继续'); return; }
+      if (S.chat.streaming) stopTurn();
+      else { S.chat.messages.push({t:'interrupt', text:'演示：上一回合在工具执行阶段被中断。'}); render(); toast('已插入中断记录'); }
+    }
+  }[key] || {}[act];
   if (sim) { sim(); return; }
   console.warn('未处理动作', act);
 }
@@ -1719,6 +1873,12 @@ document.addEventListener('input', e => {
     return;
   }
   if (t.id === 'cmTa') { S.chat.draft = t.value; autoGrow(t); syncSend(); return; }
+  if (t.id === 'homeDraft') {
+    S.homeDraft = t.value;
+    const b = $('.hi-foot .send');
+    if (b) b.classList.toggle('off', !t.value.trim() || S.engine.status !== 'ready' || S.offline || S.storage.readonly);
+    return;
+  }
   if (t.id === 'sessionSearch') {
     S.search = t.value;
     render();
@@ -1799,14 +1959,27 @@ function engineStart(){
     else updateDump();
   }, 150);
 }
+function clearLive(kind){
+  if (!S.live) return;
+  const x = S.sessions.find(s => s.id === S.live.id);
+  if (x) {
+    x.status = 'interrupted';
+    x.preview = '上次运行中断 · 可重发';
+    x.stopNote = `停在第 ${(S.live && S.live.step) || 3} 步；重新发送会从这条消息继续。`;
+    x.interruptedAt = Date.now();
+  }
+  S.live = null;
+}
 function stopEngine(){
   clearInterval(S.engine.timer);
   S.engine.status = 'stopped'; S.engine.progress = 0; S.engine.startedAt = 0;
+  clearLive();
   render(); toast('引擎已停止 · 历史仍可浏览');
 }
 function crashEngine(manual){
   clearInterval(S.engine.timer);
   S.engine.status = 'failed';
+  clearLive();
   S.engine.reason = '运行时进程退出（exit code 137），端口 18080 已释放。';
   S.engine.restarts += 1;
   render();

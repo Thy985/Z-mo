@@ -765,18 +765,16 @@ html[data-theme="dark"] .toggle .sw::after{inset:5px;border-radius:50%;backgroun
 
       <div class="sub"><span class="k">State Map</span><h3>状态映射</h3><span class="rule"></span></div>
       <table class="spec">
-        <thead><tr><th>状态</th><th>顶栏胶囊</th><th>底色 / 文字</th><th>出现位置</th></tr></thead>
+        <thead><tr><th>产品态</th><th>顶栏胶囊</th><th>底色 / 文字</th><th>出现位置</th></tr></thead>
         <tbody>
-          <tr><td>准备中</td><td>准备中 62%</td><td>accentSoft / accent，点呼吸</td><td>首启准备页、首页</td></tr>
-          <tr><td>启动中</td><td>启动中</td><td>accentSoft / accent，点呼吸</td><td>首页、对话页</td></tr>
-          <tr><td>运行中</td><td>运行中</td><td>successSurface / success</td><td>顶栏常驻、引擎页</td></tr>
-          <tr><td>已停止</td><td>已停止</td><td>bgSubtle / textSecondary</td><td>首页、引擎页</td></tr>
-          <tr><td>异常</td><td>异常</td><td>dangerSurface / danger</td><td>顶栏、首页、提示条</td></tr>
+          <tr><td>空闲</td><td>空闲</td><td>bgSubtle / textSecondary，点静态</td><td>顶栏常驻（就绪无回合、已停止）</td></tr>
+          <tr><td>执行中</td><td>执行中 · 62%</td><td>accentSoft / accent，点呼吸</td><td>有回合在跑；引擎启动/安装中带百分比</td></tr>
+          <tr><td>异常</td><td>异常</td><td>dangerSurface / danger，点静态</td><td>启动失败 / 崩溃 / 被杀 / 空间不足 / 未准备</td></tr>
           <tr><td>离线</td><td>—（走提示条）</td><td>warningSurface / warning</td><td>对话页、输入区上方</td></tr>
-          <tr><td>待审批</td><td>等待你确认 1</td><td>warningSurface / warning</td><td>输入区上方、会话列表</td></tr>
+          <tr><td>待确认</td><td>等待你确认 1</td><td>warningSurface / warning</td><td>输入区上方、会话列表</td></tr>
         </tbody>
       </table>
-      <p class="note"><b>对比度口径：</b>正文/标题对底 ≥ 7:1；辅助文字 ≥ 4.5:1；textTertiary 仅 12sp 元信息且不单独承载语义；状态不能只靠颜色，必须配文字。</p>
+      <p class="note"><b>胶囊只表达"现在能不能发消息"</b>：三种产品态；引擎的 7 个阶段只做详情副值。点击打开引擎详情 sheet。<br><b>对比度口径：</b>正文/标题对底 ≥ 7:1；辅助文字 ≥ 4.5:1；textTertiary 仅 12sp 元信息且不单独承载语义；状态不能只靠颜色，必须配文字。</p>
     </section>
 
     <!-- ================= 02 字阶 ================= -->
