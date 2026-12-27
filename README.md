@@ -10,11 +10,12 @@ ZCode 手机端客户端，Flutter 工程，**当前只做 Android**（iOS 暂�
 
 ## 当前状态
 
-M0 第一批（运行时安装与启动）已实现，还没有会话、模型接入、账号与 RPC 客户端。
+M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 
 - **E1 运行时安装**：官方 `zcode-server-cli` 的 linux-arm64 运行时（Node 22.16.0 + `server-cli.js` / `server-core.js` + 生产依赖闭包）与 Ubuntu rootfs 打进 APK assets（Stored 不压缩），首启解压到 `filesDir/zcode-server/releases/<releaseId>`；三层校验（归档 sha256 → `releaseId=版本-target-sha12` → 目录树哈希），`current.json` 原子切换，只保留两份 release。
 - **E2 启动与 L0 健康**：PRoot（`libproot.so` 从 `nativeLibraryDir` 执行）内跑 `node runtime/server-cli.js serve --prepare-credentials`，等到 `run/status.json` 报 `state=ready` 且端口有效；完整输出进 logcat（tag `ZmoEngine`）。
-- **首页**接真实状态：未安装 / 安装中 / 启动中 / 就绪（含端口与 releaseId）/ 失败（含原因与重试）。
+- **E4 Agent bundle 与 L2 RPC**：`apps/zcode-cli` 构建出的 `zcode.cjs`（含 `bundled-skills/dynamic-workflows`、`licenses/agent`）按官方 stage 约定进 `runtime/`，manifest `entrypoints.agent` 指向它、`m0.agentStaged=true`；Core 用随包 Node 自动拉起 `zcode.cjs app-server --stdio`。Dart 侧新增 `lib/engine/l2_rpc_client.dart`：直连 `ws://127.0.0.1:<port>/ws?token=`，实现 `helloConversationV4` → `initializeConversationV4` → `subscribeConversationV4` / `sendConversationCommandV4`（`createSession` / `sendText` / `stop`），并解析 `v4/conversation/frame`（`complete` 与 base64+crc32 的 `fragment`）。
+- **首页**接真实状态：未安装 / 安装中 / 启动中 / 就绪（含端口与 releaseId）/ 失败（含原因与重试）；就绪后可进入「会话验证（E4）」最小页面（输入框 + 消息流 + 协议日志）。
 
 已验证：
 
@@ -23,21 +24,84 @@ M0 第一批（运行时安装与启动）已实现，还没有会话、模型�
 | `flutter analyze` | 通过，0 issue |
 | `flutter test` | 通过，6 个测试 |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
-| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m0-e1e2-arm64-release.apk`（88.2 MB，minSdk 24 / targetSdk 36） |
-| APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致 |
+| `flutter build apk --release --target-platform android-arm64` | 通过，产物 `dist/zcode-m0-e4-arm64-release.apk`（115.4 MB，minSdk 24 / targetSdk 36） |
+| APK 资产校验 | 两个 `.bin` 均为 Stored；运行时归档 sha256 与清单一致；按官方 `hashReleaseTree` 算法复算目录树哈希一致（`192600d4…`, 8745 文件） |
+| L2 协议宿主替身验证 | 同一份 release + 同构 `current.json`（`runtime/node` 换成本机 x64 Node）跑 `serve` 到 ready 后，用官方 `@zcode/rpc` 序列化复刻手机端调用：`createSession accepted` → `subscribe snapshot` → `sendText` 收到 `row.appended` / `state.updated` 帧 → `stop accepted` |
 
-未验证：本批尚未在真机上跑过安装与启动（构建环境无连接设备）。已在本机宿主用同一份 release 目录 + 同构 `current.json`（仅把 `runtime/node` 换成本机 x64 Node）验证 `serve` 能到 `ready` 并写出 `status.json`。
+未验证：真机安装、启动与 L2 回帧（构建环境无连接设备）。宿主替身使用不可达的假 API Key，只验证了会话创建与帧管道，`sendText` 后是引擎真实的重试/停止帧，没有模型输出。
+
+### 模型凭据（BYOK）
+
+本地模式没有内置账号，Agent 需要一份个人供应商配置：
+
+- 读取位置：`<dataBaseDir>/.zcode/v2/provider_config.json`，手机上是
+  `/data/data/com.zcode.mobile/files/zcode-server/.zcode/v2/provider_config.json`。
+- 便捷入口：把同一份文件 push 到外部应用目录
+  `/sdcard/Android/data/com.zcode.mobile/files/zmo-provider/provider_config.json`，下次启动引擎时会自动同步到上面的位置（内容相同则跳过，日志只记路径与字节数）。
+- 最小内容（`apiKey` 换成自己的，`api.type` 支持 `openai-chat-completions` / `anthropic-messages`）：
+
+```json
+{
+  "schemaVersion": 1,
+  "config": {
+    "providerConfigRules": {
+      "providerRules": [{
+        "providerId": "my-openai",
+        "providerName": "My OpenAI",
+        "config": {
+          "group": "standard-personal",
+          "personalModelIds": ["gpt-4o-mini"],
+          "access": { "type": "api-key", "apiKey": "sk-..." },
+          "api": { "type": "openai-chat-completions", "baseUrl": "https://api.openai.com/v1" }
+        }
+      }]
+    },
+    "modelConfigRules": { "providerModelRules": [], "manualProviderModelRules": [] },
+    "defaultModelSelection": { "providerId": "my-openai", "modelId": "gpt-4o-mini" }
+  }
+}
+```
+
+未配置时 `createSession` 会被 Core 直接拒绝（「当前没有可用的模型供应商和模型」），L2 页面会显示这条 ACK 错误。
+
+### 真机验证步骤
+
+```bash
+adb install -r dist/zcode-m0-e4-arm64-release.apk
+# 可选：投递模型凭据（不配也能验证到 createSession 的拒绝 ACK）
+adb shell mkdir -p /sdcard/Android/data/com.zcode.mobile/files/zmo-provider
+adb push provider_config.json /sdcard/Android/data/com.zcode.mobile/files/zmo-provider/
+adb logcat -c && adb logcat -s ZmoEngine
+# 打开应用 → 等首页显示「就绪」→ 进入「会话验证（E4）」→ 创建会话 → 看到 snapshot 帧
+```
 
 ### 重新生成 APK 内的运行时与 rootfs
 
 ```bash
-# 1) 官方源码树（含 pnpm install 与 tsup 构建产物 dist/）里组装 server 运行时
-node tool/m0_stage_runtime.mjs --repo-root <官方zcode源码> --out <暂存目录> \
-  --node-bin <node-v22.16.0-linux-arm64/bin/node>   # 依赖 tsx
+# 0) 官方源码树先装依赖并构建（Node 24 环境）
+pnpm install
+pnpm --filter @zcode/shared-types build
+pnpm --filter @zcode/contracts build
+pnpm --filter @zcode/dynamic-workflow build
+pnpm --filter @zcode/dynamic-workflow-runtime build
+pnpm --filter @zcode/core build
+pnpm --filter @zcode/adapters build
+pnpm --filter @zcode/i18n build
+pnpm --filter @zcode/telemetry build
+pnpm --filter @zcode/bootstrap build
+pnpm --filter @zcode/tui build
+pnpm --filter @zcode/cli build:desktop-agent     # 产出 apps/zcode-cli/packages/cli/dist/zcode.cjs
+pnpm --filter @zcode/server-cli build
+
+# 1) 组装 server + agent 运行时（含 arm64 node-pty/koffi/keyring）
+node --import tsx tool/m0_stage_runtime.mjs --repo-root <官方zcode源码> --out <暂存目录> \
+  --node-bin <node-v22.16.0-linux-arm64/bin/node>
 
 # 2) proot → jniLibs，rootfs 与运行时归档 → assets（含 zmo-assets.json 校验清单）
 python3 tool/m0_assets.py <缓存目录含 proot.deb 等> android/app/src/main --runtime-stage <暂存目录>
 ```
+
+`zcode.cjs` 变化会改变归档 sha256，`releaseId`、`zmo-assets.json` 与三层校验期望值随之重建；设备上已装的旧 release 会按保留策略自然淘汰。
 
 ## 环境要求
 
@@ -81,8 +145,10 @@ lib/
     config/               应用标识与固定文案（应用名、包名、定位语）
     theme/                设计令牌与 ThemeData
   features/               业务功能，按 feature 分目录平铺
-    home/                 占位首页（展示定位与引擎状态）
-  engine/                 本机 Agent 引擎桥接预留：EngineBridge 契约 + 占位实现
+    home/                 首页：应用定位 + 引擎状态机
+    conversation/         会话验证页（最小 L2 验证：输入框 + 消息流 + 协议日志）
+    selfcheck/            原生桥接自检页
+  engine/                 本机 Agent 引擎桥接：EngineBridge 契约、安装/启动、L2 RPC 客户端
 test/                     单元与 Widget 测试，目录结构与 lib/ 对齐
 analysis_options.yaml     静态分析规则（flutter_lints + 严格类型）+ 格式化规则（行宽 100）
 pubspec.yaml              依赖与版本

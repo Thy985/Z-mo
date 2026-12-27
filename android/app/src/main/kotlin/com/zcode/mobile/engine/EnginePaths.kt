@@ -14,4 +14,11 @@ internal object EnginePaths {
     private const val SERVER_DIR = "zcode-server"
 
     fun serverRoot(context: Context): File = File(context.filesDir, SERVER_DIR)
+
+    /**
+     * 默认会话工作目录：官方 `getConversationWorkspaceDir()` 同款（`{dataBaseDir}/.zcode/workspace/default`）。
+     * Agent 以它为 cwd 运行，L2 客户端也用它作为 workspacePath。
+     */
+    fun workspaceDir(context: Context): File =
+        File(File(serverRoot(context), ".zcode"), "workspace/default")
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 
 import 'engine_bridge.dart';
+import 'l2_rpc_client.dart';
 
 /// 真实平台实现：状态由 Android 侧 `zmo/engine` 通道推送，这里只做映射与广播。
 ///
@@ -103,3 +104,24 @@ class PlatformEngineBridge implements EngineBridge {
 
 /// 全应用共用的默认桥接实例（顶层 final 是懒加载的）。
 final EngineBridge defaultEngineBridge = PlatformEngineBridge();
+
+/// 读取 L2 连接信息（端口 + `run/ingress-token` + 默认工作目录）。
+///
+/// 与状态通道同一个原生 handler，但单独成类：状态接口不为 UI 验证页扩容。
+class EngineConnectionClient {
+  const EngineConnectionClient({MethodChannel? channel})
+    : _channel = channel ?? const MethodChannel(PlatformEngineBridge._channelName);
+
+  final MethodChannel _channel;
+
+  Future<EngineConnection> fetch() async {
+    final Map<Object?, Object?>? raw = await _channel.invokeMapMethod<Object?, Object?>('connection');
+    if (raw == null) throw StateError('原生侧没有返回连接信息');
+    return EngineConnection(
+      host: '${raw['host'] ?? '127.0.0.1'}',
+      port: (raw['port'] as num?)?.toInt() ?? 0,
+      token: '${raw['token'] ?? ''}',
+      workspacePath: '${raw['workspacePath'] ?? ''}',
+    );
+  }
+}

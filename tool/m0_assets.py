@@ -164,6 +164,7 @@ def write_manifest(assets, rootfs_path, runtime_stage):
         "target": runtime["target"],
         "nodeVersion": runtime["nodeVersion"],
         "releaseId": release_id,
+        "agentStaged": bool(runtime.get("agentStaged", False)),
         "runtime": {
             "asset": asset_name,
             "sha256": runtime["archiveSha256"],

@@ -9,4 +9,7 @@ abstract final class AppConfig {
 
   /// 一句话定位，占位首页直接展示。
   static const String tagline = 'Android 优先 · 本机运行 Agent';
+
+  /// 客户端版本，随 v4 clientHello 上行（`appVersion` 必填）。
+  static const String appVersion = '0.1.0';
 }

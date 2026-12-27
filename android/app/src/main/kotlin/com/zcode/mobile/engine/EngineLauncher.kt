@@ -50,12 +50,16 @@ internal class EngineLauncher(
 
     fun start(timeoutMillis: Long = 240_000L): EngineHealth {
         if (isRunning) throw IllegalStateException("引擎已在运行")
+        // Agent 以默认会话工作目录为 cwd；先建好，避免首次 createSession 因 cwd 不存在失败。
+        EnginePaths.workspaceDir(context).mkdirs()
         val runDir = File(root, "run").apply { mkdirs() }
         val statusFile = File(runDir, "status.json")
         val baselineUpdatedAt = readStatus(statusFile)?.optLong("updatedAt") ?: 0L
 
         val coreLog = CoreLogTap.prepare(root)
         log("[start] Core 日志: ${coreLog.absolutePath}")
+
+        importProviderConfig()
 
         val argv = buildArgv(coreLog)
         log("[start] ${argv.joinToString(" ")}")
@@ -144,6 +148,37 @@ internal class EngineLauncher(
             }
         }
         return if (copied > 0) dir.absolutePath else null
+    }
+
+    /**
+     * BYOK 导入：把外部应用目录里的 `provider_config.json` 同步到官方读取位置
+     * `{dataBaseDir}/.zcode/v2/provider_config.json`，内容相同则不动。
+     *
+     * 这样 release 包也能用 `adb push` 投递模型凭据（外部应用目录无需 run-as），
+     * 日志只记录路径与字节数，绝不打 apiKey。
+     */
+    private fun importProviderConfig() {
+        val source = context.getExternalFilesDir(null)?.let { File(File(it, "zmo-provider"), "provider_config.json") }
+        if (source == null || !source.isFile) return
+        val v2 = File(File(root, ".zcode"), "v2")
+        val target = File(v2, "provider_config.json")
+        val bytes = source.readBytes()
+        if (target.isFile && target.readBytes().contentEquals(bytes)) {
+            log("[start] 模型配置与已导入的一致，跳过")
+            return
+        }
+        if (!v2.isDirectory && !v2.mkdirs()) {
+            log("[start] 无法创建 ${v2.absolutePath}，模型配置未导入")
+            return
+        }
+        val temporary = File(v2, "provider_config.json.tmp")
+        temporary.writeBytes(bytes)
+        if (!temporary.renameTo(target)) {
+            temporary.delete()
+            log("[start] 模型配置导入失败（rename）")
+            return
+        }
+        log("[start] 已导入模型配置：${bytes.size} 字节 → ${target.absolutePath}")
     }
 
     /** proot 自身的运行环境：它需要 nativeLibraryDir 里的 loader 与 libtalloc。 */

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/config/app_config.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/platform_engine_bridge.dart';
+import '../conversation/conversation_probe_page.dart';
 import '../selfcheck/selfcheck_page.dart';
 
 /// 首页：展示本机引擎的真实安装/启动状态，并提供自检入口。
@@ -66,6 +67,19 @@ class _HomePageState extends State<HomePage> {
               const SizedBox(height: 24),
               _EngineStatusCard(status: _status, onRetry: _start),
               const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: _status.state == EngineState.ready
+                    ? () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (BuildContext context) =>
+                              ConversationProbePage(status: _status),
+                        ),
+                      )
+                    : null,
+                icon: const Icon(Icons.forum_outlined),
+                label: const Text('会话验证（E4）'),
+              ),
+              const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (BuildContext context) => const SelfCheckPage()),

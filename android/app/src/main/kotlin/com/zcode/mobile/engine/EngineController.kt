@@ -82,12 +82,37 @@ class EngineController(private val context: Context) {
                 start()
             }
             "status" -> result.success(snapshot.toMap())
+            "connection" -> {
+                try {
+                    result.success(connectionInfo())
+                } catch (e: Throwable) {
+                    result.error("not_ready", e.message ?: "引擎未就绪", null)
+                }
+            }
             "stop" -> {
                 stop()
                 result.success(true)
             }
             else -> result.notImplemented()
         }
+    }
+
+    /** L2 客户端连接信息：端口来自 status.json 快照，token 是 Core 写在 run/ingress-token 的一次性凭据。 */
+    private fun connectionInfo(): Map<String, Any?> {
+        val port = snapshot.port
+        if (snapshot.state != "ready" || port == null) {
+            throw IllegalStateException("引擎未就绪（state=${snapshot.state}）")
+        }
+        val tokenFile = File(File(root, "run"), "ingress-token")
+        val token = if (tokenFile.isFile) tokenFile.readText().trim() else ""
+        if (token.isEmpty()) throw IllegalStateException("缺少 run/ingress-token，无法鉴权")
+        return mapOf(
+            "host" to "127.0.0.1",
+            "port" to port,
+            "token" to token,
+            // Agent 与 Core 视角的默认工作目录；PRoot 内与宿主同路径。
+            "workspacePath" to EnginePaths.workspaceDir(context).absolutePath,
+        )
     }
 
     /** 幂等启动：进行中重复调用只重播当前状态，真正的失败由状态事件告知。 */
