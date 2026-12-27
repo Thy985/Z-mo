@@ -66,6 +66,16 @@ class EngineController(private val context: Context) {
     private val worker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "zmo-engine").apply { isDaemon = true }
     }
+
+    /** 进程级空闲计时：不随 EngineService 销毁而取消。 */
+    private val idleTimer = EngineIdleTimer(
+        scheduler = EngineIdleTimer.HandlerScheduler(main),
+        onExpire = { onIdleTimeout() },
+    )
+
+    @Volatile
+    private var appForeground = false
+
     private val busy = AtomicBoolean(false)
     private val logEvents = AtomicInteger(0)
     private val crashRecovery = CrashRecoveryPolicy()
@@ -167,9 +177,53 @@ class EngineController(private val context: Context) {
     /** 供前台服务读取当前快照（通知与后台策略用）。 */
     internal fun currentSnapshot(): EngineSnapshot = snapshot
 
-    /** 应用回到前台：运行时就绪且不是用户手动停止时自动启动。 */
+    internal fun isAppForeground(): Boolean = appForeground
+
+    /** 服务被回收：计时属于进程，服务不在时再确保一次 5 分钟计时仍然有效。 */
+    internal fun onServiceDetached() {
+        idleTimer.onServiceDetached()
+        refreshIdleTimer()
+    }
+
+    /** Activity/Service 前后台入口：空闲计时归控制器，服务销毁不会影响它。 */
+    fun setAppForeground(foreground: Boolean) {
+        appForeground = foreground
+        refreshIdleTimer()
+    }
+
+    private fun refreshIdleTimer() {
+        val current = snapshot
+        if (current.phase == EnginePhase.STARTING || current.phase == EnginePhase.RUNNING) {
+            idleTimer.update(appForeground, current.hasRunningTurn)
+        } else {
+            idleTimer.cancel()
+        }
+    }
+
+    /** 到点仍满足「后台 + 无回合」才停，避免计时期间状态变化造成误杀。 */
+    private fun onIdleTimeout() {
+        val current = snapshot
+        if (appForeground || current.hasRunningTurn) {
+            refreshIdleTimer()
+            return
+        }
+        if (current.phase != EnginePhase.STARTING && current.phase != EnginePhase.RUNNING) return
+        log("info", "进程级计时到点：应用在后台且无运行中回合，停止引擎")
+        stopEngine(EngineService.REASON_IDLE)
+    }
+
+    /** 应用回到前台：引擎还在跑但 service 缺失时先重建服务，再决定是否自动启动。 */
     fun onAppForeground() {
-        val phase = snapshot.phase
+        setAppForeground(true)
+        val current = snapshot
+        if (EngineForegroundGuard.onAppForeground(current.phase, EngineService.isAlive()) ==
+            EngineServiceAction.ENSURE_SERVICE
+        ) {
+            log("info", "引擎状态为 ${current.phase.wire} 但前台服务缺失，重建服务")
+            runCatching { EngineService.start(context) }
+                .onFailure { log("warn", "重建前台服务失败：${it.message ?: it.javaClass.simpleName}") }
+        }
+        val phase = current.phase
         if (phase != EnginePhase.PREPARED && phase != EnginePhase.STOPPED) return
         if (autoStartSuppressed) {
             log("info", "用户手动停止过引擎，回到前台不自动启动")
@@ -225,6 +279,7 @@ class EngineController(private val context: Context) {
         autoStartSuppressed = reason == EngineService.REASON_USER
         restartGeneration += 1
         crashRecovery.reset()
+        idleTimer.cancel()
         val current = launcher
         launcher = null
         val interrupted = activeTurnCount > 0
@@ -244,11 +299,7 @@ class EngineController(private val context: Context) {
                 publish(
                     EngineSnapshot(
                         phase = EnginePhase.STOPPED,
-                        detail = if (reason == EngineService.REASON_IDLE) {
-                            "后台无任务满 5 分钟，引擎已停止"
-                        } else {
-                            "引擎已停止"
-                        },
+                        detail = stopDetail(reason),
                         port = snapshot.port,
                         releaseId = snapshot.releaseId,
                         turnInterrupted = interrupted,
@@ -277,11 +328,7 @@ class EngineController(private val context: Context) {
                 publish(
                     EngineSnapshot(
                         phase = EnginePhase.STOPPED,
-                        detail = if (reason == EngineService.REASON_IDLE) {
-                            "后台无任务满 5 分钟，引擎已停止"
-                        } else {
-                            "引擎已停止"
-                        },
+                        detail = stopDetail(reason),
                         port = snapshot.port,
                         releaseId = snapshot.releaseId,
                         turnInterrupted = interrupted,
@@ -764,11 +811,18 @@ class EngineController(private val context: Context) {
             "状态 → ${next.phase.wire}（${next.detail}）" +
                 (next.reasonCode?.let { " reason=$it" } ?: ""),
         )
-        // 通知与后台策略跟着状态/回合数走。
+        // 通知与后台策略跟着状态/回合数走；先发状态再刷新计时，
+        // 避免计时器恰好到期时 STOPPING 被本次 RUNNING 事件反向覆盖。
         EngineService.onEngineState(context, next)
         main.post {
             channel?.invokeMethod("state", next.toMap())
         }
+        refreshIdleTimer()
+    }
+
+    private fun stopDetail(reason: String): String = when (reason) {
+        EngineService.REASON_IDLE -> "后台无任务满 5 分钟，引擎已停止"
+        else -> "引擎已停止"
     }
 
     private fun log(level: String, text: String) {

@@ -19,7 +19,7 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 - **E6 工具链路收口**：引擎启动时用 `EnginePaths.ensureWorkspace` 建好默认工作区并写一份最小 `README.md`（不覆盖已有内容）；会话工作区改走官方远端序列 `project.readTree` → `saveProject` → `prepareSession` → `createSession(workspaceId=路径/identity)`，不再碰 host-only 的 `cwd` 字段；首页在 `not_installed` / `stopped` 状态补「启动引擎」按钮，停止后状态是 `stopped`（已安装、未运行）而不是 `not_installed`，不必冷启应用即可恢复；启动审计记录 guest 里 `bash/sh/ls/cat/echo` 的实际存在情况。
 - **M1 首启引导与设备检查**：首启先看分发与数据说明（侧载 APK、数据在应用私有目录、卸载即删本机会话与工作区），再进设备检查。检查项：Android 版本（API 29+ 硬性）、CPU 架构（arm64-v8a 硬性）、可用存储（< 350 MB 失败、< 500 MB 警告并提示清理）、内存（< 2 GB 只警告）。通过后写原生完成标记，之后启动直接进首页；首页底部「设备检查」可随时回看并重新检查。检查逻辑由 Dart 判定（有单测），原生 `zmo/device` 只提供 `sdkInt / abis / availableBytes / totalMemBytes` 与 `isOnboarded / markOnboarded`。minSdk 保持 24，由首启门禁挡低版本系统。
 - **M1 BYOK 模型配置**：首页「模型设置」可填 Base URL / API Key / 多模型 / 协议类型，先「测试连接」（`GET /models`，失败退化 chat），再「保存并生效」——Key 走 Android Keystore AES-GCM 加密，配置生成到 `<serverRoot>/.zcode/v2/provider_config.json` 并自动重启引擎等 ready。`/sdcard` 导入保留为兜底，应用内保存后以应用内为准。
-- **M2 引擎生命周期（第一批）**：状态机统一为未准备 / 准备中 / 就绪 / 启动中 / 运行中 / 停止中 / 已停止 / 异常（旧 `not_installed`、`installing`、`ready` 仍映射到同一套枚举）；异常带稳定原因码与一句人话。启动只挑 `127.0.0.1` 随机端口并经 `ZMO_FORCE_PORT` 固定，Core 报 `EADDRINUSE` 时自动换端口，连续 3 次失败进入 `port_unavailable`。非用户停止的 proot supervisor 退出按 1s、3s 自动重启（最多 2 次），仍失败进入 `crash_restart_exhausted`；官方 Supervisor 内部的 Core 崩溃继续按其 1/2/4/8/16s 预算自愈，耗尽后报 `core_crash_loop`（不在应用层重复拉起，避免抢 data-root 锁）。前后台由 `MainActivity.onResume/onPause` 驱动：原生轮询官方 `run/status.json` 的 `runningTaskCount`（1s 粒度），有回合时保持 specialUse 前台服务与「ZCode 正在执行任务」通知（含停止入口）；无回合切后台满 5 分钟停引擎并清除通知。应用被强停后重开只认 `current.json` 与 release 文件，状态回到「就绪 / 未准备」，不假设上次运行中。回合中断只标 `turnInterrupted` 提示重新发送，客户端不重放命令。救援模式、诊断导出、7 天日志留存、运行时增量准备/回滚不在本批。
+- **M2 引擎生命周期（第一批）**：状态机统一为未准备 / 准备中 / 就绪 / 启动中 / 运行中 / 停止中 / 已停止 / 异常（旧 `not_installed`、`installing`、`ready` 仍映射到同一套枚举）；异常带稳定原因码与一句人话。启动只挑 `127.0.0.1` 随机端口并经 `ZMO_FORCE_PORT` 固定，Core 报 `EADDRINUSE` 时自动换端口，连续 3 次失败进入 `port_unavailable`。非用户停止的 proot supervisor 退出按 1s、3s 自动重启（最多 2 次），仍失败进入 `crash_restart_exhausted`；官方 Supervisor 内部的 Core 崩溃继续按其 1/2/4/8/16s 预算自愈，耗尽后报 `core_crash_loop`（不在应用层重复拉起，避免抢 data-root 锁）。前后台由 `MainActivity.onResume/onPause` 驱动：原生轮询官方 `run/status.json` 的 `runningTaskCount`（1s 粒度），有回合时保持 specialUse 前台服务与「ZCode 正在执行任务」通知（含停止入口）；无回合切后台满 5 分钟停引擎并清除通知。5 分钟计时已从 `EngineService` 移到进程级 `EngineIdleTimer`（`EngineController` 持有），`onDestroy` 不取消并会补一次计时；服务被系统回收时，前台或有回合先尝试重建服务，后台无回合不提前停引擎，继续由进程级计时在满 5 分钟停止（避免把「后台 5 分钟」缩短成更短）。应用被强停后重开只认 `current.json` 与 release 文件，状态回到「就绪 / 未准备」，不假设上次运行中。进程被 SIGKILL 时 Java 回调不可靠，无主 proot 依赖 `--kill-on-exit` 让 guest 随 proot 退出；无法保证双 fork 守护进程等极端场景。回合中断只标 `turnInterrupted` 提示重新发送，客户端不重放命令。救援模式、诊断导出、7 天日志留存、运行时增量准备/回滚不在本批。
 - **首页**接真实生命周期状态：未准备 / 准备中 / 就绪 / 启动中 / 运行中（含端口与 releaseId）/ 停止中 / 已停止 / 异常（含原因码、一句人话与重试）；运行中可进入「会话验证（E4）」最小页面（输入框 + 消息流 + 协议日志）。
 
 已验证：
@@ -28,7 +28,7 @@ M0 前三批（运行时安装、启动、L2 会话验证）已实现。
 |---|---|
 | `flutter analyze` | 通过，0 issue |
 | `flutter test` | 通过，116 个测试（设备检查/首启门禁、BYOK、账号登录 URL 解析/脱敏/提取顺序/状态机/启动即失败/CLI 错误透传与 3004·timeout 过期映射/重新获取授权链接（旧 flow 取消、新 URL、openBrowser）/flowId 旧事件隔离/canceled 与失败区分/失败清理进程树/5 分钟时效/备份恢复、后台登录不立即重启/回到前台补重启/前台立即重启/重启失败重试、已登录重新登录/取消仍已登录/旧 flow 终态隔离、账号展示口径（凭据存在/缺失/解析失败、账号默认优先于 BYOK、首页与模型卡一致）、引擎状态映射与 M2 新状态/原因码/中断标记/回前台自动启动与手动停止抑制） |
-| `./gradlew :app:testDebugUnitTest` | 通过，46 个原生单测（proot env key 集合、引擎/登录 env 一致性、argv 形状、ZMO_FORCE_PORT 注入、授权 URL 实体还原与结构指纹、credentials v2 密文解密与 user_info 解析、provider_config 账号 Provider 判定、登录失败摘要筛选与脱敏、M2 状态机迁移与原因码、回环端口 3 次重试与端口冲突识别、崩溃重启 1s/3s 预算、前后台 5 分钟空闲策略、运行时落盘状态探测） |
+| `./gradlew :app:testDebugUnitTest` | 通过，55 个原生单测（proot env key 集合、引擎/登录 env 一致性、argv 形状与 `--kill-on-exit`、ZMO_FORCE_PORT 注入、授权 URL 实体还原与结构指纹、credentials v2 密文解密与 user_info 解析、provider_config 账号 Provider 判定、登录失败摘要筛选与脱敏、M2 状态机迁移与原因码、回环端口 3 次重试与端口冲突识别、崩溃重启 1s/3s 预算、前后台 5 分钟空闲策略、进程级计时在 service detach 后仍到点、服务缺失纠正（前台重建/后台无回合继续计时）、运行时落盘状态探测） |
 | `dart format --output=none --set-exit-if-changed lib test` | 通过 |
 | `flutter build apk --release --target-platform android-arm64` | 上一轮 M1 产物 `dist/zcode-m1-account-auth-r6-arm64-release.apk`（115,542,011 B，sha256 `8c45c7ca…c5ff4b`，minSdk 24 / targetSdk 36，releaseId `4.2.0-linux-arm64-ddbada1ae795`）；本轮 M2 未重新打包，需真机验证前补跑 |
 | rootfs 可执行文件校验 | `tool/m0_assets.py --userland` 输出「补入 0 项」（base 已自带），并断言 `usr/bin/{bash,sh,env,ls,cat,echo,sed,grep,find,tar,mkdir,rm,cp,mv,ln,chmod,date,sleep}` 全在归档内；rootfs sha256 未变（29,050,592 B），设备上不会重复解压 |
@@ -115,10 +115,17 @@ adb logcat -c && adb logcat -s ZmoEngine
 #   不会沿用上次的「运行中」；首页异常卡会显示原因码与人话
 # M2 端口：adb shell run-as com.zcode.mobile cat files/zcode-server/run/status.json
 #   期望 host 为 127.0.0.1、port 为随机高位端口；日志里有「分配本机端口 127.0.0.1:<port>」
-# M2 后台：无回合时按 Home，满 5 分钟后 EngineService 停止、通知消失；回到应用自动启动到「引擎运行中」
+# M2 后台：无回合时按 Home，满 5 分钟 logcat 应出现「进程级计时到点：应用在后台且无运行中回合」，
+#   EngineService 停止、端口释放、通知消失；回到应用自动启动到「引擎运行中」
 #   有回合时切后台，通知应变为「ZCode 正在执行任务」且带「停止引擎」按钮
+# M2 服务回收兜底：无回合按 Home 后 adb shell am stopservice com.zcode.mobile/.engine.EngineService，
+#   service 消失但进程级计时继续；满 5 分钟 logcat 应出现「进程级计时到点」并停引擎，端口释放
+#   回到应用应自动启动并重建服务；引擎运行中、应用在前台时 am stopservice，
+#   logcat 应出现「尝试重建服务」，dumpsys 仍能看到 EngineService
 # M2 崩溃恢复：开发包用 run-as 结束 proot 子进程（或 adb shell kill -9 <pid>），
 #   logcat 应出现 1s、3s 两次「自动重启」；两次仍失败后首页显示「引擎异常」+ crash_restart_exhausted
+# M2 无主 proot：adb shell am force-stop com.zcode.mobile 后，ps 不应再看到该应用的 proot/node；
+#   依赖 ProotSpec 的 --kill-on-exit；若厂商双 fork 守护进程绕过，需在系统层限制后台
 # 建会话：协议日志应出现 projectId / 「会话工作区: …/.zcode/workspace/default」，createSession ACK 不再报
 #   worktree.host-only-field；随后 subscribe 收到 snapshot 帧
 # 工具链路：发送 `Read README.md and run echo ok`

@@ -71,6 +71,7 @@ class ProotSpecTest {
         assertEquals("-w", argv[6])
         assertEquals("/", argv[7])
         assertEquals(filesDir, argv.last())
+        assertTrue("进程被杀时必须让 proot 带走 guest 进程", argv.contains("--kill-on-exit"))
         assertTrue(argv.contains("-b"))
         assertFalse("argv 里不应出现 /usr/bin/env", argv.any { it == "/usr/bin/env" })
     }

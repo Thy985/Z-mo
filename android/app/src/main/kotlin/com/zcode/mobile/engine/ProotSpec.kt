@@ -38,6 +38,9 @@ internal object ProotSpec {
     /**
      * proot 的固定参数（到 binds 为止，不含 guest 程序及其参数）。
      * `-b filesDir` 是同路径 bind：宿主 files 目录在 guest 里路径不变，node 绝对路径可直接 execve。
+     *
+     * `--kill-on-exit` 是应用进程被系统结束时避免 guest 继续裸跑的兜底；SIGKILL 下 Java 清理
+     * 无法执行，只能依赖该标志与系统回收应用进程组。双 fork 守护进程等极端场景仍是边界。
      */
     fun baseArgv(nativeDir: String, filesDir: String, rootfs: String): List<String> = listOf(
         File(nativeDir, PROOT_LIBRARY_NAME).absolutePath,

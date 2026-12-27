@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.SystemClock
 import android.util.Log
 import com.zcode.mobile.MainActivity
 import com.zcode.mobile.R
@@ -20,10 +19,11 @@ import com.zcode.mobile.R
  * 前台服务：托管本机引擎的安装/启动/停止，并在「有运行中回合」时用 specialUse 前台服务保活。
  *
  * 分工：
- * - 本服务只做生命周期入口、通知与后台空闲计时，真正的状态机在 [EngineController]；
+ * - 本服务只做生命周期入口、通知与状态展示，真正的状态机与后台空闲计时在 [EngineController]；
  * - 有运行中回合（官方 status.json 的 `runningTaskCount > 0`）时保持前台服务与
  *   「ZCode 正在执行任务」通知，通知里带停止入口；
- * - 应用在后台且没有运行中回合时开始 5 分钟计时，到点停引擎并清除通知；
+ * - 无回合切后台的 5 分钟计时属于进程级 [EngineIdleTimer]，本服务被系统回收也不取消；
+ * - 服务被回收时按 [EngineForegroundGuard] 纠正：前台/有回合尝试重建服务，后台无回合交给进程级计时；
  * - `stopWithTask=false`：划掉最近任务只结束 Activity，引擎继续。
  */
 class EngineService : Service() {
@@ -39,13 +39,9 @@ class EngineService : Service() {
         const val REASON_IDLE = "idle"
 
         private val main = Handler(Looper.getMainLooper())
-        private val idlePolicy = EngineIdlePolicy()
 
         @Volatile
         private var appForeground = false
-
-        @Volatile
-        private var appContext: Context? = null
 
         @Volatile
         private var instance: EngineService? = null
@@ -53,20 +49,6 @@ class EngineService : Service() {
         /** 停止收口期间又收到启动：不要把服务 stopSelf 掉，否则排队的启动会失去前台服务。 */
         @Volatile
         private var startRequested = false
-
-        /** 后台无任务满 5 分钟：停引擎、清通知；单测直接测 [EngineIdlePolicy]，这里只做调度。 */
-        private val idleStop = Runnable {
-            val context = appContext ?: return@Runnable
-            val now = SystemClock.elapsedRealtime()
-            if (!idlePolicy.shouldStop(now)) {
-                applyPolicy(context, EngineController.obtain(context).currentSnapshot())
-                return@Runnable
-            }
-            Log.i(TAG, "[service] 后台无任务满 5 分钟，停止引擎")
-            EngineController.obtain(context).stopEngine(REASON_IDLE)
-            instance?.stopForeground(STOP_FOREGROUND_REMOVE)
-            cancelNotification(context)
-        }
 
         /** 由 Activity/通道触发：确保服务在前台并让控制器幂等启动引擎。 */
         fun start(context: Context) {
@@ -78,6 +60,8 @@ class EngineService : Service() {
             }
         }
 
+        fun isAlive(): Boolean = instance != null
+
         /** 通知按钮与页面「停止引擎」共用：走服务，保证 stopForeground 与进程结束顺序一致。 */
         fun requestStop(context: Context, reason: String = REASON_USER) {
             context.startService(
@@ -87,22 +71,20 @@ class EngineService : Service() {
             )
         }
 
-        /** Activity 前后台切换入口；回到前台时由控制器决定是否自动启动。 */
+        /** Activity 前后台切换入口；计时交给控制器，回到前台时由控制器决定是否重建服务/自动启动。 */
         fun setAppForeground(context: Context, foreground: Boolean) {
             val application = context.applicationContext
             main.post {
-                appContext = application
                 appForeground = foreground
                 val controller = EngineController.obtain(application)
-                applyPolicy(application, controller.currentSnapshot())
+                controller.setAppForeground(foreground)
                 if (foreground) controller.onAppForeground()
             }
         }
 
-        /** 控制器每次发布状态都会调这里：维护通知与后台计时，不直接改状态。 */
+        /** 控制器每次发布状态都会调这里：只维护通知，不直接改状态，也不取消进程级计时。 */
         internal fun onEngineState(context: Context, snapshot: EngineSnapshot) {
             val application = context.applicationContext
-            appContext = application
             main.post { handleState(application, snapshot) }
         }
 
@@ -136,8 +118,6 @@ class EngineService : Service() {
                 snapshot.phase == EnginePhase.NOT_PREPARED ||
                 snapshot.phase == EnginePhase.ABNORMAL
             ) {
-                idlePolicy.reset()
-                main.removeCallbacks(idleStop)
                 service?.stopForeground(STOP_FOREGROUND_REMOVE)
                 cancelNotification(context)
                 if (snapshot.phase == EnginePhase.STOPPED && startRequested) {
@@ -150,26 +130,6 @@ class EngineService : Service() {
                 }
                 startRequested = false
                 service?.stopSelf()
-            }
-            applyPolicy(context, snapshot)
-        }
-
-        private fun applyPolicy(context: Context, snapshot: EngineSnapshot) {
-            if (snapshot.phase != EnginePhase.RUNNING && snapshot.phase != EnginePhase.STARTING) {
-                idlePolicy.reset()
-                main.removeCallbacks(idleStop)
-                return
-            }
-            val hasTurn = snapshot.hasRunningTurn &&
-                (snapshot.phase == EnginePhase.RUNNING || snapshot.phase == EnginePhase.STARTING)
-            val now = SystemClock.elapsedRealtime()
-            val shouldStop = idlePolicy.update(appForeground, hasTurn, now)
-            main.removeCallbacks(idleStop)
-            if (shouldStop) {
-                main.post(idleStop)
-            } else {
-                val remaining = idlePolicy.remainingMs(now)
-                if (remaining != null) main.postDelayed(idleStop, remaining)
             }
         }
 
@@ -218,13 +178,39 @@ class EngineService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        appContext = applicationContext
         ensureChannel()
     }
 
+    /**
+     * 服务被系统回收时不能取消进程级空闲计时，只能纠正「服务缺失」：
+     * 前台或有回合尝试重建服务；后台无回合交给进程级计时，满 5 分钟停引擎。
+     */
     override fun onDestroy() {
         instance = null
-        main.removeCallbacks(idleStop)
+        cancelNotification(applicationContext)
+        val controller = EngineController.obtain(applicationContext)
+        controller.onServiceDetached()
+        val snapshot = controller.currentSnapshot()
+        when (
+            EngineForegroundGuard.onServiceDestroyed(
+                snapshot.phase,
+                controller.isAppForeground(),
+                snapshot.hasRunningTurn,
+            )
+        ) {
+            EngineServiceAction.ENSURE_SERVICE -> {
+                Log.i(TAG, "[service] 前台服务被回收但引擎仍需托管，尝试重建服务")
+                runCatching { start(applicationContext) }
+                    .onFailure { Log.w(TAG, "[service] 重建前台服务失败（可能受后台 FGS 限制）: ${it.message}") }
+            }
+            EngineServiceAction.NONE -> {
+                if (!controller.isAppForeground() &&
+                    (snapshot.phase == EnginePhase.STARTING || snapshot.phase == EnginePhase.RUNNING)
+                ) {
+                    Log.i(TAG, "[service] 服务被回收；后台无回合，进程级 5 分钟计时继续")
+                }
+            }
+        }
         super.onDestroy()
     }
 
@@ -243,7 +229,7 @@ class EngineService : Service() {
         return START_STICKY
     }
 
-    /** 划掉最近任务只结束 Activity：这里刻意不停服务，引擎继续跑；无回合则按后台 5 分钟计时。 */
+    /** 划掉最近任务只结束 Activity：这里刻意不停服务，引擎继续跑；无回合则开始进程级 5 分钟计时。 */
     override fun onTaskRemoved(rootIntent: Intent?) {
         Log.i(TAG, "[service] 任务从最近列表移除，引擎继续运行")
         setAppForeground(applicationContext, false)
