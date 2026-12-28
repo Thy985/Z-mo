@@ -1,5 +1,20 @@
 import 'package:flutter/foundation.dart';
 
+/// 当前生效模型的「选择来源」：区分用户主动选择与账号失效后的静默回退。
+enum ModelSelectionSource {
+  /// 账号默认选择（provider_config 指向账号）。
+  accountDefault,
+
+  /// 用户在模型页显式选择 BYOK。
+  userSelected,
+
+  /// 账号不可用，引擎/客户端静默回退到 BYOK。
+  fallback,
+
+  /// 旧数据缺字段：保守按 fallback 处理，不能当作用户主动选择。
+  unknown,
+}
+
 /// 一次真实回合的模型观测：全局「当前生效模型」唯一的持久化事实来源。
 ///
 /// 只由 `SessionRepository.saveModelObservation` 写入；打开旧会话、读旧记录都不会改它。
@@ -13,6 +28,7 @@ class ModelObservation {
     this.requestedProviderId,
     this.requestedModelId,
     this.registryFallback = false,
+    this.selectionSource = ModelSelectionSource.unknown,
     this.observedAt,
     this.needsRefresh = false,
   });
@@ -27,6 +43,9 @@ class ModelObservation {
 
   /// 引擎明确报告的 registryFallback（账号选择失效后静默回退）。
   final bool registryFallback;
+
+  /// 选择来源；显式 userSelected 才能清除回退提示。
+  final ModelSelectionSource selectionSource;
 
   /// 观测时间；v1 迁移记录没有时间戳。
   final DateTime? observedAt;
@@ -45,6 +64,7 @@ class ModelObservation {
     if (requestedProviderId != null) 'requestedProviderId': requestedProviderId,
     if (requestedModelId != null) 'requestedModelId': requestedModelId,
     if (registryFallback) 'registryFallback': true,
+    'selectionSource': selectionSource.name,
     if (observedAt != null) 'observedAt': observedAt!.toIso8601String(),
     if (needsRefresh) 'needsRefresh': true,
   };
@@ -56,6 +76,7 @@ class ModelObservation {
       requestedProviderId: _text(map['requestedProviderId']),
       requestedModelId: _text(map['requestedModelId']),
       registryFallback: map['registryFallback'] == true,
+      selectionSource: _selectionSource(map['selectionSource']),
       observedAt: map['observedAt'] is String
           ? DateTime.tryParse(map['observedAt']! as String)
           : null,
@@ -63,6 +84,14 @@ class ModelObservation {
       needsRefresh: map['needsRefresh'] == true || !_complete(map),
     );
     return record.hasModel || record.needsRefresh ? record : null;
+  }
+
+  static ModelSelectionSource _selectionSource(Object? value) {
+    final String name = '${value ?? ''}'.trim();
+    for (final ModelSelectionSource source in ModelSelectionSource.values) {
+      if (source.name == name) return source;
+    }
+    return ModelSelectionSource.unknown;
   }
 
   static bool _complete(Map<Object?, Object?> map) {
@@ -84,6 +113,7 @@ class ModelObservation {
       other.requestedProviderId == requestedProviderId &&
       other.requestedModelId == requestedModelId &&
       other.registryFallback == registryFallback &&
+      other.selectionSource == selectionSource &&
       other.observedAt == observedAt &&
       other.needsRefresh == needsRefresh;
 
@@ -94,6 +124,7 @@ class ModelObservation {
     requestedProviderId,
     requestedModelId,
     registryFallback,
+    selectionSource,
     observedAt,
     needsRefresh,
   );

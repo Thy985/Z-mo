@@ -237,6 +237,86 @@ void main() {
     expect(account.reads, greaterThanOrEqualTo(2));
   });
 
+  test('v2 旧观测缺 selectionSource 且实际 BYOK：迁移后仍提示回退', () async {
+    mockChannels(account: signedIn(), byokValue: byokConfigured());
+    final MemorySessionStore raw = MemorySessionStore(
+      jsonEncode(<String, Object?>{
+        'version': 2,
+        // 真机 96fc230 的持久化形态：requested 也成了 byok、registryFallback=false。
+        'modelObservation': <String, Object?>{
+          'providerId': 'byok-developer-amd-com-cn',
+          'modelId': 'Hy4.1-flash',
+          'requestedProviderId': 'byok-developer-amd-com-cn',
+          'requestedModelId': 'Hy4.1-flash',
+          'observedAt': '2026-08-22T09:00:00.000',
+        },
+        'sessions': <Object?>[],
+      }),
+    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: raw);
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: repository,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+      seed: await repository.lastModel(),
+    );
+    addTearDown(store.dispose);
+    store.start();
+    await store.refresh();
+
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.fallback, isTrue, reason: '缺 selectionSource 不得当作用户主动选择');
+    expect((await repository.lastModel())!.selectionSource, ModelSelectionSource.fallback);
+  });
+
+  test('显式 userSelected 清除回退；切回账号默认（清除观测）后回退恢复', () async {
+    mockChannels(account: signedIn(), byokValue: byokConfigured());
+    final MemorySessionStore raw = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: raw);
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: repository,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+    );
+    addTearDown(store.dispose);
+    store.start();
+
+    await repository.saveModelObservation(
+      const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+        selectionSource: ModelSelectionSource.fallback,
+      ),
+    );
+    await store.refresh();
+    expect(store.value.fallback, isTrue);
+
+    // 模型页显式选 BYOK：来源 userSelected，回退提示消失。
+    await repository.saveModelObservation(
+      const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'byok-developer-amd-com-cn',
+        requestedModelId: 'Hy4.1-flash',
+        selectionSource: ModelSelectionSource.userSelected,
+      ),
+    );
+    await store.refresh();
+    expect(store.value.fallback, isFalse);
+    expect(store.value.fallbackNotice, isNull);
+
+    // 切回账号默认：清掉「用户选了 BYOK」的事实，按账号/registry 重新裁决 → 回退恢复。
+    await repository.saveModelObservation(null);
+    await store.refresh();
+    expect(store.value.freshness, ModelFreshness.registryOnly);
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.fallback, isTrue);
+    expect(store.value.fallbackNotice, isNotNull);
+  });
+
   test('seed 只服务首帧，refresh 覆盖为账号裁决结果', () async {
     mockChannels(account: signedIn(), byokValue: byokConfigured());
     final LocalSessionRepository repository = LocalSessionRepository(

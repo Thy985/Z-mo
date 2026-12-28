@@ -154,15 +154,17 @@ void main() {
       reason: '继续不重复用户消息',
     );
 
-    // 新回答追加为新块，旧内容不被覆盖。
+    // 继续只会追加到原 assistant 块，不能出现第二段。
     result.factory.emitDeltas(<Map<String, Object?>>[
       <String, Object?>{'op': 'row.upserted', 'row': assistantRow(5, '新回答')},
     ]);
-    final List<String> assistantTexts = controller.session.blocks
+    final List<ChatBlock> assistantBlocks = controller.session.blocks
         .where((ChatBlock block) => block.kind == ChatBlockKind.assistant)
-        .map((ChatBlock block) => block.text)
         .toList();
-    expect(assistantTexts, containsAll(<String>['处理中', '新回答']));
+    expect(assistantBlocks, hasLength(1), reason: '继续不得产生第二段 assistant');
+    expect(assistantBlocks.single.text, contains('处理中'));
+    expect(assistantBlocks.single.text, contains('新回答'));
+    expect(result.factory.transport.sent, <String>['改个 bug'], reason: '继续不得再 sendText');
     controller.dispose();
   });
 
@@ -584,7 +586,7 @@ void main() {
     expect(afterDispose.updatedAt, oldUpdatedAt, reason: 'dispose 保存不得刷排序时间');
   });
 
-  test('旧中断会话没有 retry 目标也能继续：重发用户消息且不重复气泡', () async {
+  test('继续没有 retry 目标：类型化失败保留继续，不重发整条消息', () async {
     final result = await _pumpController();
     final ChatController controller = result.controller;
     // 冷启动后的旧会话：有用户消息、回合中断、没有可 retry 的助手行。
@@ -596,25 +598,13 @@ void main() {
     expect(controller.canRetry, isTrue);
 
     await controller.retry();
-    expect(result.factory.transport.sent, <String>['继续修这个 bug']);
+    // 没有可重试目标时只报错并保留「继续」，绝不重发整条消息。
+    expect(result.factory.transport.sent, isEmpty);
+    expect(controller.error, isNotNull);
+    expect(controller.canRetry, isTrue);
     expect(
       controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.user).length,
       1,
-    );
-
-    // 引擎为新回合回同文本 userInput 行：仍只有一条用户消息，新回答追加。
-    result.factory.emitDeltas(<Map<String, Object?>>[
-      <String, Object?>{'op': 'row.appended', 'row': userRow(7, '继续修这个 bug')},
-      <String, Object?>{'op': 'row.appended', 'row': assistantRow(8, '新回答')},
-    ]);
-    final List<ChatBlock> users = controller.session.blocks
-        .where((ChatBlock b) => b.kind == ChatBlockKind.user)
-        .toList();
-    expect(users.length, 1);
-    expect(users.single.rowId, 7);
-    expect(
-      controller.session.blocks.firstWhere((ChatBlock b) => b.kind == ChatBlockKind.assistant).text,
-      '新回答',
     );
     controller.dispose();
   });
@@ -647,7 +637,7 @@ void main() {
     controller.dispose();
   });
 
-  test('继续失败为类型化错误时按类型退回重发，不匹配字符串', () async {
+  test('继续失败为 stale 超时：只报类型化错误，不重发', () async {
     final result = await _pumpController();
     final ChatController controller = result.controller;
     result.factory.emitSnapshot(
@@ -659,12 +649,13 @@ void main() {
     result.factory.transport
       ..failRetry = true
       ..retryErrorKind = ChatTransportErrorKind.staleRevision
-      ..retryFailure = '刷新后仍然过期';
+      ..retryFailure = '刷新会话快照超时';
     await controller.retry();
 
-    expect(result.factory.transport.sent, <String>['改个 bug'], reason: 'stale 失败退回重发');
-    expect(controller.error, isNull);
-    expect(controller.turnActive, isTrue);
+    expect(result.factory.transport.sent, isEmpty, reason: 'stale 超时不得重发');
+    expect(controller.error, contains('刷新会话快照超时'));
+    expect(controller.canRetry, isTrue, reason: '继续入口必须保留');
+    expect(controller.turnActive, isFalse);
     controller.dispose();
   });
 
@@ -699,13 +690,26 @@ void main() {
     // 首页摘要读同一状态源：中断而不是已完成。
     expect((await reopened.recent()).single.state, SessionRunState.interrupted);
     await resumed.retry();
-    expect(factory.transport.sent, <String>['修个 bug']);
+    expect(factory.transport.sent, isEmpty, reason: '没有游标时继续不得发消息');
+    expect(resumed.error, isNotNull);
 
-    // 继续后回答追加，用户消息仍 1 条。
+    // 拿到 snapshot 的可重试行后，继续必须走 retryTurn。
+    factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '修个 bug'), assistantRow(1, '半截')],
+      phase: 'completedInterrupted',
+    );
+    await resumed.retry();
+    expect(factory.transport.retried, isNotEmpty, reason: '继续走 retryTurn');
+    expect(factory.transport.sent, isEmpty, reason: '继续不得产生 sendText');
+
+    // 继续后回答追加，用户消息仍 1 条、assistant 只 1 段。
     factory.emitDeltas(<Map<String, Object?>>[
-      <String, Object?>{'op': 'row.appended', 'row': userRow(9, '修个 bug')},
-      <String, Object?>{'op': 'row.appended', 'row': assistantRow(10, '已修好')},
+      <String, Object?>{'op': 'row.upserted', 'row': assistantRow(1, '半截已修好')},
     ]);
+    expect(
+      resumed.session.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.assistant).length,
+      1,
+    );
     expect(
       resumed.session.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.user).length,
       1,
@@ -714,7 +718,7 @@ void main() {
       resumed.session.blocks
           .firstWhere((ChatBlock block) => block.kind == ChatBlockKind.assistant)
           .text,
-      '已修好',
+      '半截已修好',
     );
     resumed.dispose();
     controller.dispose();
@@ -764,6 +768,34 @@ void main() {
       reason: '重连不得自动重发用户消息（自动续跑只能来自服务端回放）',
     );
     controller.dispose();
+  });
+
+  test('从引擎详情弹层启动：引擎 ready 后对话页自动重连', () async {
+    final FakeEngineBridge engine = FakeEngineBridge(const EngineStatus(state: EngineState.starting));
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    final ChatSession session = repository.create();
+    await repository.save(session);
+    final FakeChatTransportFactory factory = FakeChatTransportFactory();
+    final ChatController controller = ChatController(
+      engine: engine,
+      repository: repository,
+      session: session,
+      transportFactory: factory,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    expect(controller.connection, ChatConnectionState.offline);
+    expect(factory.connects, 0);
+
+    // 其他入口（引擎详情弹层）把引擎拉起：不需要在对话页点按钮。
+    engine.emit(const EngineStatus(state: EngineState.ready));
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(factory.connects, 1, reason: '引擎 ready 即自动重连');
+    expect(controller.connection, ChatConnectionState.ready);
+    expect(factory.transport.sent, isEmpty, reason: '重连只恢复订阅与快照');
   });
 
   test('引擎重启重连未点继续：发送次数为 0，只恢复订阅与快照', () async {

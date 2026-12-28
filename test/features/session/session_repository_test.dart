@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcode_mobile/core/model/effective_model.dart';
 import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
 import 'package:zcode_mobile/features/session/session_repository.dart';
@@ -10,6 +11,56 @@ import 'package:zcode_mobile/features/session/session_store.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
 
 void main() {
+  test('回退态新会话：requested 仍记账号默认并标 fallback', () {
+    final EffectiveModel model = resolveEffectiveModel(
+      account: const AccountFacts(
+        signedIn: true,
+        label: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+      ),
+      registry: const RegistryFacts(
+        configured: true,
+        providerId: 'byok-developer-amd-com-cn',
+        defaultModelId: 'Hy4.1-flash',
+        modelIds: <String>['Hy4.1-flash'],
+      ),
+    );
+    expect(model.fallback, isTrue);
+
+    final TurnModel turnModel = sessionTurnModelFor(model);
+    expect(turnModel.requestedProviderId, 'account:zai-start-plan');
+    expect(turnModel.requestedModelId, 'GLM-5.4');
+    expect(turnModel.registryFallback, isTrue);
+    expect(turnModel.selectionSource, ModelSelectionSource.fallback);
+  });
+
+  test('账号真正生效的新会话：不标回退', () {
+    final EffectiveModel model = resolveEffectiveModel(
+      account: const AccountFacts(
+        signedIn: true,
+        label: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+      ),
+      registry: const RegistryFacts(configured: true, providerId: 'byok-x', modelIds: <String>['M']),
+      observation: const ModelObservation(
+        providerId: 'account:zai-start-plan',
+        modelId: 'GLM-5.4',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        selectionSource: ModelSelectionSource.accountDefault,
+      ),
+    );
+    expect(model.fallback, isFalse);
+
+    final TurnModel turnModel = sessionTurnModelFor(model);
+    expect(turnModel.registryFallback, isFalse);
+    expect(turnModel.selectionSource, ModelSelectionSource.accountDefault);
+  });
+
   test('会话保存/重开：标题取首条用户消息，未读与预览保留', () async {
     final MemorySessionStore store = MemorySessionStore();
     final LocalSessionRepository repository = LocalSessionRepository(store: store);

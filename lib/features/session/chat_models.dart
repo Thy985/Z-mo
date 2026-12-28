@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../core/model/effective_model.dart';
 import '../../core/model/model_observation.dart';
 import 'session_summary.dart';
 
@@ -105,6 +106,7 @@ class TurnModel {
     this.requestedProviderId,
     this.requestedModelId,
     this.registryFallback = false,
+    this.selectionSource = ModelSelectionSource.unknown,
     this.needsRefresh = false,
   });
 
@@ -120,6 +122,9 @@ class TurnModel {
 
   /// 引擎在 snapshot/modelTransition 里明确报告的 registryFallback。
   final bool registryFallback;
+
+  /// 选择来源：只有 userSelected（模型页显式选 BYOK）才清除回退提示。
+  final ModelSelectionSource selectionSource;
 
   /// 缺字段/旧 schema，需要按当前账号与 registry 重新裁决。
   final bool needsRefresh;
@@ -143,6 +148,7 @@ class TurnModel {
     String? requestedProviderId,
     String? requestedModelId,
     bool? registryFallback,
+    ModelSelectionSource? selectionSource,
     bool? needsRefresh,
   }) => TurnModel(
     providerId: providerId ?? this.providerId,
@@ -150,6 +156,7 @@ class TurnModel {
     requestedProviderId: requestedProviderId ?? this.requestedProviderId,
     requestedModelId: requestedModelId ?? this.requestedModelId,
     registryFallback: registryFallback ?? this.registryFallback,
+    selectionSource: selectionSource ?? this.selectionSource,
     needsRefresh: needsRefresh ?? this.needsRefresh,
   );
 
@@ -160,6 +167,7 @@ class TurnModel {
     requestedProviderId: requestedProviderId,
     requestedModelId: requestedModelId,
     registryFallback: registryFallback,
+    selectionSource: selectionSource,
     observedAt: observedAt ?? DateTime.now(),
     needsRefresh: needsRefresh || !hasModel,
   );
@@ -170,6 +178,7 @@ class TurnModel {
     if (requestedProviderId != null) 'requestedProviderId': requestedProviderId,
     if (requestedModelId != null) 'requestedModelId': requestedModelId,
     if (registryFallback) 'registryFallback': true,
+    if (selectionSource != ModelSelectionSource.unknown) 'selectionSource': selectionSource.name,
     if (needsRefresh) 'needsRefresh': true,
   };
 
@@ -180,6 +189,10 @@ class TurnModel {
       requestedProviderId: _text(map['requestedProviderId']),
       requestedModelId: _text(map['requestedModelId']),
       registryFallback: map['registryFallback'] == true,
+      selectionSource: ModelSelectionSource.values.firstWhere(
+        (ModelSelectionSource source) => source.name == '${map['selectionSource'] ?? ''}',
+        orElse: () => ModelSelectionSource.unknown,
+      ),
       needsRefresh: map['needsRefresh'] == true,
     );
     return model.toMap().isEmpty ? null : model;
@@ -198,6 +211,7 @@ class TurnModel {
       other.requestedProviderId == requestedProviderId &&
       other.requestedModelId == requestedModelId &&
       other.registryFallback == registryFallback &&
+      other.selectionSource == selectionSource &&
       other.needsRefresh == needsRefresh;
 
   @override
@@ -207,6 +221,7 @@ class TurnModel {
     requestedProviderId,
     requestedModelId,
     registryFallback,
+    selectionSource,
     needsRefresh,
   );
 }
@@ -257,6 +272,29 @@ class TurnIntent {
 
   @override
   int get hashCode => Object.hash(attemptId, text, dispatched);
+}
+
+/// 从当前生效模型构造新会话的回合元数据。
+///
+/// 回退态下 requested 仍记账号默认并显式标记 fallback，避免后续被判成
+/// 「用户主动选择 BYOK」；账号真正生效时只记账号默认请求。
+TurnModel sessionTurnModelFor(EffectiveModel model) {
+  if (model.fallback && model.accountSignedIn) {
+    return TurnModel(
+      requestedProviderId: model.accountProviderId,
+      requestedModelId: model.accountDefaultModelId,
+      registryFallback: true,
+      selectionSource: ModelSelectionSource.fallback,
+    );
+  }
+  if (model.source == ModelSource.account && model.accountDefaultModelId != null) {
+    return TurnModel(
+      requestedProviderId: model.accountProviderId,
+      requestedModelId: model.accountDefaultModelId,
+      selectionSource: ModelSelectionSource.accountDefault,
+    );
+  }
+  return const TurnModel();
 }
 
 /// 一条本地会话：标题、消息块、草稿、回合状态、未读与最后预览。

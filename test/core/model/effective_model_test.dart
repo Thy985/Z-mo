@@ -95,6 +95,7 @@ void main() {
         modelId: 'Hy4.1-flash',
         requestedProviderId: 'byok-developer-amd-com-cn',
         requestedModelId: 'Hy4.1-flash',
+        selectionSource: ModelSelectionSource.userSelected,
       ),
     );
 
@@ -102,6 +103,28 @@ void main() {
     expect(model.chipLabel, 'BYOK · Hy4.1-flash');
     expect(model.fallback, isFalse);
     expect(model.fallbackNotice, isNull);
+  });
+
+  test('实际是 BYOK 但来源不是显式选择：仍按回退提示（旧数据保守判定）', () {
+    for (final ModelSelectionSource source in <ModelSelectionSource>[
+      ModelSelectionSource.unknown,
+      ModelSelectionSource.fallback,
+      ModelSelectionSource.accountDefault,
+    ]) {
+      final EffectiveModel model = resolveEffectiveModel(
+        account: _signedIn,
+        registry: _byok,
+        observation: ModelObservation(
+          providerId: 'byok-developer-amd-com-cn',
+          modelId: 'Hy4.1-flash',
+          requestedProviderId: 'account:zai-start-plan',
+          requestedModelId: 'GLM-5.4',
+          selectionSource: source,
+        ),
+      );
+      expect(model.fallback, isTrue, reason: '$source 不得当作主动选择 BYOK');
+      expect(model.fallbackNotice, contains('已使用 BYOK'));
+    }
   });
 
   test('没有观测但 BYOK 已配置：保守显示 BYOK 并提示回退，不显示账号模型', () {

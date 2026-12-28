@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/model/model_observation.dart';
 import '../../core/model/effective_model_store.dart';
+import '../../core/model/model_observation.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../engine/platform_engine_bridge.dart';
@@ -192,6 +192,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     session.updateTitleFromFirstUser();
     session.draft = '';
     session.runState = SessionRunState.running;
+    // 回退态创建的新会话：requested 仍记账号默认，显式标记 fallback，
+    // 避免后续把它误认成「用户主动选择 BYOK」。
+    session.turnModel = sessionTurnModelFor(_models.value);
     session.pendingInitialSend = TurnIntent(
       attemptId: 'att_${now.microsecondsSinceEpoch}',
       text: text,

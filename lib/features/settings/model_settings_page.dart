@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/model/effective_model.dart';
 import '../../core/model/effective_model_store.dart';
+import '../../core/model/model_observation.dart';
 import '../../core/theme/zmo_tokens.dart';
 import '../../ui/components/zmo_model_fallback.dart';
 
@@ -130,9 +131,41 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   }
 
   /// ZCode 账号卡片：状态机与备份都在 Dart 侧，原生只跑登录进程。
+  /// 用户在模型页显式保存 BYOK：记录选择来源，清除回退提示。
+  Future<void> _recordUserByokSelection() async {
+    final SessionRepository? repository = widget.sessionRepository;
+    final String providerId = (_status.providerId ?? '').trim();
+    final String modelId = (_defaultModel ?? _status.defaultModelId ?? '').trim();
+    if (repository == null || providerId.isEmpty || modelId.isEmpty) return;
+    await repository.saveModelObservation(
+      ModelObservation(
+        providerId: providerId,
+        modelId: modelId,
+        requestedProviderId: providerId,
+        requestedModelId: modelId,
+        selectionSource: ModelSelectionSource.userSelected,
+        observedAt: DateTime.now(),
+      ),
+    );
+    await widget.modelStore.refresh();
+  }
+
+  /// 账号默认重新生效（登录/回到账号 Provider）：清掉「用户选了 BYOK」的旧事实，
+  /// 让回退提示按账号是否真正生效重新裁决。
+  Future<void> _clearUserByokSelectionIfAccountDefault(AuthStatus status) async {
+    if (!status.signedIn || !status.accountActive) return;
+    final SessionRepository? repository = widget.sessionRepository;
+    if (repository == null) return;
+    final ModelObservation? current = await repository.lastModel();
+    if (current?.selectionSource != ModelSelectionSource.userSelected) return;
+    await repository.saveModelObservation(null);
+    await widget.modelStore.refresh();
+  }
+
   Future<void> _initAccount() async {
     try {
       final AuthStatus status = await _authBackend.status();
+      unawaited(_clearUserByokSelectionIfAccountDefault(status));
       final String path = await _authBackend.providerConfigPath();
       if (path.isEmpty) throw StateError('未拿到 provider_config.json 路径');
       // 账号默认模型：优先原生读 provider_config；读不到再退回 BYOK 摘要（只读，不写）。
@@ -212,6 +245,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   Future<String?> _readDefaultModelId() async {
     try {
       final AuthStatus status = await _authBackend.status();
+      unawaited(_clearUserByokSelectionIfAccountDefault(status));
       if ((status.defaultModelId ?? '').isNotEmpty) return status.defaultModelId;
     } on Object {
       // 原生通道不可用时继续走 BYOK 摘要。
@@ -448,6 +482,8 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
           _notice = '已保存并生效：${_models.length} 个模型（默认 $_defaultModel），引擎已就绪$cleanup';
           _noticeError = null;
           unawaited(_loadStatus());
+          // 显式保存 BYOK = 用户主动选择，回退提示应消失。
+          unawaited(_recordUserByokSelection());
         } else {
           _notice = null;
           _noticeError = '已保存，但重启引擎失败：${result.detail.isEmpty ? '未知错误' : result.detail}$cleanup';

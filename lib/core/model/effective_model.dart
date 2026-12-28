@@ -79,6 +79,7 @@ class EffectiveModel {
     this.freshness = ModelFreshness.registryOnly,
     this.accountLabel,
     this.accountDefaultModelId,
+    this.accountProviderId,
     this.accountSignedIn = false,
     this.byokConfigured = false,
     this.fallback = false,
@@ -93,6 +94,9 @@ class EffectiveModel {
 
   /// 账号默认模型（仅用于说明它未生效），绝不顶替实际模型展示。
   final String? accountDefaultModelId;
+
+  /// 账号默认 Provider（构造「回退态新会话」的 requested 用）。
+  final String? accountProviderId;
   final bool accountSignedIn;
   final bool byokConfigured;
 
@@ -227,7 +231,7 @@ EffectiveModel resolveEffectiveModel({
         : byokTurn
         ? ModelSource.byok
         : ModelSource.unknown;
-    final bool accountEffective = signedIn && source == ModelSource.account;
+      final bool explicitByok = trusted.selectionSource == ModelSelectionSource.userSelected;
     return EffectiveModel(
       providerId: actualProvider ?? (source == ModelSource.byok ? byokProvider : null),
       modelId: actualModel,
@@ -235,10 +239,14 @@ EffectiveModel resolveEffectiveModel({
       freshness: freshness,
       accountLabel: accountLabel,
       accountDefaultModelId: accountModel,
+      accountProviderId: _trim(account?.providerId),
       accountSignedIn: signedIn,
       byokConfigured: byokReady,
-      // 账号真正生效 = 观测落点就是账号；否则（含引擎报告的 registryFallback）都算回退。
-      fallback: signedIn && (trusted.registryFallback || (!requestedByok && !accountEffective)),
+      // 账号真正生效 = 观测落点就是账号；BYOK 只有「用户显式选择」才不算回退。
+      fallback: signedIn &&
+          (source == ModelSource.account
+              ? trusted.registryFallback
+              : !explicitByok),
     );
   }
 
@@ -248,6 +256,7 @@ EffectiveModel resolveEffectiveModel({
       freshness: freshness,
       accountLabel: accountLabel,
       accountDefaultModelId: accountModel,
+      accountProviderId: _trim(account?.providerId),
       byokConfigured: byokReady,
       note: '账号状态读取失败',
     );
@@ -264,6 +273,7 @@ EffectiveModel resolveEffectiveModel({
       freshness: freshness,
       accountLabel: accountLabel,
       accountDefaultModelId: accountModel,
+      accountProviderId: _trim(account?.providerId),
       accountSignedIn: signedIn,
       byokConfigured: true,
       fallback: signedIn && !readFailed,
@@ -278,6 +288,7 @@ EffectiveModel resolveEffectiveModel({
       freshness: freshness,
       accountLabel: accountLabel,
       accountDefaultModelId: accountModel,
+      accountProviderId: _trim(account?.providerId),
       accountSignedIn: true,
       byokConfigured: byokReady,
       fallback: false,
@@ -288,6 +299,7 @@ EffectiveModel resolveEffectiveModel({
     freshness: freshness,
     accountLabel: accountLabel,
     accountDefaultModelId: accountModel,
+    accountProviderId: _trim(account?.providerId),
     accountSignedIn: signedIn,
     byokConfigured: byokReady,
   );

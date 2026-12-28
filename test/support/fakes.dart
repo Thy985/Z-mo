@@ -119,8 +119,8 @@ class FakeSessionRepository implements SessionRepository {
   Stream<ModelObservation?> get observations => _observationEvents.stream;
 
   @override
-  Future<void> saveModelObservation(ModelObservation observation) async {
-    if (!observation.hasModel) return;
+  Future<void> saveModelObservation(ModelObservation? observation) async {
+    if (observation != null && (!observation.hasModel || observation.needsRefresh)) return;
     lastModelValue = observation;
     _observationEvents.add(observation);
   }

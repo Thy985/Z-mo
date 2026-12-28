@@ -28,7 +28,9 @@ abstract interface class SessionRepository implements ModelObservationSource {
   Future<ModelObservation?> lastModel();
 
   /// 唯一写者：真实回合观测落盘并广播给 [EffectiveModelStore]。
-  Future<void> saveModelObservation(ModelObservation observation);
+  ///
+  /// 传 null 表示清除（用户切回账号默认：无可信实际模型，交回账号/registry 重新裁决）。
+  Future<void> saveModelObservation(ModelObservation? observation);
 }
 
 /// 无持久化实现：测试/平台缺失时保持 A 的真空态，绝不放假会话。
@@ -57,7 +59,7 @@ class EmptySessionRepository implements SessionRepository {
   Stream<ModelObservation?> get observations => const Stream<ModelObservation?>.empty();
 
   @override
-  Future<void> saveModelObservation(ModelObservation observation) async {}
+  Future<void> saveModelObservation(ModelObservation? observation) async {}
 
   @override
   ChatSession create() => _newSession();
@@ -91,8 +93,15 @@ class LocalSessionRepository implements SessionRepository {
   Stream<ModelObservation?> get observations => _observationEvents.stream;
 
   @override
-  Future<void> saveModelObservation(ModelObservation observation) async {
+  Future<void> saveModelObservation(ModelObservation? observation) async {
     await _ensureLoaded();
+    if (observation == null) {
+      if (_observation == null) return;
+      _observation = null;
+      await _persist();
+      if (!_observationEvents.isClosed) _observationEvents.add(null);
+      return;
+    }
     // 只接受真实回合观测：缺字段/needsRefresh 的记录不得成为全局事实。
     if (!observation.hasModel || observation.needsRefresh) return;
     if (_sameObservation(observation, _observation)) return;
@@ -193,17 +202,12 @@ class LocalSessionRepository implements SessionRepository {
             );
             if (parsed != null) {
               // v1 记录没有 registryFallback/observedAt：标 needsRefresh，交给当前账号重新裁决。
-              _observation = version < _schemaVersion
-                  ? ModelObservation(
-                      providerId: parsed.providerId,
-                      modelId: parsed.modelId,
-                      requestedProviderId: parsed.requestedProviderId,
-                      requestedModelId: parsed.requestedModelId,
-                      registryFallback: parsed.registryFallback,
-                      observedAt: parsed.observedAt,
-                      needsRefresh: true,
-                    )
-                  : parsed;
+              _observation = _migrateObservation(
+                parsed,
+                version: version,
+                raw: Map<Object?, Object?>.from(rawObservation),
+              );
+              if (!rawObservation.containsKey('selectionSource')) migrated = true;
             }
           }
           if (version < _schemaVersion) migrated = true;
@@ -234,6 +238,32 @@ class LocalSessionRepository implements SessionRepository {
   }
 
   /// 去重只看稳定字段；observedAt 每次都新，不能参与比较。
+  /// 旧观测迁移：
+  /// - v1 记录标记 needsRefresh（不默认可信）；
+  /// - 缺 selectionSource 且实际落点 BYOK 的旧 v2 记录，保守视为 fallback，
+  ///   不能继续当作「用户主动选择 BYOK」（真机回退来源丢失的根因）。
+  static ModelObservation _migrateObservation(
+    ModelObservation parsed, {
+    required int version,
+    required Map<Object?, Object?> raw,
+  }) {
+    final bool missingSource = !raw.containsKey('selectionSource');
+    final bool byokActual = (parsed.providerId ?? '').startsWith('byok');
+    final ModelSelectionSource source = missingSource && byokActual
+        ? ModelSelectionSource.fallback
+        : parsed.selectionSource;
+    return ModelObservation(
+      providerId: parsed.providerId,
+      modelId: parsed.modelId,
+      requestedProviderId: parsed.requestedProviderId,
+      requestedModelId: parsed.requestedModelId,
+      registryFallback: parsed.registryFallback,
+      selectionSource: source,
+      observedAt: parsed.observedAt,
+      needsRefresh: version < 2 || parsed.needsRefresh,
+    );
+  }
+
   static bool _sameObservation(ModelObservation? a, ModelObservation? b) =>
       a != null &&
       b != null &&
@@ -241,7 +271,8 @@ class LocalSessionRepository implements SessionRepository {
       a.modelId == b.modelId &&
       a.requestedProviderId == b.requestedProviderId &&
       a.requestedModelId == b.requestedModelId &&
-      a.registryFallback == b.registryFallback;
+      a.registryFallback == b.registryFallback &&
+      a.selectionSource == b.selectionSource;
 
   void _sort() {
     _sessions.sort((ChatSession a, ChatSession b) => b.updatedAt.compareTo(a.updatedAt));

@@ -100,10 +100,15 @@ void main() {
   testWidgets('v1 迁移后冷启动不跑回合：BYOK + 三处提示各 1', (WidgetTester tester) async {
     final MemorySessionStore raw = MemorySessionStore(
       jsonEncode(<String, Object?>{
-        'version': 1,
-        'lastModel': <String, Object?>{
+        // 真机升级前的持久化形态：v2、BYOK 实际模型、requested 也是 byok、
+        // registryFallback=false，且没有 selectionSource。
+        'version': 2,
+        'modelObservation': <String, Object?>{
           'providerId': 'byok-developer-amd-com-cn',
           'modelId': 'Hy4.1-flash',
+          'requestedProviderId': 'byok-developer-amd-com-cn',
+          'requestedModelId': 'Hy4.1-flash',
+          'observedAt': '2026-08-22T09:00:00.000',
         },
         'sessions': <Object?>[
           <String, Object?>{
@@ -128,7 +133,7 @@ void main() {
     );
     final LocalSessionRepository repository = LocalSessionRepository(store: raw);
     final ModelObservation? seeded = await repository.lastModel();
-    expect(seeded!.needsRefresh, isTrue, reason: 'v1 记录不可信');
+    expect(seeded!.selectionSource, ModelSelectionSource.fallback, reason: '旧观测保守视为回退');
 
     await tester.pumpWidget(
       ZCodeApp(
@@ -159,7 +164,7 @@ void main() {
     store.start();
     await store.refresh();
     expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
-    expect(store.value.freshness, ModelFreshness.stale);
+    expect(store.value.freshness, ModelFreshness.observed);
 
     await tester.pumpWidget(
       MaterialApp(

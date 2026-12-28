@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart' show ChangeNotifier;
 
+import '../../core/model/model_observation.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../engine/l2_rpc_client.dart';
@@ -46,7 +47,6 @@ class ChatController extends ChangeNotifier {
   Timer? _saveTimer;
   Timer? _stopWatchdog;
   bool _disposed = false;
-  bool _connectWhenReady = false;
   String? _optimisticUserId;
   bool _awaitingTurn = false;
 
@@ -55,6 +55,9 @@ class ChatController extends ChangeNotifier {
 
   /// 引擎会话代际（snapshot.logEpoch）：用于观测去重，revision 会随回合变化不能用。
   String? _engineEpoch;
+
+  /// 继续成功后引擎可能复用新 rowId：把后续 assistant 内容并回原来的半截块。
+  ChatBlock? _retryMergeBlock;
 
   /// 引擎 control.phase 的最近一次权威值；未知时按「可能活跃」处理。
   String? _enginePhase;
@@ -150,7 +153,6 @@ class ChatController extends ChangeNotifier {
         _scheduleSave();
       }
       connection = ChatConnectionState.ready;
-      _connectWhenReady = false;
       error = null;
       // 引擎已经回来：清掉上一轮停止/断连留下的运输层提示，按真实快照展示。
       _clearTransportNotice();
@@ -215,7 +217,6 @@ class ChatController extends ChangeNotifier {
 
   Future<void> startEngineAndConnect() async {
     error = null;
-    _connectWhenReady = true;
     _notify();
     try {
       await engine.start();
@@ -223,7 +224,6 @@ class ChatController extends ChangeNotifier {
         await connect();
       }
     } on Object catch (failure) {
-      _connectWhenReady = false;
       error = '启动引擎失败：$failure';
       _notify();
     }
@@ -253,6 +253,7 @@ class ChatController extends ChangeNotifier {
       return;
     }
     final DateTime now = DateTime.now();
+    _retryMergeBlock = null;
     ChatBlock? optimistic;
     if (addOptimistic) {
       optimistic = ChatBlock(
@@ -352,30 +353,22 @@ class ChatController extends ChangeNotifier {
       _notify();
       return;
     }
-    final String? text = _lastUserText();
     retrying = true;
     error = null;
     session.lastError = null;
     _notify();
     try {
-      try {
-        // transport 自己持有 TurnCursor；staleRevision 已在传输层刷新后重试一次。
-        await _transport!.retry();
-        _awaitingTurn = true;
-        return;
-      } on ChatTransportException catch (failure) {
-        // 只按类型降级：没有游标或快照已过期，退回重发上一条用户消息。
-        final bool fallback =
-            failure.kind == ChatTransportErrorKind.cursorUnavailable ||
-            failure.kind == ChatTransportErrorKind.staleRevision;
-        if (text == null || !fallback) rethrow;
-      }
-      // 没有可重试的行，或 CAS 已失效：重发该用户消息，不新增气泡。
-      retrying = false;
-      _notify();
-      await _submit(text, addOptimistic: false);
+      // transport 自己持有 TurnCursor；staleRevision 在传输层刷新 snapshot 后重试一次。
+      // 继续只允许走 retryTurn：任何失败都不降级成 sendText 重发整条消息。
+      await _transport!.retry();
+      _awaitingTurn = true;
+      _retryMergeBlock = _lastAssistantBlock();
+      _touchUpdatedAt = true;
+    } on ChatTransportException catch (failure) {
+      error = failure.message;
+      session.lastError = null;
     } on Object catch (failure) {
-      error = '重试失败：$failure';
+      error = '继续失败：$failure';
     } finally {
       retrying = false;
       _notify();
@@ -470,8 +463,8 @@ class ChatController extends ChangeNotifier {
       _saveNow();
       return;
     }
-    if (_connectWhenReady &&
-        connection != ChatConnectionState.ready &&
+    // 引擎就绪即自动重连：无论从对话页按钮还是引擎详情弹层启动，订阅时机一致。
+    if (connection != ChatConnectionState.ready &&
         connection != ChatConnectionState.connecting) {
       unawaited(connect());
     }
@@ -710,7 +703,12 @@ class ChatController extends ChangeNotifier {
         session.updateTitleFromFirstUser();
       case 'assistantText':
         final String state = '${row['state'] ?? 'complete'}';
-        final ChatBlock block = _upsertEngineBlock(
+        // 同一行已存在时无需合并，清掉标记避免影响后续回合。
+        if (_retryMergeBlock != null && _blockByRowId(rowId) != null) {
+          _retryMergeBlock = null;
+        }
+        final ChatBlock block = _mergeRetryAssistantRow(row, rowId: rowId) ??
+            _upsertEngineBlock(
           rowId: rowId,
           kind: ChatBlockKind.assistant,
           text: '${row['text'] ?? ''}',
@@ -815,6 +813,7 @@ class ChatController extends ChangeNotifier {
       model.requestedProviderId,
       model.requestedModelId,
       model.registryFallback,
+      model.selectionSource.name,
       accountEffective,
       _engineEpoch,
     ].join('|');
@@ -836,6 +835,23 @@ class ChatController extends ChangeNotifier {
     }
     final Object? selection = config['modelSelection'];
     if (selection is Map) _observeRequestedModel(<String, Object?>{'modelSelection': selection});
+    final String actualProvider = (provider is String ? provider : session.turnModel.providerId) ?? '';
+    final String? requestedProvider = session.turnModel.requestedProviderId;
+    if (actualProvider.startsWith('byok')) {
+      // requested 仍指向账号默认 → 这是回退，不是用户主动选 BYOK。
+      final bool explicitByok = (requestedProvider ?? '').startsWith('byok');
+      session.turnModel = session.turnModel.copyWith(
+        registryFallback: !explicitByok,
+        selectionSource: explicitByok
+            ? ModelSelectionSource.userSelected
+            : ModelSelectionSource.fallback,
+      );
+    } else if (actualProvider.startsWith('account')) {
+      session.turnModel = session.turnModel.copyWith(
+        registryFallback: false,
+        selectionSource: ModelSelectionSource.accountDefault,
+      );
+    }
     if (fromTurn) _syncModelObservation();
   }
 
@@ -868,8 +884,20 @@ class ChatController extends ChangeNotifier {
         session.turnModel = session.turnModel.copyWith(requestedModelId: model.trim());
       }
     }
+    final String origin = '${transition['origin'] ?? ''}'.toLowerCase();
+    final bool registryFallback = origin.contains('registryfallback');
+    final String toProvider = to is Map ? '${to['provider'] ?? ''}' : '';
+    final String fromProvider = from is Map ? '${from['provider'] ?? ''}' : '';
+    final bool accountToByok =
+        fromProvider.startsWith('account') && toProvider.startsWith('byok');
+    final bool userSelection = origin.contains('userselection') || origin.contains('user');
     session.turnModel = session.turnModel.copyWith(
-      registryFallback: '${transition['origin'] ?? ''}' == 'registryFallback',
+      registryFallback: registryFallback || accountToByok,
+      selectionSource: registryFallback || accountToByok
+          ? ModelSelectionSource.fallback
+          : userSelection
+          ? ModelSelectionSource.userSelected
+          : session.turnModel.selectionSource,
     );
     if (fromTurn) _syncModelObservation();
   }
@@ -906,6 +934,41 @@ class ChatController extends ChangeNotifier {
     }
     // 历史行只补本会话消息元数据；只有活跃回合同步到全局观测。
     if (sync) _syncModelObservation();
+  }
+
+  /// 继续成功后的首帧若换了新 rowId：沿用原来那段 assistant 块，不新增第二段。
+  ChatBlock? _mergeRetryAssistantRow(Map<String, Object?> row, {required int rowId}) {
+    final ChatBlock? merge = _retryMergeBlock;
+    if (merge == null || _blockByRowId(rowId) != null) return null;
+    if (merge.kind != ChatBlockKind.assistant) return null;
+    final String incoming = '${row['text'] ?? ''}';
+    final String existing = merge.text;
+    if (incoming.startsWith(existing)) {
+      merge.text = incoming;
+    } else if (!existing.endsWith(incoming)) {
+      merge.text = '$existing$incoming';
+    }
+    merge
+      ..rowId = rowId
+      ..entityId = row['entityId'] is String ? row['entityId']! as String : merge.entityId
+      ..turnId = row['turnId'] is String ? row['turnId']! as String : merge.turnId
+      ..status = _assistantStatus('${row['state'] ?? 'complete'}');
+    final Object? model = row['model'];
+    if (model is String && model.trim().isNotEmpty) merge.detail = model;
+    _retryMergeBlock = null;
+    _observeActualModel(row, sync: true);
+    if ('${row['state'] ?? ''}' == 'streaming') {
+      _awaitingTurn = false;
+      if (!stopping && _phaseAllowsRunning) session.runState = SessionRunState.running;
+    }
+    return merge;
+  }
+
+  ChatBlock? _lastAssistantBlock() {
+    for (int index = session.blocks.length - 1; index >= 0; index--) {
+      if (session.blocks[index].kind == ChatBlockKind.assistant) return session.blocks[index];
+    }
+    return null;
   }
 
   ChatBlock _upsertEngineBlock({
