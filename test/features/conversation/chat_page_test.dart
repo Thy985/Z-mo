@@ -8,6 +8,7 @@ import 'package:zcode_mobile/features/conversation/chat_page.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
 import 'package:zcode_mobile/features/session/session_repository.dart';
 import 'package:zcode_mobile/features/session/session_store.dart';
+import 'package:zcode_mobile/features/session/session_summary.dart';
 import 'package:zcode_mobile/features/settings/auth_channel.dart';
 import 'package:zcode_mobile/features/settings/byok_channel.dart';
 
@@ -178,6 +179,28 @@ void main() {
     await tester.pumpAndSettle();
     expect(result.factory.transport.resolved, <String>['int-1:once-1']);
     expect(find.textContaining('已处理：允许一次'), findsOneWidget);
+  });
+
+  testWidgets('旧中断会话直接显示继续，不依赖停止状态', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      blocks: <ChatBlock>[
+        ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '继续修这个 bug'),
+        ChatBlock(
+          id: 'a',
+          kind: ChatBlockKind.assistant,
+          text: '已改一半',
+          status: ChatBlockStatus.interrupted,
+        ),
+      ],
+      prepare: (ChatSession session) => session.runState = SessionRunState.interrupted,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('chat-stop')), findsNothing);
+    expect(find.byKey(const Key('chat-send')), findsOneWidget);
+    expect(find.byKey(const Key('chat-retry')), findsOneWidget);
+    expect(find.text('继续'), findsOneWidget);
   });
 
   testWidgets('对话模型 chip 显示真实回退模型，并给账号不可用提示', (WidgetTester tester) async {

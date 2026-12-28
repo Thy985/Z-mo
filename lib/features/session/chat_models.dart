@@ -112,6 +112,7 @@ class ChatSession {
     this.actualModelId,
     this.requestedProviderId,
     this.requestedModelId,
+    this.registryFallback = false,
   }) : blocks = blocks ?? <ChatBlock>[];
 
   final String id;
@@ -139,6 +140,9 @@ class ChatSession {
   String? requestedProviderId;
   String? requestedModelId;
 
+  /// 引擎在 snapshot/modelTransition 里明确报告的 registryFallback（账号选择失效后回退）。
+  bool registryFallback;
+
   /// 有真实回合元数据时才谈「生效模型」，否则界面不得冒充。
   bool get hasObservedModel => (actualModelId ?? '').trim().isNotEmpty;
 
@@ -146,6 +150,7 @@ class ChatSession {
   bool get modelFallbackDetected {
     final String? actual = actualModelId?.trim();
     final String? requested = requestedProviderId?.trim();
+    if (registryFallback) return true;
     if (actual == null || actual.isEmpty) return false;
     if (requested == null || requested.isEmpty) return false;
     if (!requested.startsWith('account')) return false;
@@ -172,6 +177,7 @@ class ChatSession {
     actualModelId: actualModelId,
     requestedProviderId: requestedProviderId,
     requestedModelId: requestedModelId,
+    registryFallback: registryFallback,
   );
 
   /// 冷启动时进程已离开：running/pending 以及仍标流式/运行中的块统一回落
@@ -256,6 +262,7 @@ class ChatSession {
     if (actualModelId != null) 'actualModelId': actualModelId,
     if (requestedProviderId != null) 'requestedProviderId': requestedProviderId,
     if (requestedModelId != null) 'requestedModelId': requestedModelId,
+    if (registryFallback) 'registryFallback': true,
   };
 
   static ChatSession? fromMap(Map<Object?, Object?> map) {
@@ -300,6 +307,7 @@ class ChatSession {
       requestedModelId: map['requestedModelId'] is String
           ? map['requestedModelId']! as String
           : null,
+      registryFallback: map['registryFallback'] == true,
     );
     session.normalizeAfterLoad();
     return session;

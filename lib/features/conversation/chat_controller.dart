@@ -82,13 +82,12 @@ class ChatController extends ChangeNotifier {
   int get pendingApprovalCount =>
       approvals.where((ChatApproval approval) => approval.actionable).length;
 
-  /// 继续/重试只在回合真的停下后出现；运行中隐藏，避免并行回合。
+  /// 继续/重试：只要回合已停下且存在用户消息就出现，不依赖临时停止标记或 retry 目标。
   bool get canRetry =>
       !turnActive &&
-      _retryRowId != null &&
-      _retryEntityId != null &&
       (session.runState == SessionRunState.failed ||
-          session.runState == SessionRunState.interrupted);
+          session.runState == SessionRunState.interrupted) &&
+      _lastUserText() != null;
 
   Future<void> initialize() async {
     session.unread = false;
@@ -153,6 +152,9 @@ class ChatController extends ChangeNotifier {
       }
       connection = ChatConnectionState.ready;
       _connectWhenReady = false;
+      error = null;
+      // 引擎已经回来：清掉上一轮停止/断连留下的运输层提示，按真实快照展示。
+      _clearTransportNotice();
       _notify();
       final String? text = initialText?.trim();
       if (text != null && text.isNotEmpty && session.blocks.isEmpty && !sending) {
@@ -193,8 +195,9 @@ class ChatController extends ChangeNotifier {
     _scheduleSave();
   }
 
-  Future<void> sendText(String raw) async {
-    final String text = raw.trim();
+  Future<void> sendText(String raw) => _submit(raw.trim(), addOptimistic: true);
+
+  Future<void> _submit(String text, {required bool addOptimistic}) async {
     if (text.isEmpty) return;
     if (engine.status.state != EngineState.ready) {
       error = '引擎未就绪，无法发送';
@@ -210,15 +213,21 @@ class ChatController extends ChangeNotifier {
       return;
     }
     final DateTime now = DateTime.now();
-    final ChatBlock optimistic = ChatBlock(
-      id: 'local-user-${now.microsecondsSinceEpoch}',
-      kind: ChatBlockKind.user,
-      text: text,
-      status: ChatBlockStatus.complete,
-      createdAt: now,
-    );
-    session.blocks.add(optimistic);
-    _optimisticUserId = optimistic.id;
+    ChatBlock? optimistic;
+    if (addOptimistic) {
+      optimistic = ChatBlock(
+        id: 'local-user-${now.microsecondsSinceEpoch}',
+        kind: ChatBlockKind.user,
+        text: text,
+        status: ChatBlockStatus.complete,
+        createdAt: now,
+      );
+      session.blocks.add(optimistic);
+      _optimisticUserId = optimistic.id;
+    } else {
+      // 继续/重发：沿用已有用户气泡，引擎回同文本 userInput 时不再追加第二条。
+      _optimisticUserId = null;
+    }
     session.updateTitleFromFirstUser();
     session.draft = '';
     session.updatedAt = now;
@@ -237,8 +246,10 @@ class ChatController extends ChangeNotifier {
     } on Object catch (failure) {
       sending = false;
       _awaitingTurn = false;
-      optimistic.status = ChatBlockStatus.failed;
-      _optimisticUserId = null;
+      if (optimistic != null) {
+        optimistic.status = ChatBlockStatus.failed;
+        _optimisticUserId = null;
+      }
       session.runState = SessionRunState.failed;
       session.lastError = '发送失败：$failure';
       error = session.lastError;
@@ -277,26 +288,78 @@ class ChatController extends ChangeNotifier {
   }
 
   Future<void> retry() async {
-    if (!connected || retrying || _awaitingTurn) return;
-    final int? rowId = _retryRowId;
-    final String? entityId = _retryEntityId;
-    if (rowId == null || entityId == null) {
-      error = '没有可重试的回合';
+    if (retrying || turnActive) return;
+    if (!connected) {
+      error = '尚未连接引擎，无法继续';
       _notify();
       return;
     }
+    final String? text = _lastUserText();
+    final int? rowId = _retryRowId;
+    final String? entityId = _retryEntityId;
     retrying = true;
     error = null;
     session.lastError = null;
     _notify();
     try {
-      await _transport!.retry(rowId: rowId, entityId: entityId);
-      _awaitingTurn = true;
+      if (rowId != null && entityId != null) {
+        try {
+          await _transport!.retry(rowId: rowId, entityId: entityId);
+          _awaitingTurn = true;
+          return;
+        } on Object catch (failure) {
+          // CAS 信封不合法（旧会话/快照未对齐）时不能死磕：退回重发上一条用户消息。
+          if (text == null || !_isCasRejection('$failure')) rethrow;
+          _retryRowId = null;
+          _retryEntityId = null;
+        }
+      }
+      if (text == null) {
+        error = '没有可继续的回合';
+        return;
+      }
+      // 没有可重试的行，或 retryTurn 被 CAS 拒绝：重发该用户消息，不新增气泡。
+      retrying = false;
+      _notify();
+      await _submit(text, addOptimistic: false);
     } on Object catch (failure) {
       error = '重试失败：$failure';
     } finally {
       retrying = false;
       _notify();
+    }
+  }
+
+  static bool _isCasRejection(String message) {
+    final String lower = message.toLowerCase();
+    return lower.contains('invalidpayload') ||
+        lower.contains('baserevision') ||
+        lower.contains('baselogepoch') ||
+        lower.contains('cas ');
+  }
+
+  String? _lastUserText() {
+    final ChatBlock? block = _lastUserBlock();
+    if (block == null) return null;
+    final String text = block.text.trim();
+    return text.isEmpty ? null : text;
+  }
+
+  ChatBlock? _lastUserBlock() {
+    for (int i = session.blocks.length - 1; i >= 0; i--) {
+      final ChatBlock block = session.blocks[i];
+      if (block.kind == ChatBlockKind.user) return block;
+    }
+    return null;
+  }
+
+  /// 引擎回来/重新进入 running 时清掉运输层残留提示；真实错误仍保留。
+  void _clearTransportNotice() {
+    final String text = session.lastError ?? '';
+    if (text.contains('引擎已停止') ||
+        text.contains('连接已断开') ||
+        text.contains('引擎当前没有活跃回合')) {
+      session.lastError = null;
     }
   }
 
@@ -424,6 +487,11 @@ class ChatController extends ChangeNotifier {
         }
         final Object? control = snapshot['control'];
         if (control is Map) _applyControl(Map<String, Object?>.from(control));
+        final Object? config = snapshot['config'];
+        if (config is Map) _applyConfig(Map<String, Object?>.from(config));
+        if (snapshot.containsKey('modelTransition')) {
+          _applyModelTransition(snapshot['modelTransition']);
+        }
         _syncApprovals(snapshot['pendingInteractions']);
         _reconcileSnapshot(activeRow);
       }
@@ -512,6 +580,11 @@ class ChatController extends ChangeNotifier {
           final Map<String, Object?> map = Map<String, Object?>.from(patch);
           final Object? control = map['control'];
           if (control is Map) _applyControl(Map<String, Object?>.from(control));
+          final Object? config = map['config'];
+          if (config is Map) _applyConfig(Map<String, Object?>.from(config));
+          if (map.containsKey('modelTransition')) {
+            _applyModelTransition(map['modelTransition']);
+          }
           if (map.containsKey('pendingInteractions')) {
             _syncApprovals(map['pendingInteractions']);
           }
@@ -542,6 +615,11 @@ class ChatController extends ChangeNotifier {
           _optimisticUserId = null;
         }
         block ??= _blockByRowId(rowId);
+        if (block == null) {
+          // 继续/重发同一条用户消息时，引擎会追加同文本新行：复用已有气泡，不显示两条。
+          final ChatBlock? tail = _lastUserBlock();
+          if (tail != null && tail.text.trim() == text.trim()) block = tail;
+        }
         if (block == null) {
           block = ChatBlock(
             id: 'row-$rowId',
@@ -627,6 +705,7 @@ class ChatController extends ChangeNotifier {
         switch (state) {
           case 'running':
             _awaitingTurn = false;
+            _clearTransportNotice();
             if (!stopping && session.runState != SessionRunState.running) {
               session.runState = SessionRunState.running;
             }
@@ -654,33 +733,78 @@ class ChatController extends ChangeNotifier {
     }
   }
 
+  /// 引擎把真实回合生效的 provider/model 放在 snapshot.config。
+  /// 这是唯一权威来源：assistant 行的 model 只作旧协议兜底。
+  void _applyConfig(Map<String, Object?> config) {
+    final Object? provider = config['provider'];
+    final Object? model = config['model'];
+    if (provider is String && provider.trim().isNotEmpty) {
+      session.actualProviderId = provider.trim();
+    }
+    if (model is String && model.trim().isNotEmpty) {
+      session.actualModelId = model.trim();
+    }
+    final Object? selection = config['modelSelection'];
+    if (selection is Map) _observeRequestedModel(<String, Object?>{'modelSelection': selection});
+  }
+
+  /// registryFallback 是引擎明确报告的静默回退：from=请求的账号模型，to=实际生效模型。
+  void _applyModelTransition(Object? raw) {
+    if (raw is! Map) {
+      session.registryFallback = false;
+      return;
+    }
+    final Map<String, Object?> transition = Map<String, Object?>.from(raw);
+    final Object? to = transition['to'];
+    if (to is Map) {
+      final Object? provider = to['provider'];
+      final Object? model = to['model'];
+      if (provider is String && provider.trim().isNotEmpty) {
+        session.actualProviderId = provider.trim();
+      }
+      if (model is String && model.trim().isNotEmpty) {
+        session.actualModelId = model.trim();
+      }
+    }
+    final Object? from = transition['from'];
+    if (from is Map) {
+      final Object? provider = from['provider'];
+      final Object? model = from['model'];
+      if (provider is String && provider.trim().isNotEmpty) {
+        session.requestedProviderId = provider.trim();
+      }
+      if (model is String && model.trim().isNotEmpty) {
+        session.requestedModelId = model.trim();
+      }
+    }
+    session.registryFallback = '${transition['origin'] ?? ''}' == 'registryFallback';
+  }
+
   /// userInput 行携带该回合提交时请求的 provider/model，用于识别静默回退。
   void _observeRequestedModel(Map<String, Object?> row) {
     final Object? selection = row['modelSelection'];
     if (selection is! Map) return;
     final Object? provider = selection['providerId'];
     final Object? model = selection['modelId'];
-    if (provider is String && provider.trim().isNotEmpty) {
+    if (session.requestedProviderId == null &&
+        provider is String &&
+        provider.trim().isNotEmpty) {
       session.requestedProviderId = provider.trim();
     }
-    if (model is String && model.trim().isNotEmpty) {
+    if (session.requestedModelId == null && model is String && model.trim().isNotEmpty) {
       session.requestedModelId = model.trim();
     }
   }
 
-  /// assistantText 行是真实回合的模型事实：只有它能覆盖本地展示。
+  /// assistantText 行是旧协议的模型兜底；config/modelTransition 到达后不再覆盖权威值。
   void _observeActualModel(Map<String, Object?> row) {
     final Object? model = row['model'];
-    if (model is! String || model.trim().isEmpty) return;
-    session.actualModelId = model.trim();
+    if (session.actualModelId == null && model is String && model.trim().isNotEmpty) {
+      session.actualModelId = model.trim();
+    }
     final Object? provider = row['providerId'];
-    if (provider is String && provider.trim().isNotEmpty) {
+    if (session.actualProviderId == null && provider is String && provider.trim().isNotEmpty) {
       session.actualProviderId = provider.trim();
-    } else if (session.actualProviderId == null &&
-        session.requestedProviderId != null &&
-        session.requestedModelId == session.actualModelId) {
-      // 行里没有 providerId 时，只有「请求模型 = 实际模型」才能沿用请求方 Provider。
-      session.actualProviderId = session.requestedProviderId;
     }
   }
 
@@ -765,6 +889,7 @@ class ChatController extends ChangeNotifier {
           );
         }
       case 'running':
+        _clearTransportNotice();
         if (!stopping && session.runState != SessionRunState.running) {
           session.runState = SessionRunState.running;
         }

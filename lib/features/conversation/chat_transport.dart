@@ -53,7 +53,7 @@ class L2ChatTransportFactory implements ChatTransportFactory {
   }) async {
     final EngineConnection connection = await (connectionClient ?? const EngineConnectionClient())
         .fetch();
-    final _RevisionTracker tracker = _RevisionTracker();
+    final ConversationRevisionTracker tracker = ConversationRevisionTracker();
     final L2RpcClient client = L2RpcClient(
       host: connection.host,
       port: connection.port,
@@ -143,7 +143,7 @@ class _L2ChatTransport implements ChatTransport {
   final WorkspaceProject workspace;
   String sessionId;
   final void Function(String line)? onLog;
-  final _RevisionTracker tracker;
+  final ConversationRevisionTracker tracker;
 
   @override
   String get engineSessionId => sessionId;
@@ -166,29 +166,38 @@ class _L2ChatTransport implements ChatTransport {
 
   @override
   Future<void> retry({required int rowId, required String entityId}) async {
-    if (tracker.revision == null) {
+    final int? baseRevision = tracker.revision;
+    final String? baseLogEpoch = tracker.logEpoch;
+    // 官方 schema：retryTurn 属 ROW_TARGETING_COMMANDS，CAS 信封必须同时带
+    // baseRevision（number）与 baseLogEpoch（string），缺一即 proto.invalidPayload。
+    if (baseRevision == null || baseLogEpoch == null) {
       throw ChatTransportException('会话快照尚未同步，稍后再试');
     }
-    final Map<String, Object?> envelope = <String, Object?>{
-      'commandId': 'cmd_${DateTime.now().microsecondsSinceEpoch}',
-      'clientId': client.clientId,
-      'sessionId': sessionId,
-      'type': 'retryTurn',
-      'payload': <String, Object?>{
-        'target': <String, Object?>{'rowId': rowId, 'entityId': entityId},
-      },
-      'baseRevision': tracker.revision,
-      if (tracker.logEpoch != null) 'baseLogEpoch': tracker.logEpoch,
-      'issuedAt': DateTime.now().millisecondsSinceEpoch,
-    };
+    final Map<String, Object?> envelope = buildRetryEnvelope(
+      commandId: 'cmd_${DateTime.now().microsecondsSinceEpoch}',
+      clientId: client.clientId,
+      sessionId: sessionId,
+      rowId: rowId,
+      entityId: entityId,
+      baseRevision: baseRevision,
+      baseLogEpoch: baseLogEpoch,
+    );
     final Map<String, Object?> ack = await client.sendCommand(
       workspace: workspace,
       envelope: envelope,
     );
     final String status = '${ack['status'] ?? ''}'.toLowerCase();
     if (status.isNotEmpty && !status.contains('accept') && !status.contains('duplicate')) {
-      throw ChatTransportException('重试被拒绝：${ack['reasonCode'] ?? ack['reason'] ?? status}');
+      throw ChatTransportException('重试被拒绝：${_ackDetail(ack)}');
     }
+  }
+
+  static String _ackDetail(Map<String, Object?> ack) {
+    final Object? error = ack['error'];
+    if (error is Map) {
+      return '${error['message'] ?? error['code'] ?? error}';
+    }
+    return '${ack['reasonCode'] ?? ack['reason'] ?? ack['message'] ?? ack['status']}';
   }
 
   @override
@@ -219,9 +228,14 @@ class _L2ChatTransport implements ChatTransport {
 }
 
 /// 从 snapshot 帧维护 revision/logEpoch，供 retryTurn 的 CAS 信封使用。
-class _RevisionTracker {
+///
+/// 官方 schema：`baseRevision` 是 number，`baseLogEpoch` 是 **string**（log 代际），
+/// 两者必须同时携带，不能把 logEpoch 当数字读、也不能省略。
+class ConversationRevisionTracker {
   int? revision;
-  int? logEpoch;
+  String? logEpoch;
+
+  bool get ready => revision != null && logEpoch != null;
 
   void observe(Map<String, Object?> payload) {
     final String kind = '${payload['kind'] ?? ''}';
@@ -231,6 +245,33 @@ class _RevisionTracker {
     final Object? nextRevision = snapshot['revision'];
     if (nextRevision is num) revision = nextRevision.toInt();
     final Object? nextLogEpoch = snapshot['logEpoch'];
-    if (nextLogEpoch is num) logEpoch = nextLogEpoch.toInt();
+    if (nextLogEpoch is String && nextLogEpoch.trim().isNotEmpty) {
+      logEpoch = nextLogEpoch.trim();
+    } else if (nextLogEpoch is num) {
+      // 旧快照可能给数字；官方现网是字符串，统一转成字符串发送。
+      logEpoch = '$nextLogEpoch';
+    }
   }
 }
+
+/// `retryTurn` 的 CAS 信封（抽出便于单测，避免再次漏 baseLogEpoch）。
+Map<String, Object?> buildRetryEnvelope({
+  required String commandId,
+  required String clientId,
+  required String sessionId,
+  required int rowId,
+  required String entityId,
+  required int baseRevision,
+  required String baseLogEpoch,
+}) => <String, Object?>{
+  'commandId': commandId,
+  'clientId': clientId,
+  'sessionId': sessionId,
+  'type': 'retryTurn',
+  'payload': <String, Object?>{
+    'target': <String, Object?>{'rowId': rowId, 'entityId': entityId},
+  },
+  'baseRevision': baseRevision,
+  'baseLogEpoch': baseLogEpoch,
+  'issuedAt': DateTime.now().millisecondsSinceEpoch,
+};

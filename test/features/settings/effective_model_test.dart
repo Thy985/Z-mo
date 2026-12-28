@@ -43,6 +43,24 @@ void main() {
     expect(model.accountNote, '账号：星辰远征客 · 当前未生效（已回退 BYOK）');
   });
 
+  test('引擎明确 registryFallback：读不到 BYOK 配置时也提示回退', () {
+    final EffectiveModel model = resolveEffectiveModel(
+      account: _signedIn,
+      actualProviderId: 'byok-developer-amd-com-cn',
+      actualModelId: 'Hy4.1-flash',
+      requestedProviderId: 'account:zai-start-plan',
+      requestedModelId: 'GLM-5.4',
+      fallbackReported: true,
+    );
+
+    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.fallback, isTrue);
+    expect(
+      model.fallbackNotice,
+      'ZCode 账号当前不可用（无可用套餐/未授权），已使用 BYOK · Hy4.1-flash',
+    );
+  });
+
   test('账号模型真的生效：账号优先，不给回退提示', () {
     final EffectiveModel model = resolveEffectiveModel(
       account: _signedIn,

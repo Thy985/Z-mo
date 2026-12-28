@@ -61,7 +61,13 @@ class EffectiveModel {
   String? get fallbackNotice {
     if (!fallback) return null;
     final String model = (modelId ?? '').trim();
-    return 'ZCode 账号当前不可用（无可用套餐/未授权），已使用 BYOK'
+    final String provider = (providerId ?? '').trim();
+    final String via = source == ModelSource.byok || provider.startsWith('byok')
+        ? 'BYOK'
+        : provider.isEmpty
+        ? '其他供应商'
+        : provider;
+    return 'ZCode 账号当前不可用（无可用套餐/未授权），已使用 $via'
         '${model.isEmpty ? '' : ' · $model'}';
   }
 
@@ -82,6 +88,7 @@ EffectiveModel resolveEffectiveModel({
   String? actualModelId,
   String? requestedProviderId,
   String? requestedModelId,
+  bool fallbackReported = false,
 }) {
   final String? accountModel = _trim(account?.defaultModelId);
   final String? accountLabel = _trim(account?.accountLabel);
@@ -121,7 +128,9 @@ EffectiveModel resolveEffectiveModel({
     final bool accountMismatch =
         signedIn && requestedAccount && requestedModel != null && requestedModel != actualModel;
     final bool fallback =
-        accountMismatch || (signedIn && byokReady && source == ModelSource.byok && !requestedByok);
+        fallbackReported ||
+        accountMismatch ||
+        (signedIn && byokReady && source == ModelSource.byok && !requestedByok);
     return EffectiveModel(
       providerId: actualProvider ?? (source == ModelSource.byok ? byokProvider : null),
       modelId: actualModel,
@@ -196,6 +205,7 @@ Future<EffectiveModel> loadEffectiveModel({
   String? actualModelId,
   String? requestedProviderId,
   String? requestedModelId,
+  bool fallbackReported = false,
 }) async {
   AuthStatus? account;
   ByokStatus? byok;
@@ -214,12 +224,14 @@ Future<EffectiveModel> loadEffectiveModel({
   String? model = actualModelId;
   String? requestedProvider = requestedProviderId;
   String? requestedModel = requestedModelId;
+  bool reportedFallback = fallbackReported;
   if ((model ?? '').trim().isEmpty && repository != null) {
     final ChatSession? latest = await _latestObservedSession(repository);
     provider = latest?.actualProviderId;
     model = latest?.actualModelId;
     requestedProvider ??= latest?.requestedProviderId;
     requestedModel ??= latest?.requestedModelId;
+    reportedFallback = reportedFallback || (latest?.modelFallbackDetected ?? false);
   }
   return resolveEffectiveModel(
     account: account,
@@ -228,6 +240,7 @@ Future<EffectiveModel> loadEffectiveModel({
     actualModelId: model,
     requestedProviderId: requestedProvider,
     requestedModelId: requestedModel,
+    fallbackReported: reportedFallback,
   );
 }
 

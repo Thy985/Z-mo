@@ -95,7 +95,8 @@ class _ChatPageState extends State<ChatPage> {
     // 真实回合元数据一变（含首帧模型）就重新裁决生效模型。
     final String key =
         '${_controller.session.actualProviderId}/${_controller.session.actualModelId}/'
-        '${_controller.session.requestedProviderId}/${_controller.session.requestedModelId}';
+        '${_controller.session.requestedProviderId}/${_controller.session.requestedModelId}/'
+        '${_controller.session.registryFallback}';
     if (key != _modelKey) {
       _modelKey = key;
       unawaited(_loadModel());
@@ -112,6 +113,7 @@ class _ChatPageState extends State<ChatPage> {
       actualModelId: session.actualModelId,
       requestedProviderId: session.requestedProviderId,
       requestedModelId: session.requestedModelId,
+      fallbackReported: session.modelFallbackDetected,
     );
     if (!mounted) return;
     setState(() => _model = model);

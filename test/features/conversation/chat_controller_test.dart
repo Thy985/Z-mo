@@ -7,6 +7,9 @@ import 'package:zcode_mobile/features/session/chat_models.dart';
 import 'package:zcode_mobile/features/session/session_repository.dart';
 import 'package:zcode_mobile/features/session/session_store.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
+import 'package:zcode_mobile/features/settings/auth_channel.dart';
+import 'package:zcode_mobile/features/settings/byok_channel.dart';
+import 'package:zcode_mobile/features/settings/effective_model.dart';
 
 import '../../support/chat_fakes.dart';
 import '../../support/fakes.dart';
@@ -14,6 +17,7 @@ import '../../support/fakes.dart';
 Future<
   ({
     ChatController controller,
+    FakeEngineBridge engine,
     FakeChatTransportFactory factory,
     LocalSessionRepository repository,
     MemorySessionStore store,
@@ -36,7 +40,13 @@ _pumpController({
     stopTimeout: stopTimeout,
   );
   await controller.initialize();
-  return (controller: controller, factory: factory, repository: repository, store: store);
+  return (
+    controller: controller,
+    engine: engine,
+    factory: factory,
+    repository: repository,
+    store: store,
+  );
 }
 
 void main() {
@@ -347,6 +357,146 @@ void main() {
       '已生成一半',
     );
     expect(result.factory.transport.sent, isEmpty, reason: '断连后不自动重放');
+    controller.dispose();
+  });
+
+  test('snapshot config/modelTransition：记录真实 BYOK provider/model 与回退并持久化', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[
+        userRow(0, '你好'),
+        // 行上的 model 是请求侧显示名；权威值在 snapshot.config / modelTransition.to。
+        assistantRow(1, '你好', state: 'complete', model: 'GLM-5.4'),
+      ],
+      phase: 'completedSuccess',
+      config: <String, Object?>{
+        'provider': 'byok-developer-amd-com-cn',
+        'model': 'Hy4.1-flash',
+      },
+      withModelTransition: true,
+      modelTransition: <String, Object?>{
+        'origin': 'registryFallback',
+        'from': <String, Object?>{'provider': 'account:zai-start-plan', 'model': 'GLM-5.4'},
+        'to': <String, Object?>{
+          'provider': 'byok-developer-amd-com-cn',
+          'model': 'Hy4.1-flash',
+        },
+      },
+    );
+
+    expect(controller.session.actualProviderId, 'byok-developer-amd-com-cn');
+    expect(controller.session.actualModelId, 'Hy4.1-flash');
+    expect(controller.session.requestedProviderId, 'account:zai-start-plan');
+    expect(controller.session.requestedModelId, 'GLM-5.4');
+    expect(controller.session.registryFallback, isTrue);
+
+    final EffectiveModel model = resolveEffectiveModel(
+      account: const AuthStatus(
+        state: AuthState.idle,
+        signedIn: true,
+        accountLabel: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+      ),
+      byok: const ByokStatus(
+        configured: true,
+        hasKey: true,
+        externalImport: false,
+        providerId: 'byok-developer-amd-com-cn',
+        defaultModelId: 'Hy4.1-flash',
+        modelIds: <String>['Hy4.1-flash'],
+      ),
+      actualProviderId: controller.session.actualProviderId,
+      actualModelId: controller.session.actualModelId,
+      requestedProviderId: controller.session.requestedProviderId,
+      requestedModelId: controller.session.requestedModelId,
+      fallbackReported: controller.session.modelFallbackDetected,
+    );
+    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
+
+    await controller.flushSaves();
+    final LocalSessionRepository reopened = LocalSessionRepository(store: result.store);
+    final ChatSession? persisted = await reopened.load(controller.session.id);
+    expect(persisted!.actualProviderId, 'byok-developer-amd-com-cn');
+    expect(persisted.actualModelId, 'Hy4.1-flash');
+    expect(persisted.registryFallback, isTrue);
+    controller.dispose();
+  });
+
+  test('旧中断会话没有 retry 目标也能继续：重发用户消息且不重复气泡', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    // 冷启动后的旧会话：有用户消息、回合中断、没有可 retry 的助手行。
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(3, '继续修这个 bug')],
+      phase: 'completedInterrupted',
+    );
+    expect(controller.session.runState, SessionRunState.interrupted);
+    expect(controller.canRetry, isTrue);
+
+    await controller.retry();
+    expect(result.factory.transport.sent, <String>['继续修这个 bug']);
+    expect(
+      controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.user).length,
+      1,
+    );
+
+    // 引擎为新回合回同文本 userInput 行：仍只有一条用户消息，新回答追加。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.appended', 'row': userRow(7, '继续修这个 bug')},
+      <String, Object?>{'op': 'row.appended', 'row': assistantRow(8, '新回答')},
+    ]);
+    final List<ChatBlock> users = controller.session.blocks
+        .where((ChatBlock b) => b.kind == ChatBlockKind.user)
+        .toList();
+    expect(users.length, 1);
+    expect(users.single.rowId, 7);
+    expect(
+      controller.session.blocks.firstWhere((ChatBlock b) => b.kind == ChatBlockKind.assistant).text,
+      '新回答',
+    );
+    controller.dispose();
+  });
+
+  test('retryTurn 被 CAS 拒绝时退回重发，不报错卡死', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '改个 bug'), assistantRow(1, '半截')],
+      phase: 'completedInterrupted',
+    );
+    expect(controller.canRetry, isTrue);
+
+    result.factory.transport
+      ..failRetry = true
+      ..retryFailure =
+          '重试被拒绝：{"status":"rejected","reasonCode":"proto.invalidPayload",'
+              '"message":"CAS commands require baseRevision and baseLogEpoch"}';
+    await controller.retry();
+
+    expect(result.factory.transport.sent, <String>['改个 bug'], reason: 'CAS 失败退回重发');
+    expect(controller.error, isNull);
+    expect(controller.turnActive, isTrue);
+    controller.dispose();
+  });
+
+  test('引擎重启并重连成功后清掉「引擎已停止」残留提示', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '写个函数'), assistantRow(1, '生成中')],
+    );
+    result.engine.emit(const EngineStatus(state: EngineState.stopped));
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.session.lastError, contains('引擎已停止'));
+
+    result.engine.emit(const EngineStatus(state: EngineState.ready));
+    await controller.reconnect();
+    expect(controller.connection, ChatConnectionState.ready);
+    expect(controller.session.lastError, isNull, reason: '重连成功后不再显示旧的引擎停止残留');
     controller.dispose();
   });
 }

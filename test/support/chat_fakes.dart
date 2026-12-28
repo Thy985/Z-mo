@@ -43,14 +43,19 @@ class FakeChatTransportFactory implements ChatTransportFactory {
     List<Map<String, Object?>> rows = const <Map<String, Object?>>[],
     List<Map<String, Object?>> pendingInteractions = const <Map<String, Object?>>[],
     String phase = 'running',
+    Map<String, Object?>? config,
+    Object? modelTransition,
+    bool withModelTransition = false,
   }) {
     emit(<String, Object?>{
       'kind': 'snapshot',
       'snapshot': <String, Object?>{
         'revision': 3,
-        'logEpoch': 1,
+        'logEpoch': 'epoch-1',
         'rows': <String, Object?>{'window': rows},
         'control': <String, Object?>{'phase': phase},
+        'config': ?config,
+        if (withModelTransition) 'modelTransition': modelTransition,
         'pendingInteractions': pendingInteractions,
       },
     });
@@ -72,6 +77,8 @@ class FakeChatTransport implements ChatTransport {
   final List<String> retried = <String>[];
   int stops = 0;
   bool failSend = false;
+  bool failRetry = false;
+  String retryFailure = '重试被拒绝：proto.invalidPayload';
   Completer<void>? resolveGate;
 
   @override
@@ -87,6 +94,7 @@ class FakeChatTransport implements ChatTransport {
 
   @override
   Future<void> retry({required int rowId, required String entityId}) async {
+    if (failRetry) throw ChatTransportException(retryFailure);
     retried.add('$rowId:$entityId');
   }
 
