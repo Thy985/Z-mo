@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F4F6FA">
-<title>Z-mo · 本机 Agent 设计演示 v5</title>
-<script>(function(){try{var m=location.search.match(/[?&]theme=(dark|light)/);var raw=localStorage.getItem('zmo.snapshot.demo.v5')||localStorage.getItem('zmo.snapshot.demo.v4');var t=m?m[1]:(raw?JSON.parse(raw).theme:null);var d=t==='dark'||((!t||t==='system')&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();</script>
+<title>Z-mo · 本机 Agent 设计演示 v6</title>
+<script>(function(){try{var m=location.search.match(/[?&]theme=(dark|light)/);var raw=localStorage.getItem('zmo.snapshot.demo.v6')||localStorage.getItem('zmo.snapshot.demo.v5')||localStorage.getItem('zmo.snapshot.demo.v4');var t=m?m[1]:(raw?JSON.parse(raw).theme:null);var d=t==='dark'||((!t||t==='system')&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();</script>
 <style>
 :root{
   --bg:#F4F6FA; --bg-2:#EAEFF7; --surface:#FFFFFF; --surface-2:#F8FAFD;
@@ -376,6 +376,10 @@ p{margin:0}
   background:var(--bg-2);border:1px solid transparent;font-size:calc(11px * var(--f));color:var(--text-2);
 }
 .fchip.on{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 26%,transparent);color:var(--accent)}
+.answer{white-space:pre-wrap}
+.ans-tag{display:block;margin:0 0 6px;font-size:calc(11px * var(--f));color:var(--text-3)}
+.notice{margin:8px 0;padding:8px 10px;border-radius:var(--r-sm);background:var(--bg-2);color:var(--text-2);font-size:calc(12px * var(--f));line-height:1.5}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .answer{font-size:calc(15px * var(--f));line-height:1.62;color:var(--text);word-break:break-word;white-space:pre-wrap}
 .answer.streaming::after{content:'';display:inline-block;width:7px;height:15px;background:var(--accent);margin-left:2px;vertical-align:-2px;animation:breathe 1200ms ease-in-out infinite;border-radius:2px}
 .turnend{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:var(--r-md);background:var(--bg-2);color:var(--text-2);flex-wrap:wrap}
@@ -443,6 +447,7 @@ p{margin:0}
 .scrim{position:absolute;inset:0;background:rgba(9,12,18,.44);z-index:20;opacity:0;transition:opacity var(--m340) ease-out}
 .layer.on .scrim{opacity:1}
 .layer.closing .scrim{opacity:0}
+.layer.closing{pointer-events:none}
 .layer.closing .drawer{transform:translateX(-102%)}
 .layer.closing .sheet{transform:translateY(100%)}
 .drawer{
@@ -485,6 +490,9 @@ p{margin:0}
   transform:translateY(102%);transition:transform var(--m340) cubic-bezier(.2,.8,.2,1);
 }
 .layer.on .sheet{transform:translateY(0)}
+.layer.on.closing .sheet{transform:translateY(100%)}
+.layer.on.closing .drawer{transform:translateX(-102%)}
+.layer.on.closing .scrim{opacity:0}
 .sheet-grab{width:36px;height:4px;border-radius:2px;background:var(--line-2);margin:8px auto 0;flex:0 0 auto}
 .sheet-h{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:10px 16px 6px}
 .sheet-body{overflow-y:auto;padding:4px 16px 8px;display:flex;flex-direction:column;gap:10px}
@@ -719,6 +727,7 @@ body.con-open .console{transform:translateX(0)}
     <footer id="composer" class="composer" hidden></footer>
     <div id="layer" class="layer"></div>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <div id="live" class="sr" aria-live="polite" aria-atomic="false"></div>
     <div id="bootsplash" class="bootsplash" hidden>
       <div class="bs-mark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-brand"/></svg></div>
       <div class="bs-word">Z-mo</div>
@@ -966,7 +975,7 @@ function seedSessions() {
 }
 
 /* ---------- 状态 ---------- */
-const SNAP_KEY = 'zmo.snapshot.demo.v5';
+const SNAP_KEY = 'zmo.snapshot.demo.v6';
 function freshState() {
   return {
     v: 1,
@@ -1329,9 +1338,15 @@ function blockHtml(b, i, s) {
       '<div class="dc-f">' + b.files.map((f) => '<span class="fchip mono">' + esc(tailPath(f)) + '</span>').join('') + '</div></div>';
   }
   if (b.k === 'answer') {
-    if (!b.text || !b.text.trim()) return '';
-    return '<div class="answer t-body" data-bid="' + (b.bid || '') + '">' + esc(b.text).replace(/\n/g, '<br>') + '</div>';
+    if (!b.text || !b.text.trim()) {
+      return b.continued ? '<div class="answer t-body" data-bid="' + (b.bid || '') + '" aria-live="off"><span class="ans-tag">继续生成</span></div>' : '';
+    }
+    const tag = b.stopped ? '<span class="ans-tag">已停止 · 以下为已生成内容</span>'
+      : b.continued ? '<span class="ans-tag">继续生成</span>' : '';
+    return '<div class="answer t-body" data-bid="' + (b.bid || '') + '" aria-live="off">' + tag +
+      '<span class="ans-txt">' + esc(b.text) + '</span></div>';
   }
+  if (b.k === 'notice') return '<div class="notice">' + esc(b.text) + '</div>';
   if (b.k === 'summary') {
     const fail = b.status === 'failed';
     return '<div class="turnend ' + (fail ? 'fail' : '') + '">' + ic(fail ? 'alert' : 'check') +
@@ -1381,7 +1396,6 @@ function viewChat() {
   const streaming = s.turn.status === 'running' && S.ui.streamingId === s.id;
   const waiting = s.turn.status === 'running' && s.turn.waiting;
   return '<section class="chat"><div class="stream" id="stream">' + blocks + (hasMarker ? '' : approvalHtml(s)) +
-    (streaming ? '<div class="answer streaming" id="tail" aria-live="polite"></div>' : '') +
     (waiting ? '<div class="typing t-cap muted"><i class="pulse"></i>等待你的确认，确认后继续</div>' : '') +
     (s.turn.status === 'running' && !streaming && !waiting ? '<div class="typing t-cap muted"><i class="pulse"></i>Agent 正在工作…</div>' : '') +
     (s.turn.status === 'interrupted' ? '<div class="resume"><span class="t-cap muted">上次运行已中断，停在第 ' + s.turn.step + ' 步</span>' +
@@ -2030,7 +2044,7 @@ function saveNow() {
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 120); }
 function readSnap() {
   try {
-    const raw = localStorage.getItem(SNAP_KEY) || localStorage.getItem('zmo.snapshot.demo.v4');
+    const raw = localStorage.getItem(SNAP_KEY) || localStorage.getItem('zmo.snapshot.demo.v5') || localStorage.getItem('zmo.snapshot.demo.v4');
     if (!raw) return null;
     const d = JSON.parse(raw);
     if (!d || d.v !== 1) return null;
@@ -2193,22 +2207,16 @@ function closeOverlay(fromPop) {
   const back = lastFocusEl; lastFocusEl = null;
   setBackgroundInert(false);
   document.body.classList.remove('ov-open');
-  if (was === 'drawer') {
+  const dur = S.reduceMotion ? 0 : 240;
+  if (was === 'drawer' || ['model', 'engine', 'ctx', 'attach', 'sendmode'].indexOf(was) >= 0) {
     const l = $('#layer');
+    l.classList.remove('on');
     l.classList.add('closing');
     setTimeout(() => {
       l.innerHTML = '';
       l.classList.remove('on', 'closing');
       restoreFocus(back);
-    }, 240);
-  } else if (['model', 'engine', 'ctx', 'attach', 'sendmode'].indexOf(was) >= 0) {
-    const l = $('#layer');
-    l.classList.add('closing');
-    setTimeout(() => {
-      l.innerHTML = '';
-      l.classList.remove('on', 'closing');
-      restoreFocus(back);
-    }, 240);
+    }, dur);
   } else {
     renderLayer();
     setTimeout(() => {
@@ -2337,7 +2345,12 @@ function interruptTurns(reason) {
       s.turn.status = 'interrupted';
       s.turn.step = Math.max(1, s.turn.step || 1);
       s.updatedAt = Date.now();
-      addBlock(s, { k: 'answer', text: '回合已中断：' + reason + '。\n\n已完成的部分保留，没有伪造结果；可以点继续重跑。' });
+      const ab = s.msgs.filter((x) => x.bid === s.turn.answerBid)[0];
+      if (ab) {
+        if (!ab.text || !ab.text.trim()) s.msgs = s.msgs.filter((x) => x !== ab);
+        else ab.stopped = true;
+      }
+      addBlock(s, { k: 'notice', text: '回合已中断：' + reason + '。已完成的部分保留，没有伪造结果；可以点继续重跑。' });
       s.turn.runId = 0;
       if (s.approval && (s.approval.status === 'pending' || s.approval.status === 'processing')) {
         s.approval.status = 'stale'; s.approval.picked = null;
@@ -2400,17 +2413,30 @@ function addBlock(s, b) {
   }
   return b;
 }
+function liveReset() { const l = $('#live'); if (l) l.innerHTML = ''; }
+function liveSay(t) {
+  const l = $('#live'); if (!l || !t) return;
+  const sp = document.createElement('span');
+  sp.textContent = t;
+  l.appendChild(sp);
+  while (l.childNodes.length > 14) l.removeChild(l.firstChild);
+}
 function paintAnswer(s, b) {
   if (!(S.route === 'chat' && S.chatId === s.id)) return;
-  const node = document.querySelector('#stream [data-bid="' + b.bid + '"]');
-  const wrap = document.createElement('div');
-  wrap.innerHTML = blockHtml(b, 0, s);
-  const fresh = wrap.firstElementChild;
-  if (fresh) {
+  let node = document.querySelector('#stream [data-bid="' + b.bid + '"]');
+  if (!node) {
+    const stream = $('#stream'); if (!stream) return;
+    const wrap = document.createElement('div');
+    wrap.innerHTML = blockHtml(b, 0, s);
+    const fresh = wrap.firstElementChild;
+    if (!fresh) return;
     fresh.dataset.bid = b.bid;
-    if (node) node.replaceWith(fresh);
-    else { const stream = $('#stream'); if (stream) stream.appendChild(fresh); }
+    const end = stream.querySelector('.turnend');
+    if (end) stream.insertBefore(fresh, end); else stream.appendChild(fresh);
+    node = fresh;
   }
+  const txt = node.querySelector('.ans-txt');
+  if (txt) txt.textContent = b.text; else node.textContent = b.text;
   if (S.ui.autoscroll) { const sc = $('#screen'); sc.scrollTop = sc.scrollHeight; }
 }
 function sessionChanged(s) { s.updatedAt = Date.now(); save(); }
@@ -2433,14 +2459,16 @@ function deliver(text) {
   startTurn(s, text);
   return true;
 }
-async function startTurn(s, prompt) {
+async function startTurn(s, prompt, resume) {
   const runId = ++runSeq;
-  s.turn = { status: 'running', step: 1, steps: 12, runId: runId, tokens: 0, dur: '', files: 2, startedAt: Date.now() };
+  s.turn = { status: 'running', step: 1, steps: 12, runId: runId, tokens: 0, dur: '', files: 2, startedAt: Date.now(), answerBid: null };
   s.approval = null;
   S.ui.streamingId = s.id;
   S.ui.autoscroll = true;
   render();
-  addBlock(s, { k: 'answer', text: '' });
+  liveReset();
+  const ab0 = addBlock(s, { k: 'answer', text: '', continued: !!resume });
+  s.turn.answerBid = ab0.bid;
   await wait(140);
   if (!alive(s, runId)) return;
   addBlock(s, { k: 'think', text: '先读工作区，确认“' + titleFrom(prompt) + '”涉及的文件。', steps: ['读取 lib/api_client.dart', '检索相关调用', '生成改动并跑测试'], open: false });
@@ -2479,27 +2507,16 @@ async function continueAfterApproval(s, runId) {
   addBlock(s, { k: 'diff', add: 42, del: 6, files: ['lib/api_client.dart', 'test/login_test.dart'] });
   s.turn.step = 9; renderTopbar(); save();
   await wait(280); if (!alive(s, rid)) return;
-  let ab = s.msgs.filter((x) => x.k === 'answer' && !x.text).pop();
-  if (!ab) ab = addBlock(s, { k: 'answer', text: '' });
+  let ab = s.msgs.filter((x) => x.bid === s.turn.answerBid)[0] || s.msgs.filter((x) => x.k === 'answer' && !x.text).pop();
+  if (!ab) { ab = addBlock(s, { k: 'answer', text: '' }); s.turn.answerBid = ab.bid; }
   const abIdx = s.msgs.indexOf(ab);
   if (abIdx >= 0 && abIdx !== s.msgs.length - 1) { s.msgs.splice(abIdx, 1); s.msgs.push(ab); }
-  if (S.chatId === s.id && !$('#tail')) {
-    const stream = $('#stream');
-    if (stream) {
-      const tail = document.createElement('div');
-      tail.className = 'answer streaming';
-      tail.id = 'tail';
-      tail.setAttribute('aria-live', 'polite');
-      stream.appendChild(tail);
-      if (S.ui.autoscroll) $('#screen').scrollTop = $('#screen').scrollHeight;
-    }
-  }
   const text = '已按当前会话处理：' + titleFrom(s.title) + '\n\n1. 读取工作区文件，确认改动点在 lib/api_client.dart。\n2. 增加过期判断与自动刷新，补了 3 个测试用例。\n3. flutter test 12 项全部通过。\n\n改动只发生在当前工作区，可在 diff 中逐行查看。';
   const ok = await streamText(s, rid, text, ab);
   if (!ok) return;
   ab.text = text;
-  const tail = $('#tail');
-  if (tail) { tail.remove(); }
+  paintAnswer(s, ab);
+  liveSay('回答已完成，共 ' + text.length + ' 字 ');
   const dur = '1 分 ' + (10 + Math.floor(Math.random() * 30)) + ' 秒';
   s.turn.status = 'done'; s.turn.step = 12; s.turn.steps = 12; s.turn.tokens = 6400; s.turn.dur = dur; s.turn.files = 2; s.turn.startedAt = 0;
   s.preview = '改动 ' + s.turn.files + ' 个文件 · 测试 12 项通过';
@@ -2511,15 +2528,23 @@ async function continueAfterApproval(s, runId) {
   if (S.queue && S.queue.sessionId === s.id) dispatchQueue();
 }
 async function streamText(s, runId, text, ab) {
+  let spoken = 0;
   for (let i = 0; i < text.length; i += 2) {
     if (!alive(s, runId)) return false;
-    ab.text = text.slice(0, Math.min(i + 2, text.length));
+    const next = text.slice(0, Math.min(i + 2, text.length));
+    ab.text = next;
     paintAnswer(s, ab);
-    if (ab.text.length % 12 < 2) save();
+    const tailChar = next.charAt(next.length - 1);
+    if (next.length - spoken >= 32 || /[。！？；\n]/.test(tailChar)) {
+      liveSay(next.slice(spoken));
+      spoken = next.length;
+    }
+    if (next.length % 12 < 2) save();
     await wait(26);
   }
   ab.text = text;
   paintAnswer(s, ab);
+  if (spoken < text.length) liveSay(text.slice(spoken));
   save();
   return true;
 }
@@ -2531,7 +2556,12 @@ function stopTurn() {
     s.approval.staleReason = '回合已停止，需要重新发起';
   }
   S.ui.streamingId = null;
-  addBlock(s, { k: 'answer', text: '已停止当前回合。\n\n已完成的部分保留，没有伪造结果。' });
+  const ab = s.msgs.filter((x) => x.bid === s.turn.answerBid)[0];
+  if (ab) {
+    if (!ab.text || !ab.text.trim()) s.msgs = s.msgs.filter((x) => x !== ab);
+    else ab.stopped = true;
+  }
+  addBlock(s, { k: 'notice', text: '已停止当前回合。已完成的部分保留，没有伪造结果。' });
   render();
   toast('已停止当前回合');
 }
@@ -2547,7 +2577,7 @@ function resumeTurn() {
   if (!last) return;
   s.approval = null;
   s.turn.resuming = true;
-  startTurn(s, last.text);
+  startTurn(s, last.text, true);
   toast('已重新开始这一回合');
 }
 function toggleArchive(s) {
@@ -3680,7 +3710,7 @@ async function selfTestBody() {
   P(!!$('.drawer') && $('#layer').classList.contains('closing'), 'p214/drawer-exit-anim', '');
   await wait(280);
   P(!$('.drawer'), 'p214/drawer-removed', '');
-  P(document.title.indexOf('v5') >= 0 && SNAP_KEY === 'zmo.snapshot.demo.v5', 'p220/version', document.title);
+  P(document.title.indexOf('v6') >= 0 && SNAP_KEY === 'zmo.snapshot.demo.v6', 'p220/version', document.title);
   navTo('chat'); S.chatId = 's1'; render();
   const cs = chatSession(); cs.turn = { status: 'interrupted', step: 4, steps: 12, runId: 0 };
   const beforeResume = cs.msgs.length;
@@ -3699,9 +3729,12 @@ async function selfTestBody() {
   await wait(500); render();
   await wait(240); render();
   await wait(240); render();
-  let answered = false;
+  let answered = false, liveSeen = 0, bidSeen = '';
   for (let i = 0; i < 40; i++) {
     await wait(250);
+    liveSeen = Math.max(liveSeen, ($('#live') || { children: [] }).children.length);
+    const lb = as.msgs.filter((m) => m.k === 'answer').pop();
+    if (lb && lb.text && !bidSeen) bidSeen = lb.bid;
     if (as.turn.status === 'done') { answered = true; break; }
   }
   const ansBlock = as.msgs.filter((m) => m.k === 'answer').pop();
@@ -3710,6 +3743,39 @@ async function selfTestBody() {
   P(ansBlock && domAns && domAns.replace(/\s/g, '').indexOf(ansBlock.text.replace(/\s/g, '').slice(0, 30)) >= 0, 'p013/dom-full-answer', 'dom=' + domAns.length);
   openChat('s2'); await wait(250); openChat(as.id); await wait(250);
   P((($('.answer') || {}).textContent || '').indexOf('已按当前会话处理') >= 0, 'p013/switch-back', '');
+  const liveEl = $('#live');
+  const liveLast = liveEl && liveEl.lastElementChild ? liveEl.lastElementChild.textContent : '';
+  P(liveSeen > 0 && /回答已完成，共 \d+ 字/.test(liveLast), 'p126/live-chunks-and-summary', 'chunks=' + liveSeen + ' last=' + liveLast.trim());
+  P(!!bidSeen && bidSeen === ansBlock.bid, 'p228/bid-stable', bidSeen);
+  const as2 = createSession('live 清空');
+  as2.msgs.push({ k: 'user', text: 'live 清空', at: Date.now() });
+  startTurn(as2, 'live 清空');
+  await wait(100);
+  P($('#live').textContent === '', 'p126/new-turn-clears', '');
+  stopTurn(); await wait(120);
+
+  /* P2-26 停止 / 继续的回答标注 */
+  const nb = createSession('提前停止');
+  nb.msgs.push({ k: 'user', text: '提前停止', at: Date.now() });
+  startTurn(nb, '提前停止'); await wait(200); stopTurn(); await wait(100);
+  P(nb.msgs.filter((m) => m.k === 'answer').length === 0 && nb.msgs.filter((m) => m.k === 'notice').length === 1, 'p226/stop-before', 'answers=' + nb.msgs.filter((m) => m.k === 'answer').length);
+  const pb = createSession('回答中停止');
+  pb.msgs.push({ k: 'user', text: '回答中停止', at: Date.now() });
+  startTurn(pb, '回答中停止');
+  for (let i = 0; i < 30; i++) { await wait(120); const ax = pb.msgs.filter((m) => m.k === 'answer').pop(); if (ax && ax.text && ax.text.length > 12) break; }
+  stopTurn(); await wait(120);
+  const pa = pb.msgs.filter((m) => m.k === 'answer');
+  P(pa.length === 1 && pa[0].stopped === true && !!$('.ans-tag') && pb.msgs.filter((m) => m.k === 'notice').length === 1, 'p226/stop-during', 'len=' + (pa[0] ? pa[0].text.length : 0));
+  resumeTurn(); await wait(160);
+  const tags = $$('.ans-tag').map((x) => x.textContent);
+  P(tags.indexOf('已停止 · 以下为已生成内容') >= 0 && tags.indexOf('继续生成') >= 0, 'p226/resume-labels', tags.join('|'));
+  stopTurn(); await wait(80);
+  const fb = createSession('答完停止');
+  fb.msgs.push({ k: 'user', text: '答完停止', at: Date.now() });
+  fb.turn = { status: 'running', step: 10, steps: 12, runId: 0, answerBid: null };
+  const fab = addBlock(fb, { k: 'answer', text: '已经生成完的一段回答。' });
+  fb.turn.answerBid = fab.bid; stopTurn(); await wait(80);
+  P(fb.msgs.filter((m) => m.k === 'answer').length === 1 && fb.msgs.filter((m) => m.k === 'answer')[0].stopped === true && fb.msgs.filter((m) => m.k === 'notice').length === 1, 'p226/stop-after', '');
   S.autoApprove = false;
 
   /* P1-25 diff 按会话过滤 */
@@ -3753,11 +3819,20 @@ async function selfTestBody() {
   const blkEl = $('.cmp-block');
   P(!!blkEl && blkEl.textContent.indexOf('18%') >= 0, 'p223/blocker-sync', blkEl ? blkEl.textContent.slice(0, 14) : 'none');
   S.engine.status = 'running'; S.engine.progress = 100; render();
-  openOverlay('model'); await wait(80);
-  closeOverlay(); await wait(60);
-  const hadClosing = !!$('.layer.closing');
-  await wait(260);
-  P(hadClosing && !$('.sheet'), 'p224/sheet-exit', '');
+  openOverlay('model'); await wait(100);
+  closeOverlay(); await wait(90);
+  const shT = $('.sheet') ? getComputedStyle($('.sheet')).transform : 'none';
+  const scO = $('.scrim') ? getComputedStyle($('.scrim')).opacity : '0';
+  await wait(200);
+  P(shT !== 'none' && shT !== 'matrix(1, 0, 0, 1, 0, 0)' && !$('.sheet'), 'p224/sheet-exit', shT);
+  openOverlay('drawer'); await wait(100);
+  closeOverlay(); await wait(90);
+  const dwT = $('.drawer') ? getComputedStyle($('.drawer')).transform : 'none';
+  await wait(200);
+  P(dwT !== 'none' && dwT !== 'matrix(1, 0, 0, 1, 0, 0)' && !$('.drawer'), 'p224/drawer-exit', dwT);
+  S.reduceMotion = true; openOverlay('model'); await wait(80); closeOverlay(); await wait(20);
+  P(!$('.sheet'), 'p224/reduced-motion', '');
+  S.reduceMotion = false;
 
   /* 抽屉 / 模型 / 二次启动 / 字号 */
   navTo('home');
