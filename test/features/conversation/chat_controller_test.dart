@@ -387,11 +387,17 @@ void main() {
       },
     );
 
+    // 历史快照只补本会话消息元数据，不能污染全局观测。
     expect(controller.session.actualProviderId, 'byok-developer-amd-com-cn');
     expect(controller.session.actualModelId, 'Hy4.1-flash');
     expect(controller.session.requestedProviderId, 'account:zai-start-plan');
     expect(controller.session.requestedModelId, 'GLM-5.4');
     expect(controller.session.registryFallback, isTrue);
+    expect(
+      await result.repository.lastModel(),
+      isNull,
+      reason: '打开已结束的旧会话不得写 lastModel',
+    );
 
     final EffectiveModel model = resolveEffectiveModel(
       account: const AccountFacts(
@@ -418,12 +424,6 @@ void main() {
     expect(model.chipLabel, 'BYOK · Hy4.1-flash');
     expect(model.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
 
-    // 真实回合观测由仓库单写者落盘（模型页/首页冷启动读同一份）。
-    final ModelObservation? observation = await result.repository.lastModel();
-    expect(observation!.providerId, 'byok-developer-amd-com-cn');
-    expect(observation.modelId, 'Hy4.1-flash');
-    expect(observation.registryFallback, isTrue);
-
     await controller.flushSaves();
     final LocalSessionRepository reopened = LocalSessionRepository(store: result.store);
     final ChatSession? persisted = await reopened.load(controller.session.id);
@@ -431,6 +431,157 @@ void main() {
     expect(persisted.turnModel.modelId, 'Hy4.1-flash');
     expect(persisted.turnModel.registryFallback, isTrue);
     controller.dispose();
+  });
+
+  test('发送被拒不标记已发出：重连只重发一次', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    result.factory.transport.failSend = true;
+    await controller.sendText('你好');
+
+    expect(controller.session.runState, SessionRunState.failed);
+    expect(controller.session.pendingInitialSend!.neverSent, isTrue, reason: '被拒不算已发出');
+
+    result.factory.transport.failSend = false;
+    result.engine.emit(const EngineStatus(state: EngineState.stopped));
+    await Future<void>.delayed(Duration.zero);
+    result.engine.emit(const EngineStatus(state: EngineState.ready));
+    await controller.reconnect();
+    await Future<void>.delayed(Duration.zero);
+    expect(result.factory.transport.sent, <String>['你好'], reason: '未发出的首条重连重发一次');
+    expect(controller.session.pendingInitialSend!.dispatched, isTrue);
+
+    result.factory.transport.sent.clear();
+    await controller.reconnect();
+    await Future<void>.delayed(Duration.zero);
+    expect(result.factory.transport.sent, isEmpty, reason: '同一 attempt 后续重连不再发');
+    controller.dispose();
+  });
+
+  test('引擎会话被重建：未发出的意图也不得自动发送', () async {
+    final FakeEngineBridge engine = FakeEngineBridge(const EngineStatus(state: EngineState.ready));
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    final ChatSession created = repository.create()
+      ..engineSessionId = 'sess_old'
+      ..blocks.add(
+        ChatBlock(
+          id: 'local-user-1',
+          kind: ChatBlockKind.user,
+          text: '修个 bug',
+          status: ChatBlockStatus.complete,
+        ),
+      )
+      ..runState = SessionRunState.running
+      ..pendingInitialSend = const TurnIntent(attemptId: 'att_1', text: '修个 bug');
+    await repository.save(created);
+
+    final ChatSession loaded = (await LocalSessionRepository(store: store).load(created.id))!;
+    final FakeChatTransportFactory factory = FakeChatTransportFactory(
+      engineSessionId: 'sess_new',
+    );
+    final ChatController controller = ChatController(
+      engine: engine,
+      repository: repository,
+      session: loaded,
+      transportFactory: factory,
+    );
+    await controller.initialize();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(controller.session.engineSessionId, 'sess_new');
+    expect(factory.transport.sent, isEmpty, reason: '重建会话绝不能产生 sendText');
+    expect(factory.transport.retried, isEmpty);
+    expect(controller.session.pendingInitialSend!.dispatched, isTrue);
+    controller.dispose();
+  });
+
+  test('活跃回合才写全局观测；同回合重复帧按稳定字段去重', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[
+        userRow(0, '你好'),
+        assistantRow(1, '你好', state: 'streaming'),
+      ],
+      phase: 'running',
+      config: <String, Object?>{
+        'provider': 'byok-developer-amd-com-cn',
+        'model': 'Hy4.1-flash',
+      },
+    );
+    final ModelObservation? first = await result.repository.lastModel();
+    expect(first!.providerId, 'byok-developer-amd-com-cn');
+    expect(first.modelId, 'Hy4.1-flash');
+    final DateTime observedAt = first.observedAt!;
+
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    // 同一回合重复 snapshot：稳定字段一致，不得重写 observedAt。
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[
+        userRow(0, '你好'),
+        assistantRow(1, '你好', state: 'streaming'),
+      ],
+      phase: 'running',
+      config: <String, Object?>{
+        'provider': 'byok-developer-amd-com-cn',
+        'model': 'Hy4.1-flash',
+      },
+    );
+    final ModelObservation? second = await result.repository.lastModel();
+    expect(second!.observedAt, observedAt, reason: '去重不比 observedAt');
+    controller.dispose();
+  });
+
+  test('打开旧会话不改 lastModel、不刷 updatedAt/排序（dispose 也不刷）', () async {
+    final FakeEngineBridge engine = FakeEngineBridge(const EngineStatus(state: EngineState.ready));
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    const ModelObservation current = ModelObservation(
+      providerId: 'byok-developer-amd-com-cn',
+      modelId: 'Hy4.1-flash',
+      requestedProviderId: 'account:zai-start-plan',
+      requestedModelId: 'GLM-5.4',
+      registryFallback: true,
+    );
+    await repository.saveModelObservation(current);
+    final DateTime oldUpdatedAt = DateTime(2020, 1, 2, 3, 4, 5);
+    final ChatSession created = repository.create()
+      ..blocks.add(ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '你好'))
+      ..blocks.add(ChatBlock(id: 'a', kind: ChatBlockKind.assistant, text: '你好'))
+      ..updatedAt = oldUpdatedAt;
+    await repository.save(created);
+
+    final ChatSession loaded = (await LocalSessionRepository(store: store).load(created.id))!;
+    final FakeChatTransportFactory factory = FakeChatTransportFactory();
+    final ChatController controller = ChatController(
+      engine: engine,
+      repository: repository,
+      session: loaded,
+      transportFactory: factory,
+    );
+    await controller.initialize();
+    factory.emitSnapshot(
+      rows: <Map<String, Object?>>[
+        userRow(0, '你好'),
+        assistantRow(1, '你好', state: 'complete'),
+      ],
+      phase: 'completedSuccess',
+      config: <String, Object?>{
+        'provider': 'account:zai-start-plan',
+        'model': 'GLM-5.4',
+      },
+    );
+    await controller.flushSaves();
+
+    expect(await repository.lastModel(), current, reason: '打开旧会话不得改全局观测');
+    expect((await repository.recent()).single.updatedAt, oldUpdatedAt);
+
+    controller.dispose();
+    await Future<void>.delayed(Duration.zero);
+    final SessionSummary afterDispose =
+        (await LocalSessionRepository(store: store).recent()).single;
+    expect(afterDispose.updatedAt, oldUpdatedAt, reason: 'dispose 保存不得刷排序时间');
   });
 
   test('旧中断会话没有 retry 目标也能继续：重发用户消息且不重复气泡', () async {
@@ -637,6 +788,7 @@ void main() {
       isEmpty,
       reason: '已发出的意图不得在引擎重启/重连时自动续跑',
     );
+    expect(result.factory.transport.retried, isEmpty, reason: '重连不得自动 retryTurn');
     expect(controller.session.runState, SessionRunState.interrupted);
     expect(controller.canRetry, isTrue, reason: '回合中断后必须由用户点「继续」');
     controller.dispose();
@@ -686,6 +838,12 @@ void main() {
     await controller.reconnect();
     await Future<void>.delayed(Duration.zero);
     expect(factory.transport.sent, isEmpty, reason: '同一 attempt 只重发一次');
+    expect(factory.transport.retried, isEmpty);
+    expect(
+      controller.session.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.user).length,
+      1,
+      reason: '0.9s 强杀只保留一条用户消息',
+    );
     controller.dispose();
   });
 

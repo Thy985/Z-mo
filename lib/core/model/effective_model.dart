@@ -190,7 +190,6 @@ EffectiveModel resolveEffectiveModel({
   final bool readFailed = account?.readFailed ?? false;
   final String? accountLabel = _trim(account?.label);
   final String? accountModel = _trim(account?.defaultModelId);
-  final bool accountActive = account?.accountActive ?? false;
   final bool byokReady = registry?.configured == true;
   final String? byokProvider = _trim(registry?.providerId);
   final String? byokModel =
@@ -254,19 +253,9 @@ EffectiveModel resolveEffectiveModel({
     );
   }
 
-  // 账号默认选择确实指向账号：账号优先，不给回退提示。
-  if (signedIn && accountModel != null && accountActive && !readFailed) {
-    return EffectiveModel(
-      providerId: _trim(account?.providerId),
-      modelId: accountModel,
-      source: ModelSource.account,
-      freshness: freshness,
-      accountLabel: accountLabel,
-      accountDefaultModelId: accountModel,
-      accountSignedIn: true,
-      byokConfigured: byokReady,
-    );
-  }
+  // 未观测/待刷新观测：`accountActive` 只是 provider_config 的默认选择，
+  // 不代表账号真的生效（AuthLogin.kt / AccountProfile.kt 只读默认指向）。
+  // 已登录且 BYOK 已配置时，唯一可展示的「实际可用」模型是 BYOK，且必须提示回退。
   if (byokReady && byokModel != null) {
     return EffectiveModel(
       providerId: byokProvider,
@@ -277,8 +266,21 @@ EffectiveModel resolveEffectiveModel({
       accountDefaultModelId: accountModel,
       accountSignedIn: signedIn,
       byokConfigured: true,
-      // 已登录但账号默认没有生效、实际在用 BYOK：未观测态也必须能表达回退。
       fallback: signedIn && !readFailed,
+    );
+  }
+  // 没有 BYOK 兜底、也没有可信观测：只能按账号默认选择展示，不暗示账号已生效。
+  if (signedIn && accountModel != null && !readFailed) {
+    return EffectiveModel(
+      providerId: _trim(account?.providerId),
+      modelId: accountModel,
+      source: ModelSource.account,
+      freshness: freshness,
+      accountLabel: accountLabel,
+      accountDefaultModelId: accountModel,
+      accountSignedIn: true,
+      byokConfigured: byokReady,
+      fallback: false,
     );
   }
   // 已登录、账号默认又不指向账号、也读不到 BYOK：不拿账号模型冒充实际模型。

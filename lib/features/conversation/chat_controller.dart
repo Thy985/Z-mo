@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart' show ChangeNotifier;
 
-import '../../core/model/model_observation.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../engine/l2_rpc_client.dart';
@@ -50,6 +49,12 @@ class ChatController extends ChangeNotifier {
   bool _connectWhenReady = false;
   String? _optimisticUserId;
   bool _awaitingTurn = false;
+
+  /// 只有真实内容变化（发送/活跃帧/用户操作）才推进 updatedAt，打开旧会话不重排。
+  bool _touchUpdatedAt = false;
+
+  /// 引擎会话代际（snapshot.logEpoch）：用于观测去重，revision 会随回合变化不能用。
+  String? _engineEpoch;
 
   /// 引擎 control.phase 的最近一次权威值；未知时按「可能活跃」处理。
   String? _enginePhase;
@@ -127,11 +132,13 @@ class ChatController extends ChangeNotifier {
         onClosed: _onClosed,
       );
       _transport = transport;
+      bool recreatedEngineSession = false;
       if (transport.engineSessionId.isNotEmpty &&
           session.engineSessionId != transport.engineSessionId) {
         // 引擎重启后旧会话可能不存在，transport 会换新 id；清掉旧 rowId 映射，
         // 避免新会话的 row 0/1 覆盖本地历史内容。
         if (session.engineSessionId.isNotEmpty) {
+          recreatedEngineSession = true;
           for (final ChatBlock block in session.blocks) {
             block.rowId = null;
             block.entityId = null;
@@ -149,8 +156,9 @@ class ChatController extends ChangeNotifier {
       _clearTransportNotice();
       _notify();
       // 连接本身永不发送消息：只恢复订阅与快照；唯一例外是持久化里「从未发出」的
-      // 同一 attempt（0.9s 强杀场景），重发一次后即标记 dispatched，后续重连不再发。
-      await _resumePendingSend();
+      // 首条消息（0.9s 强杀场景），重发一次后即标记 dispatched，后续重连不再发。
+      // 引擎会话被重建时一律不发：那是新一轮会话，必须等用户自己输入。
+      await _resumePendingSend(replay: !recreatedEngineSession);
     } on Object catch (failure) {
       connection = ChatConnectionState.failed;
       error = '连接引擎失败：$failure';
@@ -159,13 +167,27 @@ class ChatController extends ChangeNotifier {
   }
 
   /// 只对「从未发出」的同一 attempt 重发一次；已发出的意图绝不自动重放。
-  Future<void> _resumePendingSend() async {
+  Future<void> _resumePendingSend({required bool replay}) async {
     final TurnIntent? intent = session.pendingInitialSend;
     if (intent == null || !intent.neverSent) return;
     if (sending || _awaitingTurn) return;
+    final bool answered = session.blocks.any(
+      (ChatBlock block) =>
+          block.kind == ChatBlockKind.assistant ||
+          block.kind == ChatBlockKind.reasoning ||
+          block.kind == ChatBlockKind.tool,
+    );
+    // 引擎已有回合内容或会话被重建：这条消息不再算「从未发出」，标记后不再重放。
+    if (!replay || answered) {
+      session.pendingInitialSend = intent.markDispatched();
+      _scheduleSave();
+      return;
+    }
     final ChatTransport? transport = _transport;
     if (transport == null) return;
     sending = true;
+    session.runState = SessionRunState.running;
+    _touchUpdatedAt = true;
     _notify();
     try {
       await transport.sendText(intent.text);
@@ -256,12 +278,15 @@ class ChatController extends ChangeNotifier {
     error = null;
     // 新回合开始，上一次的失败/中断提示不再挂在输入区。
     session.lastError = null;
-    // 发送前先持久化「从未发出」的意图：0.9s 强杀后只允许同一 attempt 重发一次。
-    final TurnIntent intent = TurnIntent(
-      attemptId: 'att_${now.microsecondsSinceEpoch}',
-      text: text,
-    );
-    session.pendingInitialSend = intent;
+    // 只有首条消息才写发送意图：0.9s 强杀后只允许同一 attempt 重发一次；
+    // 后续消息不参与自动重发，避免把「最近一次发送」当首条。
+    final bool firstUserMessage =
+        addOptimistic &&
+        session.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.user).length == 1;
+    final TurnIntent? intent = firstUserMessage
+        ? TurnIntent(attemptId: 'att_${now.microsecondsSinceEpoch}', text: text)
+        : null;
+    if (intent != null) session.pendingInitialSend = intent;
     _notify();
     _scheduleSave();
     unawaited(_saveNow());
@@ -270,7 +295,10 @@ class ChatController extends ChangeNotifier {
       sending = false;
       _awaitingTurn = true;
       error = null;
-      session.pendingInitialSend = intent.markDispatched();
+      // 只有真正被引擎接受才标记已发出；被拒时保持 neverSent，重连才可能重发。
+      if (intent != null) session.pendingInitialSend = intent.markDispatched();
+      _touchUpdatedAt = true;
+      _notify();
       _scheduleSave();
     } on Object catch (failure) {
       sending = false;
@@ -289,6 +317,7 @@ class ChatController extends ChangeNotifier {
 
   Future<void> stop() async {
     if (!connected || stopping) return;
+    _touchUpdatedAt = true;
     stopping = true;
     error = null;
     _notify();
@@ -491,13 +520,19 @@ class ChatController extends ChangeNotifier {
         final Map<String, Object?> snapshot = Map<String, Object?>.from(rawSnapshot);
         final Object? rows = snapshot['rows'];
         final Object? window = rows is Map ? rows['window'] : null;
+        final Object? logEpoch = snapshot['logEpoch'];
+        if (logEpoch is String && logEpoch.trim().isNotEmpty) {
+          _engineEpoch = logEpoch.trim();
+        }
         bool activeRow = false;
         if (window is List) {
           for (final Object? item in window) {
             if (item is! Map) continue;
             final Map<String, Object?> row = Map<String, Object?>.from(item);
-            _upsertRow(row);
-            if (_rowIsActive(row)) activeRow = true;
+            // 快照是回放：只有仍在流式中的行才算「活跃回合」，历史行不得产生观测。
+            final bool rowActive = _rowIsActive(row);
+            _upsertRow(row, fromTurn: rowActive);
+            if (rowActive) activeRow = true;
           }
         }
         final Object? control = snapshot['control'];
@@ -510,8 +545,14 @@ class ChatController extends ChangeNotifier {
           );
         }
         if (snapshot.containsKey('modelTransition')) {
-          _applyModelTransition(snapshot['modelTransition']);
+          // 元数据可回放；只有活跃回合同步全局观测（见 _applyModelTransition）。
+          _applyModelTransition(
+            snapshot['modelTransition'],
+            fromTurn: activeRow || _enginePhase == 'running',
+          );
         }
+        // 打开旧会话（无活跃回合）不推进排序时间。
+        if (activeRow) _touchUpdatedAt = true;
         _syncApprovals(snapshot['pendingInteractions']);
         _reconcileSnapshot(activeRow);
       }
@@ -519,7 +560,11 @@ class ChatController extends ChangeNotifier {
       final Object? rawDeltas = frame.payload['deltas'];
       if (rawDeltas is List) {
         for (final Object? item in rawDeltas) {
-          if (item is Map) _applyDelta(Map<String, Object?>.from(item));
+          if (item is Map) {
+            // 实时帧必然属于当前活跃回合。
+            _touchUpdatedAt = true;
+            _applyDelta(Map<String, Object?>.from(item));
+          }
         }
       }
     }
@@ -562,7 +607,7 @@ class ChatController extends ChangeNotifier {
       case 'row.appended':
       case 'row.upserted':
         final Object? row = delta['row'];
-        if (row is Map) _upsertRow(Map<String, Object?>.from(row));
+        if (row is Map) _upsertRow(Map<String, Object?>.from(row), fromTurn: true);
       case 'row.delta':
         final int? rowId = delta['rowId'] is num ? (delta['rowId']! as num).toInt() : null;
         if (rowId == null) return;
@@ -605,7 +650,8 @@ class ChatController extends ChangeNotifier {
             _applyConfig(Map<String, Object?>.from(config), fromTurn: fromTurn);
           }
           if (map.containsKey('modelTransition')) {
-            _applyModelTransition(map['modelTransition']);
+            // 实时 patch 属于当前活跃回合。
+            _applyModelTransition(map['modelTransition'], fromTurn: true);
           }
           if (map.containsKey('pendingInteractions')) {
             _syncApprovals(map['pendingInteractions']);
@@ -622,7 +668,7 @@ class ChatController extends ChangeNotifier {
     }
   }
 
-  void _upsertRow(Map<String, Object?> row) {
+  void _upsertRow(Map<String, Object?> row, {required bool fromTurn}) {
     final String kind = '${row['kind'] ?? ''}';
     final int? rowId = row['rowId'] is num ? (row['rowId']! as num).toInt() : null;
     final String? entityId = row['entityId'] is String ? row['entityId']! as String : null;
@@ -673,7 +719,7 @@ class ChatController extends ChangeNotifier {
           turnId: turnId,
         );
         block.detail = row['model'] is String ? row['model']! as String : block.detail;
-        _observeActualModel(row);
+        _observeActualModel(row, sync: fromTurn);
         if (state == 'streaming') {
           _awaitingTurn = false;
           if (!stopping && _phaseAllowsRunning) {
@@ -755,13 +801,26 @@ class ChatController extends ChangeNotifier {
   /// 全局「最近实际模型」随真实回合更新，供首页/设置/模型页冷启动首帧读取。
   ///
   /// 仓库是唯一写者：只有真实回合观测才写，打开旧会话/重连快照都不写。
-  ModelObservation? _observationSynced;
+  String? _observationKey;
 
   void _syncModelObservation() {
-    final ModelObservation record = session.turnModel.toObservation();
-    if (!record.hasModel || record == _observationSynced) return;
-    _observationSynced = record;
-    unawaited(repository.saveModelObservation(record));
+    final TurnModel model = session.turnModel;
+    // 缺字段/旧 schema 只能当消息元数据，绝不能升级成全局事实。
+    if (!model.hasModel || model.needsRefresh) return;
+    final bool accountEffective = (model.providerId ?? '').startsWith('account');
+    // 去重只看稳定字段；observedAt 每次都新，不能参与比较。
+    final String key = <Object?>[
+      model.providerId,
+      model.modelId,
+      model.requestedProviderId,
+      model.requestedModelId,
+      model.registryFallback,
+      accountEffective,
+      _engineEpoch,
+    ].join('|');
+    if (key == _observationKey) return;
+    _observationKey = key;
+    unawaited(repository.saveModelObservation(model.toObservation()));
   }
 
   /// 引擎把真实回合生效的 provider/model 放在 snapshot.config。
@@ -781,7 +840,7 @@ class ChatController extends ChangeNotifier {
   }
 
   /// registryFallback 是引擎明确报告的静默回退：from=请求的账号模型，to=实际生效模型。
-  void _applyModelTransition(Object? raw) {
+  void _applyModelTransition(Object? raw, {required bool fromTurn}) {
     if (raw is! Map) {
       session.turnModel = session.turnModel.copyWith(registryFallback: false);
       return;
@@ -812,7 +871,7 @@ class ChatController extends ChangeNotifier {
     session.turnModel = session.turnModel.copyWith(
       registryFallback: '${transition['origin'] ?? ''}' == 'registryFallback',
     );
-    _syncModelObservation();
+    if (fromTurn) _syncModelObservation();
   }
 
   /// userInput 行携带该回合提交时请求的 provider/model，用于识别静默回退。
@@ -834,7 +893,7 @@ class ChatController extends ChangeNotifier {
   }
 
   /// assistantText 行是旧协议的模型兜底；config/modelTransition 到达后不再覆盖权威值。
-  void _observeActualModel(Map<String, Object?> row) {
+  void _observeActualModel(Map<String, Object?> row, {required bool sync}) {
     final Object? model = row['model'];
     if (session.turnModel.modelId == null && model is String && model.trim().isNotEmpty) {
       session.turnModel = session.turnModel.copyWith(modelId: model.trim());
@@ -845,8 +904,8 @@ class ChatController extends ChangeNotifier {
         provider.trim().isNotEmpty) {
       session.turnModel = session.turnModel.copyWith(providerId: provider.trim());
     }
-    // 行里也可能带实际模型：同步到全局观测，避免只靠 config 时提示条丢失。
-    if (session.turnModel.hasModel) _syncModelObservation();
+    // 历史行只补本会话消息元数据；只有活跃回合同步到全局观测。
+    if (sync) _syncModelObservation();
   }
 
   ChatBlock _upsertEngineBlock({
@@ -1095,7 +1154,11 @@ class ChatController extends ChangeNotifier {
 
   Future<void> _saveNow() async {
     if (_disposed) return;
-    session.updatedAt = DateTime.now();
+    // 打开旧会话只落盘未读等无内容变化，不推进 updatedAt（避免列表重排）。
+    if (_touchUpdatedAt) {
+      session.updatedAt = DateTime.now();
+      _touchUpdatedAt = false;
+    }
     session.refreshPreview();
     if (session.title.trim().isEmpty || session.title == '新会话') {
       session.updateTitleFromFirstUser();
@@ -1111,7 +1174,6 @@ class ChatController extends ChangeNotifier {
   void dispose() {
     _saveTimer?.cancel();
     _stopWatchdog?.cancel();
-    session.updatedAt = DateTime.now();
     session.refreshPreview();
     unawaited(repository.save(session));
     _disposed = true;

@@ -188,6 +188,20 @@ void main() {
     expect(loaded.needsRefresh, isFalse);
   });
 
+  test('saveModelObservation 拒绝 needsRefresh：旧观测不得成为全局事实', () async {
+    final LocalSessionRepository repository = LocalSessionRepository(
+      store: MemorySessionStore(),
+    );
+    await repository.saveModelObservation(
+      const ModelObservation(
+        providerId: 'account:zai-start-plan',
+        modelId: 'GLM-5.4',
+        needsRefresh: true,
+      ),
+    );
+    expect(await repository.lastModel(), isNull);
+  });
+
   test('v1 迁移：旧 lastModel 标记 needsRefresh，不默认 false/账号模型', () async {
     final MemorySessionStore store = MemorySessionStore();
     final DateTime now = DateTime.now();
@@ -269,6 +283,53 @@ void main() {
     expect(again.turnModel.needsRefresh, isTrue);
     expect(store.raw, migrated);
     expect(store.writes, writes, reason: 'v2 已迁移，不再重复写');
+  });
+
+  test('打开多条旧会话 + 两次冷启动：全局模型保持不变', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    await store.write(
+      jsonEncode(<String, Object?>{
+        'version': 1,
+        'lastModel': <String, Object?>{
+          'providerId': 'account:zai-start-plan',
+          'modelId': 'GLM-5.4',
+        },
+        'sessions': <Object?>[
+          for (final String id in <String>['legacy-a', 'legacy-b'])
+            <String, Object?>{
+              'id': id,
+              'title': id,
+              'createdAt': 1750000000000,
+              'updatedAt': 1750000000000,
+              'actualProviderId': 'account:zai-start-plan',
+              'actualModelId': 'GLM-5.4',
+              'blocks': <Object?>[
+                <String, Object?>{
+                  'id': 'u',
+                  'kind': 'user',
+                  'text': '你好',
+                  'status': 'complete',
+                  'createdAt': 1750000000000,
+                },
+              ],
+            },
+        ],
+      }),
+    );
+
+    for (int coldStart = 0; coldStart < 2; coldStart++) {
+      final LocalSessionRepository repository = LocalSessionRepository(store: store);
+      final ModelObservation? before = await repository.lastModel();
+      expect(before!.needsRefresh, isTrue);
+      for (final ChatSession session in await repository.list()) {
+        await repository.load(session.id);
+      }
+      final ModelObservation? afterOpen = await repository.lastModel();
+      expect(afterOpen, before, reason: '打开多条旧会话不得改 lastModel');
+      final List<SessionSummary> recent = await repository.recent();
+      expect(recent.every((SessionSummary item) => item.unread == false), isTrue);
+      expect(recent.first.updatedAt.millisecondsSinceEpoch, 1750000000000);
+    }
   });
 
   test('打开/保存旧会话不得改变全局模型', () async {

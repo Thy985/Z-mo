@@ -98,8 +98,10 @@ void main() {
     addTearDown(store.dispose);
     store.start();
     await store.refresh();
+    // 冷启动没有任何可信观测：已登录 + BYOK 已配置 → 保守显示 BYOK + 回退提示。
     expect(store.value.freshness, ModelFreshness.registryOnly);
-    expect(store.value.chipLabel, '账号 · GLM-5.4');
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.fallback, isTrue);
 
     // 真实回合观测经仓库单写者落盘，store 只靠订阅刷新，不需要页面自己裁决。
     await repository.saveModelObservation(
@@ -255,9 +257,9 @@ void main() {
     expect(store.value.fallback, isTrue);
 
     await store.refresh();
-    // 持久化观测为空：按当前账号/registry 重新裁决（账号默认仍指向账号）。
+    // 持久化观测为空：按保守规则重新裁决（BYOK 已配置 → BYOK + 回退）。
     expect(store.value.freshness, ModelFreshness.registryOnly);
-    expect(store.value.chipLabel, '账号 · GLM-5.4');
-    expect(store.value.fallback, isFalse);
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.fallback, isTrue);
   });
 }

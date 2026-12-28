@@ -104,8 +104,18 @@ void main() {
     expect(model.fallbackNotice, isNull);
   });
 
-  test('没有观测：账号默认指向账号时显示账号（registryOnly）', () {
+  test('没有观测但 BYOK 已配置：保守显示 BYOK 并提示回退，不显示账号模型', () {
     final EffectiveModel model = resolveEffectiveModel(account: _signedIn, registry: _byok);
+
+    expect(model.freshness, ModelFreshness.registryOnly);
+    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.chipLabel, isNot('账号 · GLM-5.4'));
+    expect(model.fallback, isTrue);
+    expect(model.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
+  });
+
+  test('没有观测且没有 BYOK：只能按账号默认展示，不伪造回退', () {
+    final EffectiveModel model = resolveEffectiveModel(account: _signedIn);
 
     expect(model.freshness, ModelFreshness.registryOnly);
     expect(model.chipLabel, '账号 · GLM-5.4');

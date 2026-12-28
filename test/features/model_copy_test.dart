@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zcode_mobile/app/app.dart';
+import 'package:zcode_mobile/core/model/effective_model.dart';
 import 'package:zcode_mobile/core/model/effective_model_store.dart';
 import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/core/theme/app_theme.dart';
@@ -93,6 +96,124 @@ void main() {
 
   String noticeText(WidgetTester tester, Key key) =>
       tester.widget<ZmoModelFallbackNotice>(find.byKey(key)).text;
+
+  testWidgets('v1 迁移后冷启动不跑回合：BYOK + 三处提示各 1', (WidgetTester tester) async {
+    final MemorySessionStore raw = MemorySessionStore(
+      jsonEncode(<String, Object?>{
+        'version': 1,
+        'lastModel': <String, Object?>{
+          'providerId': 'byok-developer-amd-com-cn',
+          'modelId': 'Hy4.1-flash',
+        },
+        'sessions': <Object?>[
+          <String, Object?>{
+            'id': 'legacy',
+            'title': '旧会话',
+            'createdAt': 1750000000000,
+            'updatedAt': 1750000000000,
+            'actualProviderId': 'byok-developer-amd-com-cn',
+            'actualModelId': 'Hy4.1-flash',
+            'blocks': <Object?>[
+              <String, Object?>{
+                'id': 'u',
+                'kind': 'user',
+                'text': '你好',
+                'status': 'complete',
+                'createdAt': 1750000000000,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: raw);
+    final ModelObservation? seeded = await repository.lastModel();
+    expect(seeded!.needsRefresh, isTrue, reason: 'v1 记录不可信');
+
+    await tester.pumpWidget(
+      ZCodeApp(
+        key: UniqueKey(),
+        engineBridge: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+        deviceCheckChannel: FakeDeviceChannel(factsValue: deviceFacts()),
+        workspaceClient: FakeWorkspaceClient('/tmp/zmo-app'),
+        sessionRepository: LocalSessionRepository(store: raw),
+        initialLastModel: seeded,
+        appearanceController: AppearanceController(
+          initialSettings: AppearanceSettings.defaults,
+          lowEndProbe: () async => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('账号 · GLM-5.4'), findsNothing);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: repository,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+      seed: seeded,
+    );
+    addTearDown(store.dispose);
+    store.start();
+    await store.refresh();
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.freshness, ModelFreshness.stale);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: ChatPage(
+          session: (await repository.load('legacy'))!,
+          repository: repository,
+          engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+          transportFactory: FakeChatTransportFactory(),
+          modelStore: store,
+          onOpenModel: () {},
+          onRelogin: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-model-fallback')), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: ZmoAppearanceScope(
+          controller: AppearanceController(
+            initialSettings: AppearanceSettings.defaults,
+            lowEndProbe: () async => false,
+          ),
+          child: SettingsPage(
+            engineBridge: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+            byokChannel: ByokChannel(),
+            authBackend: AuthChannel(),
+            sessionRepository: repository,
+            modelStore: store,
+            workspaceClient: FakeWorkspaceClient('/tmp/zmo-app'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings-model-fallback')), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: ModelSettingsPage(
+          engineBridge: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+          authBackend: AuthChannel(),
+          modelStore: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('model-fallback')), findsOneWidget);
+    expect(find.text('当前使用：BYOK · Hy4.1-flash'), findsOneWidget);
+  });
 
   testWidgets('首页/对话/设置/模型页的回退文案与模型行完全一致', (WidgetTester tester) async {
     // 首页：模型行 + 提示条。

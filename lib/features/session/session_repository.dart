@@ -93,7 +93,9 @@ class LocalSessionRepository implements SessionRepository {
   @override
   Future<void> saveModelObservation(ModelObservation observation) async {
     await _ensureLoaded();
-    if (!observation.hasModel || observation == _observation) return;
+    // 只接受真实回合观测：缺字段/needsRefresh 的记录不得成为全局事实。
+    if (!observation.hasModel || observation.needsRefresh) return;
+    if (_sameObservation(observation, _observation)) return;
     _observation = observation;
     await _persist();
     if (!_observationEvents.isClosed) _observationEvents.add(observation);
@@ -173,10 +175,11 @@ class LocalSessionRepository implements SessionRepository {
             final ChatSession? session = ChatSession.fromMap(Map<Object?, Object?>.from(item));
             if (session == null) continue;
             if (version < _schemaVersion) {
-              // v1 会话缺模型字段：标记 unknown/needsRefresh，不推断 false/账号模型。
-              if (session.turnModel.toMap().isEmpty) {
-                session.turnModel = TurnModel.unknown;
-              }
+              // v1 会话的模型字段（含平铺 actualProviderId/actualModelId）一律不可信：
+              // 有 model 也要标 needsRefresh，由当前账号/registry 重新裁决。
+              session.turnModel = session.turnModel.toMap().isEmpty
+                  ? TurnModel.unknown
+                  : session.turnModel.copyWith(needsRefresh: true);
               migrated = true;
             }
             _sessions.add(session);
@@ -229,6 +232,16 @@ class LocalSessionRepository implements SessionRepository {
     _writeChain = _writeChain.then((_) => _store.write(json));
     return _writeChain;
   }
+
+  /// 去重只看稳定字段；observedAt 每次都新，不能参与比较。
+  static bool _sameObservation(ModelObservation? a, ModelObservation? b) =>
+      a != null &&
+      b != null &&
+      a.providerId == b.providerId &&
+      a.modelId == b.modelId &&
+      a.requestedProviderId == b.requestedProviderId &&
+      a.requestedModelId == b.requestedModelId &&
+      a.registryFallback == b.registryFallback;
 
   void _sort() {
     _sessions.sort((ChatSession a, ChatSession b) => b.updatedAt.compareTo(a.updatedAt));

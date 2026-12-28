@@ -75,6 +75,7 @@ void main() {
             'entityId': 'entity-20',
             'kind': 'assistantText',
             'state': 'interrupted',
+            'actions': <String, Object?>{'canRetry': true},
           },
         },
       ],
@@ -89,6 +90,38 @@ void main() {
       ],
     });
     expect(cursor.hasTarget, isFalse);
+  });
+
+  test('snapshot 先清旧 target：不可重试/非 assistant 行不得成为目标', () {
+    final TurnCursor cursor = _cursorFromSnapshot();
+    expect(cursor.rowId, 12);
+
+    // 新快照里的 assistant 行没有 canRetry：旧 target 必须失效。
+    cursor.observe(<String, Object?>{
+      'kind': 'snapshot',
+      'snapshot': <String, Object?>{
+        'revision': 4,
+        'logEpoch': 'epoch-b',
+        'rows': <String, Object?>{
+          'window': <Map<String, Object?>>[
+            <String, Object?>{
+              'rowId': 13,
+              'entityId': 'entity-13',
+              'kind': 'assistantText',
+              'state': 'complete',
+            },
+            <String, Object?>{
+              'rowId': 14,
+              'entityId': 'entity-14',
+              'kind': 'userInput',
+              'actions': <String, Object?>{'canRetry': true},
+            },
+          ],
+        },
+      },
+    });
+    expect(cursor.hasTarget, isFalse);
+    expect(cursor.revision, 4);
   });
 
   test('快照未同步：抛类型化 cursorUnavailable', () async {
@@ -107,18 +140,17 @@ void main() {
     );
   });
 
-  test('proto.staleRevision：刷新 snapshot 后自动重试一次', () async {
+  test('proto.staleRevision：resync 等下一帧 snapshot 后才重试（不同步注入）', () async {
     final TurnCursor cursor = _cursorFromSnapshot();
+    final SnapshotGate gate = SnapshotGate();
     final List<int> revisions = <int>[];
     int calls = 0;
 
-    await sendRetryWithCursor(
+    final Future<void> pending = sendRetryWithCursor(
       cursor: cursor,
       resync: () async {
-        cursor.observe(<String, Object?>{
-          'kind': 'snapshot',
-          'snapshot': <String, Object?>{'revision': 4, 'logEpoch': 'epoch-b'},
-        });
+        // 与真实实现一致：先发 subscribe，再等下一帧 snapshot。
+        await gate.next();
       },
       send: (int revision, String epoch) async {
         calls += 1;
@@ -129,8 +161,63 @@ void main() {
       },
     );
 
+    // resync 还没拿到 snapshot：不得立即用旧 revision 重试。
+    await Future<void>.delayed(Duration.zero);
+    expect(calls, 1);
+    expect(revisions, <int>[3]);
+
+    final Map<String, Object?> snapshotFrame = <String, Object?>{
+      'kind': 'snapshot',
+      'snapshot': <String, Object?>{
+        'revision': 4,
+        'logEpoch': 'epoch-b',
+        'rows': <String, Object?>{
+          'window': <Map<String, Object?>>[
+            <String, Object?>{
+              'rowId': 12,
+              'entityId': 'entity-12',
+              'kind': 'assistantText',
+              'state': 'interrupted',
+              'actions': <String, Object?>{'canRetry': true},
+            },
+          ],
+        },
+      },
+    };
+    // 与真实传输同一顺序：帧先喂 cursor，再唤醒 snapshot 等待器。
+    cursor.observe(snapshotFrame);
+    gate.onFrame(snapshotFrame);
+    await pending;
+
     expect(calls, 2);
     expect(revisions, <int>[3, 4], reason: '刷新后必须用新 revision 重发');
+  });
+
+  test('resync 超时（snapshot 未到）：抛类型化 staleRevision，不拿旧游标重试', () async {
+    final TurnCursor cursor = _cursorFromSnapshot();
+    int calls = 0;
+
+    await expectLater(
+      sendRetryWithCursor(
+        cursor: cursor,
+        resync: () async {
+          final SnapshotGate gate = SnapshotGate();
+          await gate.next(timeout: const Duration(milliseconds: 10));
+        },
+        send: (int revision, String epoch) async {
+          calls += 1;
+          return <String, Object?>{'status': 'rejected', 'reasonCode': 'proto.staleRevision'};
+        },
+      ),
+      throwsA(
+        isA<ChatTransportException>().having(
+          (ChatTransportException e) => e.kind,
+          'kind',
+          ChatTransportErrorKind.staleRevision,
+        ),
+      ),
+    );
+    expect(calls, 1);
   });
 
   test('staleRevision 刷新后仍被拒：只重试一次并抛类型化 staleRevision', () async {
@@ -145,7 +232,21 @@ void main() {
           resyncs += 1;
           cursor.observe(<String, Object?>{
             'kind': 'snapshot',
-            'snapshot': <String, Object?>{'revision': 2, 'logEpoch': 'epoch-b'},
+            'snapshot': <String, Object?>{
+              'revision': 2,
+              'logEpoch': 'epoch-b',
+              'rows': <String, Object?>{
+                'window': <Map<String, Object?>>[
+                  <String, Object?>{
+                    'rowId': 12,
+                    'entityId': 'entity-12',
+                    'kind': 'assistantText',
+                    'state': 'interrupted',
+                    'actions': <String, Object?>{'canRetry': true},
+                  },
+                ],
+              },
+            },
           });
         },
         send: (int revision, String epoch) async {

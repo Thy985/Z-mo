@@ -73,6 +73,7 @@ class L2ChatTransportFactory implements ChatTransportFactory {
     final EngineConnection connection = await (connectionClient ?? const EngineConnectionClient())
         .fetch();
     final TurnCursor cursor = TurnCursor();
+    final SnapshotGate snapshotGate = SnapshotGate();
     final L2RpcClient client = L2RpcClient(
       host: connection.host,
       port: connection.port,
@@ -80,6 +81,7 @@ class L2ChatTransportFactory implements ChatTransportFactory {
       onLog: onLog,
       onFrame: (ConversationFrame frame) {
         cursor.observe(frame.payload);
+        snapshotGate.onFrame(frame.payload);
         onFrame(frame);
       },
       onClosed: onClosed,
@@ -125,10 +127,23 @@ class L2ChatTransportFactory implements ChatTransportFactory {
         sessionId: sessionId,
         cursor: cursor,
         onLog: onLog,
-        resync: () => client.subscribeConversation(
-          workspace: workspace,
-          sessionId: sessionId,
-        ),
+        resync: () async {
+          // 先装好快照等待器再订阅，避免 snapshot 比 await 先到而漏掉。
+          final Future<void> nextSnapshot = snapshotGate.next();
+          final Map<String, Object?> ack = await client.subscribeConversation(
+            workspace: workspace,
+            sessionId: sessionId,
+          );
+          // ACK 只给 logEpoch（string），revision 必须等 snapshot；拿到就更新代际。
+          final Object? ackEpoch = ack['logEpoch'];
+          if (ackEpoch is String && ackEpoch.trim().isNotEmpty) {
+            cursor.logEpoch = ackEpoch.trim();
+          } else if (ackEpoch is num) {
+            cursor.logEpoch = '$ackEpoch';
+          }
+          // 不能立即检查 cursor：等订阅后的下一帧 snapshot 带来新 revision。
+          await nextSnapshot;
+        },
       );
     } on Object {
       await client.close();
@@ -182,10 +197,20 @@ class _L2ChatTransport implements ChatTransport {
 
   @override
   Future<void> sendText(String text) async {
-    await client.sendCommand(
+    final Map<String, Object?> ack = await client.sendCommand(
       workspace: workspace,
       envelope: client.sendTextEnvelope(sessionId: sessionId, text: text),
     );
+    final String status = '${ack['status'] ?? ''}'.toLowerCase();
+    final bool accepted =
+        status.isEmpty || status.contains('accept') || status.contains('duplicate');
+    if (!accepted) {
+      // 被拒（如会话不存在/会话已关闭）不得当成已发出，否则重连永远不会重发。
+      throw ChatTransportException(
+        '发送被引擎拒绝：${ackReason(ack)}',
+        kind: ChatTransportErrorKind.rejected,
+      );
+    }
   }
 
   @override
@@ -251,6 +276,31 @@ class _L2ChatTransport implements ChatTransport {
   Future<void> close() => client.close();
 }
 
+/// 等订阅后的下一帧 snapshot：`subscribeConversation` 的 ACK 只有 logEpoch，
+/// revision 必须从 snapshot 读，不能 resync 返回就立即判断游标。
+class SnapshotGate {
+  Completer<void>? _pending;
+
+  Future<void> next({Duration timeout = const Duration(seconds: 8)}) {
+    final Completer<void> completer = Completer<void>();
+    _pending = completer;
+    return completer.future.timeout(
+      timeout,
+      onTimeout: () {
+        if (identical(_pending, completer)) _pending = null;
+        throw TimeoutException('刷新会话快照超时');
+      },
+    );
+  }
+
+  void onFrame(Map<String, Object?> payload) {
+    if ('${payload['kind'] ?? ''}' != 'snapshot') return;
+    final Completer<void>? completer = _pending;
+    _pending = null;
+    if (completer != null && !completer.isCompleted) completer.complete();
+  }
+}
+
 /// 回合游标：从 snapshot / deltas 维护 retry 目标与 CAS 依据（revision + logEpoch）。
 ///
 /// 官方 schema：`baseRevision` 是 number，`baseLogEpoch` 是 **string**（log 代际），
@@ -271,6 +321,9 @@ class TurnCursor {
     if (kind == 'snapshot') {
       final Object? snapshot = payload['snapshot'];
       if (snapshot is! Map) return;
+      // 快照是权威窗口：先清掉旧 retry 目标，避免指向已不在窗口里的行。
+      rowId = null;
+      entityId = null;
       _observeRevision(snapshot);
       final Object? rows = snapshot['rows'];
       final Object? window = rows is Map ? rows['window'] : null;
@@ -323,7 +376,8 @@ class TurnCursor {
     final Object? actions = row['actions'];
     final bool canRetry = actions is Map && actions['canRetry'] == true;
     final String kind = '${row['kind'] ?? ''}';
-    if (canRetry || kind == 'assistantText') {
+    // 只接受引擎明确允许重试的 assistant 行，绝不把不可重试的行当目标。
+    if (canRetry && kind == 'assistantText') {
       rowId = nextRowId;
       entityId = rawEntity.trim();
     }
@@ -385,7 +439,15 @@ Future<void> sendRetryWithCursor({
     final String reason = ackReason(ack);
     final bool stale = _isStaleRevision(ack, reason);
     if (stale && attempt == 0 && resync != null) {
-      await resync();
+      try {
+        // resync 自己等下一帧 snapshot 带来新 revision，返回时游标已是最新。
+        await resync();
+      } on Object catch (failure) {
+        throw ChatTransportException(
+          '刷新会话快照失败：$failure',
+          kind: ChatTransportErrorKind.staleRevision,
+        );
+      }
       // 只有拿到新的 revision/logEpoch 才允许重试一次；否则保持失败，避免死循环。
       if (cursor.ready && (cursor.revision != revision || cursor.logEpoch != epoch)) {
         continue;

@@ -109,13 +109,25 @@ class FakeChatTransport implements ChatTransport {
       cursor: cursor,
       resync: () async {
         resyncs += 1;
-        // 重新订阅后的新快照：revision/logEpoch 前移，目标行保持。
+        // 真实时序：subscribe 返回后 snapshot 帧才异步到达，不能同步注入。
+        await Future<void>.delayed(Duration.zero);
         final int revision = (cursor.revision ?? 0) + 1;
         cursor.observe(<String, Object?>{
           'kind': 'snapshot',
           'snapshot': <String, Object?>{
             'revision': revision,
             'logEpoch': 'epoch-$revision',
+            'rows': <String, Object?>{
+              'window': <Map<String, Object?>>[
+                <String, Object?>{
+                  'rowId': cursor.rowId,
+                  'entityId': cursor.entityId,
+                  'kind': 'assistantText',
+                  'state': 'interrupted',
+                  'actions': <String, Object?>{'canRetry': true},
+                },
+              ],
+            },
           },
         });
       },

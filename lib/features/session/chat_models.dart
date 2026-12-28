@@ -462,8 +462,8 @@ class ChatSession {
       id: id,
       engineSessionId: '${map['engineSessionId'] ?? ''}',
       title: '${map['title'] ?? '新会话'}',
-      createdAt: DateTime.tryParse('${map['createdAt']}') ?? now,
-      updatedAt: DateTime.tryParse('${map['updatedAt']}') ?? now,
+      createdAt: _snapshotDate(map['createdAt']) ?? now,
+      updatedAt: _snapshotDate(map['updatedAt']) ?? now,
       blocks: blocks,
       draft: '${map['draft'] ?? ''}',
       runState: runState,
@@ -548,4 +548,11 @@ class ChatApproval {
     }
     return null;
   }
+}
+
+/// 旧快照用毫秒时间戳，新快照用 ISO 字符串：都必须还原，否则列表排序会被重置。
+DateTime? _snapshotDate(Object? value) {
+  if (value is num) return DateTime.fromMillisecondsSinceEpoch(value.toInt());
+  if (value is String && value.trim().isNotEmpty) return DateTime.tryParse(value);
+  return null;
 }

@@ -67,6 +67,17 @@ class _FakeAuthBackend implements AuthBackend {
   Future<String> providerConfigPath() async => '/tmp/provider_config.json';
 }
 
+/// 可变观测源：用于验证回退出现→清除后账号卡能恢复。
+class _MutableObservations implements ModelObservationSource {
+  ModelObservation? value;
+
+  @override
+  Future<ModelObservation?> lastModel() async => value;
+
+  @override
+  Stream<ModelObservation?> get observations => const Stream<ModelObservation?>.empty();
+}
+
 void main() {
   const MethodChannel byok = MethodChannel('zmo/byok');
 
@@ -134,6 +145,13 @@ void main() {
         providerId: 'account:zai-start-plan',
         accountActive: true,
       ),
+      // 账号真正生效只能来自可信回合观测（account provider），不是 provider_config。
+      observation: const ModelObservation(
+        providerId: 'account:zai-start-plan',
+        modelId: 'GLM-5.4',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+      ),
     );
 
     expect(find.text('已登录：星辰远征客 · 默认 GLM-5.4'), findsOneWidget);
@@ -185,6 +203,60 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('默认模型'), findsOneWidget);
     expect(find.text('当前使用：账号 · GLM-5.4'), findsNothing);
+  });
+
+  testWidgets('回退清除后账号卡恢复账号文案（true→false）', (WidgetTester tester) async {
+    final _MutableObservations observations = _MutableObservations()
+      ..value = const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      );
+    const AuthStatus status = AuthStatus(
+      state: AuthState.idle,
+      signedIn: true,
+      accountLabel: '星辰远征客',
+      defaultModelId: 'GLM-5.4',
+      providerId: 'account:zai-start-plan',
+      accountActive: true,
+    );
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: observations,
+      account: AuthAccountFactsSource(backend: _FakeAuthBackend(status)),
+      registry: ByokRegistryFactsSource(),
+      seed: observations.value,
+    );
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: ModelSettingsPage(
+          engineBridge: _FakeEngineBridge(),
+          authBackend: _FakeAuthBackend(status),
+          modelStore: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）'), findsOneWidget);
+    expect(find.byKey(const Key('model-fallback')), findsOneWidget);
+
+    // 回退事实消失（例如新一轮回合落回账号）：账号卡必须恢复，不能卡在回退文案。
+    observations.value = const ModelObservation(
+      providerId: 'account:zai-start-plan',
+      modelId: 'GLM-5.4',
+      requestedProviderId: 'account:zai-start-plan',
+      requestedModelId: 'GLM-5.4',
+    );
+    await store.refresh();
+    await tester.pumpAndSettle();
+
+    expect(find.text('已登录：星辰远征客 · 默认 GLM-5.4'), findsOneWidget);
+    expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）'), findsNothing);
+    expect(find.byKey(const Key('model-fallback')), findsNothing);
+    expect(find.text('模型配置：ZCode 账号生效'), findsOneWidget);
   });
 
   testWidgets('无凭据：显示未登录', (WidgetTester tester) async {

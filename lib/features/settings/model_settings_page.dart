@@ -74,6 +74,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   String? _noticeError;
   AccountLoginController? _account;
   AccountSnapshot _accountSnapshot = const AccountSnapshot();
+
+  /// 账号卡的基础文案（不含回退说明）：回退消失后要能恢复。
+  String? _accountBaseMessage;
   AuthStatus _authStatus = AuthStatus.idle;
   EffectiveModel get _effective => widget.modelStore.value;
   final GlobalKey _modelsKey = GlobalKey();
@@ -94,18 +97,22 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
 
   void _onModelChanged() {
     if (!mounted) return;
-    final EffectiveModel model = widget.modelStore.value;
-    setState(() {
-      if (model.fallback &&
-          _accountSnapshot.phase == AccountPhase.success &&
-          model.accountNote != null) {
-        _accountSnapshot = AccountSnapshot(
-          phase: AccountPhase.success,
-          message: model.accountNote!,
-          accountLabel: _accountSnapshot.accountLabel,
-        );
-      }
-    });
+    setState(_syncAccountCardMessage);
+  }
+
+  /// 账号卡文案跟随当前裁决：回退时说明回退，回退清除后恢复账号身份文案。
+  void _syncAccountCardMessage() {
+    if (_accountSnapshot.phase != AccountPhase.success) return;
+    final String? note = widget.modelStore.value.fallback
+        ? widget.modelStore.value.accountNote
+        : null;
+    final String? message = note ?? _accountBaseMessage;
+    if (message == null || message == _accountSnapshot.message) return;
+    _accountSnapshot = AccountSnapshot(
+      phase: AccountPhase.success,
+      message: message,
+      accountLabel: _accountSnapshot.accountLabel,
+    );
   }
 
   /// 回到前台时补做「登录成功但当时在后台」欠下的引擎重启。
@@ -172,6 +179,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
         _authStatus = status;
         _account = controller;
         if (display.signedIn) {
+          _accountBaseMessage = display.cardMessage;
           _accountSnapshot = AccountSnapshot(
             phase: AccountPhase.success,
             message: _effective.fallback
@@ -309,15 +317,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
             _models.contains(actual)) {
           _defaultModel = actual;
         }
-        if (effective.fallback &&
-            _accountSnapshot.phase == AccountPhase.success &&
-            effective.accountNote != null) {
-          _accountSnapshot = AccountSnapshot(
-            phase: AccountPhase.success,
-            message: effective.accountNote!,
-            accountLabel: _accountSnapshot.accountLabel,
-          );
-        }
+        _syncAccountCardMessage();
       });
     } on Object catch (error) {
       if (!mounted) return;
