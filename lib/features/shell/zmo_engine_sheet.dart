@@ -187,11 +187,22 @@ class _ZmoEngineSheetState extends State<ZmoEngineSheet> {
                     text: '有 ${_status.runningTaskCount} 个回合正在执行，停止或重启会中断它；已产出的内容保留。',
                   ),
                 ],
-                if (_status.port != null || _status.releaseId != null) ...<Widget>[
+                if (_status.port != null ||
+                    _status.releaseId != null ||
+                    _status.state == EngineState.ready ||
+                    _status.state == EngineState.stopped) ...<Widget>[
                   const SizedBox(height: 12),
                   Divider(height: 1, color: tokens.line),
                   const SizedBox(height: 8),
-                  if (_status.port != null) _InfoRow(label: '端口', value: '${_status.port}'),
+                  // 只有 ready 的端口才是当前监听端口；其余状态保留上次端口，
+                  // 没有就显示「—」，不把历史值伪装成运行中。
+                  if (_status.port != null ||
+                      _status.state == EngineState.ready ||
+                      _status.state == EngineState.stopped)
+                    _InfoRow(
+                      label: _status.state == EngineState.ready ? '端口' : '上次端口',
+                      value: '${_status.port ?? '—'}',
+                    ),
                   if (_status.releaseId != null)
                     _InfoRow(label: '运行时版本', value: _status.releaseId!),
                 ],

@@ -8,7 +8,8 @@ import 'zmo_glass.dart';
 
 /// 引擎读数：6dp 方形灯 + ≤4 个汉字，点击进引擎详情。
 ///
-/// 产品三态由 [EngineStatusView] 聚合；颜色不单独表意，灯与文字必须同时出现。
+/// 产品状态由 [EngineStatusView] 聚合；颜色不单独表意，灯与文字必须同时出现。
+/// 语义节点排除可见文字，只播报一次「引擎运行中，可发送」这类完整描述。
 /// 例外：顶栏胶囊是玻璃四类层之一，其余地方需要读数时用纯文本。
 class ZmoStatusCapsule extends StatelessWidget {
   const ZmoStatusCapsule({super.key, required this.status, this.onTap});
@@ -71,7 +72,10 @@ class ZmoStatusCapsule extends StatelessWidget {
 
     return Semantics(
       button: onTap != null,
-      label: '引擎${status.phaseLabel}，打开引擎详情',
+      label: status.phaseSemanticsLabel,
+      hint: onTap != null ? '打开引擎详情' : null,
+      onTap: onTap,
+      excludeSemantics: true,
       child: Material(
         color: Colors.transparent,
         child: InkWell(

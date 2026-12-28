@@ -156,7 +156,7 @@ void main() {
     );
     await pumpHome(tester, engine: engine);
 
-    expect(find.text('空闲'), findsNWidgets(2));
+    expect(find.text('已停止'), findsNWidgets(2));
     expect(find.text('引擎已停止，发送前需要启动。'), findsOneWidget);
     expect(find.text('启动引擎'), findsWidgets);
     expect(engine.starts, 0);
@@ -181,7 +181,7 @@ void main() {
     expect(find.text('zmo-app'), findsWidgets);
     expect(find.text('4.0 GB 可用'), findsOneWidget);
     expect(find.text('描述要改的代码，或粘贴报错…'), findsOneWidget);
-    expect(find.text('空闲'), findsNWidgets(2));
+    expect(find.text('可发送'), findsNWidgets(2));
     expect(tester.widget<InkWell>(find.byKey(const Key('home-send'))).onTap, isNull);
 
     await tester.enterText(find.byKey(const Key('home-composer-input')), '修复登录 401');

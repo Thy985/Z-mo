@@ -1,7 +1,9 @@
-/// 引擎生命周期 → 产品三态（空闲 / 执行中 / 异常）的唯一映射。
+/// 引擎生命周期 → 产品状态的唯一映射。
 ///
-/// 顶栏胶囊、首页抬头、引擎弹层都从这里取值，避免各页面各自判断
-/// `starting` / `stopped` 之类的阶段。UI 文案不超过 4 个汉字。
+/// 四类核心状态：可发送（running 无回合）、执行中（running 有回合）、
+/// 已停止（stopped/prepared）、异常（failed/notInstalled）；启动/停止/准备
+/// 过渡态如实显示，不伪装成运行中。顶栏胶囊、首页抬头、引擎弹层都从这里取值。
+/// UI 文案不超过 4 个汉字。
 library;
 
 import 'engine_bridge.dart';
@@ -24,12 +26,31 @@ extension EngineStatusView on EngineStatus {
     return ZmoEnginePhase.idle;
   }
 
-  /// 顶栏/抬头读数：空闲、执行中、异常。
-  String get phaseLabel => switch (phase) {
-    ZmoEnginePhase.idle => '空闲',
-    ZmoEnginePhase.busy => '执行中',
-    ZmoEnginePhase.bad => '异常',
-  };
+  /// 顶栏/抬头可见读数：可发送、执行中、已停止、异常；过渡态如实显示。
+  String get phaseLabel {
+    if (state == EngineState.failed || state == EngineState.notInstalled) return '异常';
+    if (state == EngineState.installing) return '准备中';
+    if (state == EngineState.starting) return '启动中';
+    if (state == EngineState.stopping) return '停止中';
+    if (state == EngineState.ready) {
+      return runningTaskCount > 0 ? '执行中' : '可发送';
+    }
+    return '已停止';
+  }
+
+  /// 胶囊的无障碍描述：一句话说清运行态与可执行动作，避免和可见文字重复。
+  String get phaseSemanticsLabel {
+    if (state == EngineState.failed || state == EngineState.notInstalled) {
+      return '引擎异常，需处理';
+    }
+    if (state == EngineState.installing) return '引擎准备中';
+    if (state == EngineState.starting) return '引擎启动中';
+    if (state == EngineState.stopping) return '引擎停止中';
+    if (state == EngineState.ready) {
+      return runningTaskCount > 0 ? '引擎运行中，有回合正在执行' : '引擎运行中，可发送';
+    }
+    return '引擎已停止，需启动';
+  }
 
   /// 引擎详情副值：阶段原文，不进入顶栏读数。
   String get stageLabel => switch (state) {
