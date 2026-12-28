@@ -207,6 +207,7 @@ class LocalSessionRepository implements SessionRepository {
                 version: version,
                 raw: Map<Object?, Object?>.from(rawObservation),
               );
+              // v2 早期版本缺选择来源：补写一次，二次加载不再改写。
               if (!rawObservation.containsKey('selectionSource')) migrated = true;
             }
           }

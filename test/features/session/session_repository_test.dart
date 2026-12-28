@@ -36,6 +36,38 @@ void main() {
     expect(turnModel.selectionSource, ModelSelectionSource.fallback);
   });
 
+  test('用户显式选择 BYOK 的新会话：requested 记该 BYOK 且不标回退', () {
+    final EffectiveModel model = resolveEffectiveModel(
+      account: const AccountFacts(
+        signedIn: true,
+        label: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+      ),
+      registry: const RegistryFacts(
+        configured: true,
+        providerId: 'byok-developer-amd-com-cn',
+        defaultModelId: 'Hy4.1-flash',
+        modelIds: <String>['Hy4.1-flash'],
+      ),
+      observation: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'byok-developer-amd-com-cn',
+        requestedModelId: 'Hy4.1-flash',
+        selectionSource: ModelSelectionSource.userSelected,
+      ),
+    );
+    expect(model.fallback, isFalse);
+
+    final TurnModel turnModel = sessionTurnModelFor(model);
+    expect(turnModel.requestedProviderId, 'byok-developer-amd-com-cn');
+    expect(turnModel.requestedModelId, 'Hy4.1-flash');
+    expect(turnModel.registryFallback, isFalse);
+    expect(turnModel.selectionSource, ModelSelectionSource.userSelected);
+  });
+
   test('账号真正生效的新会话：不标回退', () {
     final EffectiveModel model = resolveEffectiveModel(
       account: const AccountFacts(
@@ -381,6 +413,36 @@ void main() {
       expect(recent.every((SessionSummary item) => item.unread == false), isTrue);
       expect(recent.first.updatedAt.millisecondsSinceEpoch, 1750000000000);
     }
+  });
+
+  test('v2 缺 selectionSource：补写一次，二次加载幂等不再改写', () async {
+    final MemorySessionStore store = MemorySessionStore(
+      jsonEncode(<String, Object?>{
+        'version': 2,
+        'modelObservation': <String, Object?>{
+          'providerId': 'byok-developer-amd-com-cn',
+          'modelId': 'Hy4.1-flash',
+          'requestedProviderId': 'byok-developer-amd-com-cn',
+          'requestedModelId': 'Hy4.1-flash',
+          'observedAt': '2026-08-22T09:00:00.000',
+        },
+        'sessions': <Object?>[],
+      }),
+    );
+    final LocalSessionRepository first = LocalSessionRepository(store: store);
+    final ModelObservation? migrated = await first.lastModel();
+    expect(migrated!.selectionSource, ModelSelectionSource.fallback);
+    final Map<String, Object?> persisted = jsonDecode(store.raw!) as Map<String, Object?>;
+    final Map<String, Object?> rawObservation =
+        Map<String, Object?>.from(persisted['modelObservation']! as Map);
+    expect(rawObservation['selectionSource'], 'fallback');
+    final int writes = store.writes;
+
+    final LocalSessionRepository second = LocalSessionRepository(store: store);
+    final ModelObservation? again = await second.lastModel();
+    expect(again!.selectionSource, ModelSelectionSource.fallback);
+    expect(store.raw, isNotNull);
+    expect(store.writes, writes, reason: '二次加载不得再改写');
   });
 
   test('打开/保存旧会话不得改变全局模型', () async {

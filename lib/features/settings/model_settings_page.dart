@@ -134,9 +134,13 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   /// 用户在模型页显式保存 BYOK：记录选择来源，清除回退提示。
   Future<void> _recordUserByokSelection() async {
     final SessionRepository? repository = widget.sessionRepository;
+    if (repository == null) return;
+    // 必须读保存后的状态：首次配置前 providerId 为空，账号切 BYOK 时仍是旧账号值。
+    await _loadStatus();
+    if (!mounted) return;
     final String providerId = (_status.providerId ?? '').trim();
-    final String modelId = (_defaultModel ?? _status.defaultModelId ?? '').trim();
-    if (repository == null || providerId.isEmpty || modelId.isEmpty) return;
+    final String modelId = ((_status.defaultModelId ?? _defaultModel) ?? '').trim();
+    if (providerId.isEmpty || modelId.isEmpty) return;
     await repository.saveModelObservation(
       ModelObservation(
         providerId: providerId,
@@ -481,8 +485,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
         if (result.state == EngineState.ready) {
           _notice = '已保存并生效：${_models.length} 个模型（默认 $_defaultModel），引擎已就绪$cleanup';
           _noticeError = null;
-          unawaited(_loadStatus());
-          // 显式保存 BYOK = 用户主动选择，回退提示应消失。
+          // 重读保存后的配置并记为「用户主动选择 BYOK」，回退提示应消失。
           unawaited(_recordUserByokSelection());
         } else {
           _notice = null;

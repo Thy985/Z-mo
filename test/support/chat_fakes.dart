@@ -11,8 +11,14 @@ class FakeChatTransportFactory implements ChatTransportFactory {
   final String engineSessionId;
   final FakeChatTransport transport = FakeChatTransport();
   late void Function(ConversationFrame frame) _onFrame;
-  late void Function(Object? error) _onClosed;
+
+  /// 每次 connect 的回调都留档：用于验证迟到的 close/帧不会污染新连接。
+  final List<void Function(ConversationFrame frame)> frameHandlers =
+      <void Function(ConversationFrame frame)>[];
+  final List<void Function(Object? error)> closedHandlers =
+      <void Function(Object? error)>[];
   int connects = 0;
+  bool failConnect = false;
 
   @override
   Future<ChatTransport> connect({
@@ -21,8 +27,10 @@ class FakeChatTransportFactory implements ChatTransportFactory {
     required void Function(Object? error) onClosed,
   }) async {
     connects += 1;
+    if (failConnect) throw StateError('connect failed');
     _onFrame = onFrame;
-    _onClosed = onClosed;
+    frameHandlers.add(onFrame);
+    closedHandlers.add(onClosed);
     transport.engineSessionId = engineSessionId;
     return transport;
   }
@@ -67,7 +75,7 @@ class FakeChatTransportFactory implements ChatTransportFactory {
     emit(<String, Object?>{'kind': 'deltas', 'deltas': deltas});
   }
 
-  void closeConnection([Object? error]) => _onClosed(error);
+  void closeConnection([Object? error]) => closedHandlers.last(error);
 }
 
 class FakeChatTransport implements ChatTransport {
@@ -87,6 +95,7 @@ class FakeChatTransport implements ChatTransport {
   bool failSend = false;
   bool failRetry = false;
   bool staleOnce = false;
+  Completer<void>? retryGate;
   ChatTransportErrorKind retryErrorKind = ChatTransportErrorKind.staleRevision;
   String retryFailure = '重试被拒绝：proto.staleRevision';
   Completer<void>? resolveGate;
@@ -104,6 +113,8 @@ class FakeChatTransport implements ChatTransport {
 
   @override
   Future<void> retry() async {
+    final Completer<void>? gate = retryGate;
+    if (gate != null) await gate.future;
     if (failRetry) throw ChatTransportException(retryFailure, kind: retryErrorKind);
     await sendRetryWithCursor(
       cursor: cursor,

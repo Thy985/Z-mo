@@ -28,7 +28,10 @@ class _FakeEngineBridge implements EngineBridge {
   Future<EngineStatus> refresh() async => _status;
 
   @override
-  Future<void> start() async {}
+  Future<void> start() async {
+    _status = const EngineStatus(state: EngineState.ready, detail: '127.0.0.1:1');
+    _controller.add(_status);
+  }
 
   @override
   Future<void> stop() async {
@@ -80,6 +83,50 @@ class _MutableObservations implements ModelObservationSource {
 
 void main() {
   const MethodChannel byok = MethodChannel('zmo/byok');
+
+  Future<void> pumpSavePage(
+    WidgetTester tester,
+    FakeSessionRepository sessions,
+    AuthStatus status,
+  ) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: sessions,
+      account: AuthAccountFactsSource(backend: _FakeAuthBackend(status)),
+      registry: ByokRegistryFactsSource(),
+    );
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: ModelSettingsPage(
+          engineBridge: _FakeEngineBridge(),
+          authBackend: _FakeAuthBackend(status),
+          sessionRepository: sessions,
+          modelStore: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> fillAndSave(WidgetTester tester) async {
+    await tester.enterText(find.byType(TextField).at(0), 'https://api.example.com/v1');
+    await tester.enterText(find.byType(TextField).at(1), 'sk-test-key');
+    await tester.enterText(find.byType(TextField).at(2), 'Example Provider');
+    await tester.enterText(find.byType(TextField).at(3), 'Hy4.1-flash');
+    await tester.tap(find.text('添加'));
+    await tester.pump();
+    final Finder save = find.text('保存并生效');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    for (int i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+  }
 
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -257,6 +304,105 @@ void main() {
     expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）'), findsNothing);
     expect(find.byKey(const Key('model-fallback')), findsNothing);
     expect(find.text('模型配置：ZCode 账号生效'), findsOneWidget);
+  });
+
+  testWidgets('首次配置 BYOK：按保存后的 provider/model 记录 userSelected', (WidgetTester tester) async {
+    bool saved = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async {
+        switch (call.method) {
+          case 'status':
+            return saved
+                ? <String, Object?>{
+                    'configured': true,
+                    'hasKey': true,
+                    'externalImport': false,
+                    'providerId': 'byok-example-provider',
+                    'defaultModelId': 'Hy4.1-flash',
+                    'modelIds': <String>['Hy4.1-flash'],
+                  }
+                : <String, Object?>{'configured': false};
+          case 'loadKey':
+            return null;
+          case 'writeConfig':
+            saved = true;
+            return <String, Object?>{'path': '/tmp/provider_config.json'};
+          default:
+            return null;
+        }
+      },
+    );
+    final FakeSessionRepository sessions = FakeSessionRepository();
+    await pumpSavePage(
+      tester,
+      sessions,
+      const AuthStatus(state: AuthState.idle, signedIn: true, accountLabel: '星辰远征客'),
+    );
+
+    await fillAndSave(tester);
+
+    expect(saved, isTrue);
+    final ModelObservation? recorded = sessions.lastModelValue;
+    expect(recorded, isNotNull, reason: '保存后必须记录选择来源');
+    expect(recorded!.selectionSource, ModelSelectionSource.userSelected);
+    expect(recorded.providerId, 'byok-example-provider');
+    expect(recorded.modelId, 'Hy4.1-flash');
+  });
+
+  testWidgets('账号切 BYOK：不使用保存前的旧账号 providerId', (WidgetTester tester) async {
+    bool saved = false;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async {
+        switch (call.method) {
+          case 'status':
+            return saved
+                ? <String, Object?>{
+                    'configured': true,
+                    'hasKey': true,
+                    'externalImport': false,
+                    'providerId': 'byok-example-provider',
+                    'defaultModelId': 'Hy4.1-flash',
+                    'modelIds': <String>['Hy4.1-flash'],
+                  }
+                : <String, Object?>{
+                    'configured': false,
+                    'providerId': 'account:zai-start-plan',
+                    'defaultModelId': 'GLM-5.4',
+                  };
+          case 'loadKey':
+            return null;
+          case 'writeConfig':
+            saved = true;
+            return <String, Object?>{'path': '/tmp/provider_config.json'};
+          default:
+            return null;
+        }
+      },
+    );
+    final FakeSessionRepository sessions = FakeSessionRepository();
+    await pumpSavePage(
+      tester,
+      sessions,
+      const AuthStatus(
+        state: AuthState.idle,
+        signedIn: true,
+        accountLabel: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+      ),
+    );
+
+    await fillAndSave(tester);
+
+    final ModelObservation? recorded = sessions.lastModelValue;
+    expect(recorded, isNotNull);
+    expect(recorded!.selectionSource, ModelSelectionSource.userSelected);
+    expect(recorded.providerId, 'byok-example-provider');
+    expect(recorded.requestedProviderId, 'byok-example-provider');
+    expect(recorded.providerId, isNot('account:zai-start-plan'));
   });
 
   testWidgets('无凭据：显示未登录', (WidgetTester tester) async {

@@ -35,6 +35,9 @@ class ChatController extends ChangeNotifier {
   final Duration stopTimeout;
 
   ChatConnectionState connection = ChatConnectionState.offline;
+
+  /// 本轮 ready 是否已触发过自动连接：连续 ready 不重复连、连接失败不风暴。
+  bool _readyHandled = false;
   String? error;
   bool sending = false;
   bool stopping = false;
@@ -115,6 +118,9 @@ class ChatController extends ChangeNotifier {
     _scheduleSave();
   }
 
+  /// 连接代际：旧连接的迟到帧/close 不能影响新一代连接。
+  int _connectGeneration = 0;
+
   Future<void> connect() async {
     if (connection == ChatConnectionState.connecting) return;
     if (engine.status.state != EngineState.ready) {
@@ -123,6 +129,11 @@ class ChatController extends ChangeNotifier {
       _notify();
       return;
     }
+    final int generation = ++_connectGeneration;
+    // 先关旧连接：避免两套订阅同时往同一个 session 写帧。
+    final ChatTransport? previous = _transport;
+    _transport = null;
+    if (previous != null) await previous.close();
     connection = ChatConnectionState.connecting;
     error = null;
     // 重连后重复订阅会先收到权威 snapshot，先清空本地相位，避免沿用旧判断。
@@ -131,9 +142,16 @@ class ChatController extends ChangeNotifier {
     try {
       final ChatTransport transport = await _factory.connect(
         session: session,
-        onFrame: _onFrame,
-        onClosed: _onClosed,
+        onFrame: (ConversationFrame frame) {
+          if (generation == _connectGeneration) _onFrame(frame);
+        },
+        onClosed: (Object? closeError) => _onClosed(generation, closeError),
       );
+      if (generation != _connectGeneration) {
+        // 新一代连接已经开始：这次迟到的 transport 直接丢弃。
+        await transport.close();
+        return;
+      }
       _transport = transport;
       bool recreatedEngineSession = false;
       if (transport.engineSessionId.isNotEmpty &&
@@ -162,6 +180,7 @@ class ChatController extends ChangeNotifier {
       // 引擎会话被重建时一律不发：那是新一轮会话，必须等用户自己输入。
       await _resumePendingSend(replay: !recreatedEngineSession);
     } on Object catch (failure) {
+      if (generation != _connectGeneration) return;
       connection = ChatConnectionState.failed;
       error = '连接引擎失败：$failure';
       _notify();
@@ -209,11 +228,7 @@ class ChatController extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> reconnect() async {
-    await _transport?.close();
-    _transport = null;
-    await connect();
-  }
+  Future<void> reconnect() async => connect();
 
   Future<void> startEngineAndConnect() async {
     error = null;
@@ -356,18 +371,22 @@ class ChatController extends ChangeNotifier {
     retrying = true;
     error = null;
     session.lastError = null;
+    // ACK 之前就可能先到 assistant delta：续写目标必须在 retry 发起前确定。
+    final ChatBlock? merge = _lastAssistantBlock();
+    _retryMergeBlock = merge != null && merge.kind == ChatBlockKind.assistant ? merge : null;
     _notify();
     try {
       // transport 自己持有 TurnCursor；staleRevision 在传输层刷新 snapshot 后重试一次。
       // 继续只允许走 retryTurn：任何失败都不降级成 sendText 重发整条消息。
       await _transport!.retry();
       _awaitingTurn = true;
-      _retryMergeBlock = _lastAssistantBlock();
       _touchUpdatedAt = true;
     } on ChatTransportException catch (failure) {
+      _retryMergeBlock = null;
       error = failure.message;
       session.lastError = null;
     } on Object catch (failure) {
+      _retryMergeBlock = null;
       error = '继续失败：$failure';
     } finally {
       retrying = false;
@@ -448,6 +467,7 @@ class ChatController extends ChangeNotifier {
 
   void _onEngineStatus(EngineStatus status) {
     if (status.state != EngineState.ready) {
+      _readyHandled = false;
       final bool wasActive = session.runState == SessionRunState.running || turnActive;
       _enginePhase = null;
       _settleTurn(
@@ -464,14 +484,18 @@ class ChatController extends ChangeNotifier {
       return;
     }
     // 引擎就绪即自动重连：无论从对话页按钮还是引擎详情弹层启动，订阅时机一致。
+    // 连续 ready 只处理一次；连接失败后要等引擎离开 ready 再试，避免重试风暴。
+    if (_readyHandled) return;
+    _readyHandled = true;
     if (connection != ChatConnectionState.ready &&
         connection != ChatConnectionState.connecting) {
       unawaited(connect());
     }
   }
 
-  void _onClosed(Object? closeError) {
-    if (_disposed) return;
+  void _onClosed(int generation, Object? closeError) {
+    // 旧连接的迟到 close 不得清掉新连接/新状态。
+    if (_disposed || generation != _connectGeneration) return;
     _transport = null;
     connection = ChatConnectionState.offline;
     final bool wasActive = session.runState == SessionRunState.running || turnActive;
@@ -836,16 +860,23 @@ class ChatController extends ChangeNotifier {
     final Object? selection = config['modelSelection'];
     if (selection is Map) _observeRequestedModel(<String, Object?>{'modelSelection': selection});
     final String actualProvider = (provider is String ? provider : session.turnModel.providerId) ?? '';
-    final String? requestedProvider = session.turnModel.requestedProviderId;
+    final String requestedProvider = (session.turnModel.requestedProviderId ?? '').trim();
     if (actualProvider.startsWith('byok')) {
-      // requested 仍指向账号默认 → 这是回退，不是用户主动选 BYOK。
-      final bool explicitByok = (requestedProvider ?? '').startsWith('byok');
-      session.turnModel = session.turnModel.copyWith(
-        registryFallback: !explicitByok,
-        selectionSource: explicitByok
-            ? ModelSelectionSource.userSelected
-            : ModelSelectionSource.fallback,
-      );
+      final bool explicitByok = requestedProvider.startsWith('byok');
+      final bool requestedAccount = requestedProvider.startsWith('account');
+      // 旧回合/缺字段的 config 不能把已有的显式选择降级成回退；
+      // 只有「本回合确实请求了账号默认」才是新的回退事实。
+      final bool lockedUserSelection =
+          session.turnModel.selectionSource == ModelSelectionSource.userSelected &&
+          !requestedAccount;
+      if (!lockedUserSelection) {
+        session.turnModel = session.turnModel.copyWith(
+          registryFallback: !explicitByok,
+          selectionSource: explicitByok
+              ? ModelSelectionSource.userSelected
+              : ModelSelectionSource.fallback,
+        );
+      }
     } else if (actualProvider.startsWith('account')) {
       session.turnModel = session.turnModel.copyWith(
         registryFallback: false,
@@ -891,14 +922,21 @@ class ChatController extends ChangeNotifier {
     final bool accountToByok =
         fromProvider.startsWith('account') && toProvider.startsWith('byok');
     final bool userSelection = origin.contains('userselection') || origin.contains('user');
-    session.turnModel = session.turnModel.copyWith(
-      registryFallback: registryFallback || accountToByok,
-      selectionSource: registryFallback || accountToByok
-          ? ModelSelectionSource.fallback
-          : userSelection
-          ? ModelSelectionSource.userSelected
-          : session.turnModel.selectionSource,
-    );
+    // 旧回合（from 仍是 BYOK）的 transition 不得覆盖用户当前显式选择。
+    final bool lockedUserSelection =
+        session.turnModel.selectionSource == ModelSelectionSource.userSelected &&
+        fromProvider.startsWith('byok') &&
+        !accountToByok;
+    if (!lockedUserSelection) {
+      session.turnModel = session.turnModel.copyWith(
+        registryFallback: registryFallback || accountToByok,
+        selectionSource: registryFallback || accountToByok
+            ? ModelSelectionSource.fallback
+            : userSelection
+            ? ModelSelectionSource.userSelected
+            : session.turnModel.selectionSource,
+      );
+    }
     if (fromTurn) _syncModelObservation();
   }
 
@@ -943,10 +981,14 @@ class ChatController extends ChangeNotifier {
     if (merge.kind != ChatBlockKind.assistant) return null;
     final String incoming = '${row['text'] ?? ''}';
     final String existing = merge.text;
-    if (incoming.startsWith(existing)) {
+    if (incoming == existing || existing.endsWith(incoming)) {
+      // 引擎重复下发同一段（或旧文本已含新后缀）：保留已有内容。
+    } else if (incoming.startsWith(existing)) {
+      // 累计文本：新文本包含旧文本。
       merge.text = incoming;
-    } else if (!existing.endsWith(incoming)) {
-      merge.text = '$existing$incoming';
+    } else {
+      // 完全不同的新回答：替换旧半截，不做拼接。
+      merge.text = incoming;
     }
     merge
       ..rowId = rowId

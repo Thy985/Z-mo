@@ -287,6 +287,14 @@ TurnModel sessionTurnModelFor(EffectiveModel model) {
       selectionSource: ModelSelectionSource.fallback,
     );
   }
+  if (model.source == ModelSource.byok && !model.fallback) {
+    // 当前生效模型就是用户显式选的 BYOK：新会话必须记住这份选择，别再判成回退。
+    return TurnModel(
+      requestedProviderId: model.providerId,
+      requestedModelId: model.modelId,
+      selectionSource: ModelSelectionSource.userSelected,
+    );
+  }
   if (model.source == ModelSource.account && model.accountDefaultModelId != null) {
     return TurnModel(
       requestedProviderId: model.accountProviderId,
