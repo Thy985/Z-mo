@@ -113,7 +113,14 @@ class HomePage extends StatelessWidget {
             TextButton(
               key: const Key('home-all-sessions'),
               onPressed: onOpenDrawer,
-              child: Text('全部 $totalSessions 个 ›'),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text('全部 $totalSessions 个'),
+                  const SizedBox(width: 2),
+                  const Icon(Icons.chevron_right, size: 16),
+                ],
+              ),
             ),
           ],
         ),

@@ -180,6 +180,7 @@ void main() {
 
     expect(find.text('zmo-app'), findsWidgets);
     expect(find.text('4.0 GB 可用'), findsOneWidget);
+    expect(find.text('描述要改的代码，或粘贴报错…'), findsOneWidget);
     expect(find.text('空闲'), findsNWidgets(2));
     expect(tester.widget<InkWell>(find.byKey(const Key('home-send'))).onTap, isNull);
 
@@ -242,7 +243,7 @@ void main() {
     expect(find.text('会话 1'), findsOneWidget);
     expect(find.text('会话 3'), findsOneWidget);
     expect(find.text('会话 4'), findsNothing);
-    expect(find.text('全部 5 个 ›'), findsOneWidget);
+    expect(find.text('全部 5 个'), findsOneWidget);
   });
 
   testWidgets('抽屉无会话时是真空态，并有新会话入口', (WidgetTester tester) async {

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import 'zmo_style.dart';
@@ -55,6 +56,12 @@ abstract final class ZmoTheme {
           scrim: t.scrim,
         );
 
+    // 保留平台默认字体族（Android Roboto），避免 ButtonStyle 直接使用
+    // 无 family 的 TextStyle 时丢失中文回退链。
+    final String? platformFamily = Typography.material2021(platform: defaultTargetPlatform)
+        .black
+        .bodyMedium
+        ?.fontFamily;
     final TextTheme text = TextTheme(
       headlineMedium: ZmoType.display.copyWith(color: t.text),
       headlineSmall: ZmoType.h1.copyWith(color: t.text),
@@ -67,7 +74,7 @@ abstract final class ZmoTheme {
       labelLarge: ZmoType.label.copyWith(color: t.textSecondary, fontSize: 14.5),
       labelMedium: ZmoType.label.copyWith(color: t.textSecondary),
       labelSmall: ZmoType.micro.copyWith(color: t.textTertiary),
-    );
+    ).apply(fontFamily: platformFamily);
 
     return ThemeData(
       useMaterial3: true,
@@ -92,7 +99,7 @@ abstract final class ZmoTheme {
         centerTitle: false,
         toolbarHeight: 56,
         titleSpacing: 0,
-        titleTextStyle: ZmoType.title.copyWith(color: t.text),
+        titleTextStyle: text.titleMedium,
         iconTheme: IconThemeData(color: t.textSecondary, size: 22),
       ),
       iconTheme: IconThemeData(color: t.textSecondary, size: 20),
@@ -120,7 +127,7 @@ abstract final class ZmoTheme {
             return states.contains(WidgetState.disabled) ? t.textTertiary : t.onAccent;
           }),
           textStyle: WidgetStatePropertyAll<TextStyle>(
-            ZmoType.label.copyWith(fontSize: 14.5, fontWeight: FontWeight.w600),
+            text.labelLarge!.copyWith(fontSize: 14.5, fontWeight: FontWeight.w600),
           ),
           shape: WidgetStatePropertyAll<OutlinedBorder>(
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.radiusSm)),
@@ -134,7 +141,7 @@ abstract final class ZmoTheme {
           padding: const WidgetStatePropertyAll<EdgeInsets>(EdgeInsets.symmetric(horizontal: 16)),
           foregroundColor: WidgetStatePropertyAll<Color>(t.text),
           side: WidgetStatePropertyAll<BorderSide>(BorderSide(color: t.lineStrong)),
-          textStyle: WidgetStatePropertyAll<TextStyle>(ZmoType.label.copyWith(fontSize: 14.5)),
+          textStyle: WidgetStatePropertyAll<TextStyle>(text.labelLarge!.copyWith(fontSize: 14.5)),
           shape: WidgetStatePropertyAll<OutlinedBorder>(
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.radiusSm)),
           ),
@@ -145,7 +152,7 @@ abstract final class ZmoTheme {
           minimumSize: const WidgetStatePropertyAll<Size>(Size(0, 44)),
           padding: const WidgetStatePropertyAll<EdgeInsets>(EdgeInsets.symmetric(horizontal: 10)),
           foregroundColor: WidgetStatePropertyAll<Color>(t.textSecondary),
-          textStyle: WidgetStatePropertyAll<TextStyle>(ZmoType.label),
+          textStyle: WidgetStatePropertyAll<TextStyle>(text.labelLarge!.copyWith(fontSize: 13)),
           shape: WidgetStatePropertyAll<OutlinedBorder>(
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.radiusSm)),
           ),
@@ -162,7 +169,7 @@ abstract final class ZmoTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: t.surface,
-        hintStyle: ZmoType.body.copyWith(color: t.textTertiary, fontSize: 15),
+        hintStyle: text.bodyLarge!.copyWith(color: t.textTertiary, fontSize: 15),
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(t.radiusMd),
@@ -205,12 +212,12 @@ abstract final class ZmoTheme {
           borderRadius: BorderRadius.circular(t.radiusLg),
           side: BorderSide(color: t.lineStrong),
         ),
-        titleTextStyle: ZmoType.h2.copyWith(color: t.text),
-        contentTextStyle: ZmoType.body.copyWith(color: t.textSecondary),
+        titleTextStyle: text.titleLarge,
+        contentTextStyle: text.bodyLarge!.copyWith(color: t.textSecondary),
       ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: t.text,
-        contentTextStyle: ZmoType.label.copyWith(color: t.bg),
+        contentTextStyle: text.labelMedium!.copyWith(color: t.bg),
         actionTextColor: t.accent,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(t.radiusXs)),
@@ -218,7 +225,7 @@ abstract final class ZmoTheme {
       progressIndicatorTheme: ProgressIndicatorThemeData(color: t.accent),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(color: t.text, borderRadius: BorderRadius.circular(t.radiusXs)),
-        textStyle: ZmoType.caption.copyWith(color: t.bg),
+        textStyle: text.bodySmall!.copyWith(color: t.bg),
       ),
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: t.accent,

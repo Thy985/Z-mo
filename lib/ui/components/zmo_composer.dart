@@ -84,7 +84,11 @@ class ZmoHeroComposer extends StatelessWidget {
                         ),
                         cursorColor: tokens.accent,
                         decoration: InputDecoration(
-                          hintText: canSend ? '描述要改的代码，或粘贴报错…' : '引擎未就绪，启动后可发送',
+                          hintText: blockedReason != null
+                              ? '引擎未就绪，启动后可发送'
+                              : compact
+                              ? '描述要改的代码…'
+                              : '描述要改的代码，或粘贴报错…',
                           hintStyle: ZmoType.body.copyWith(
                             fontSize: 16.5,
                             height: 1.5,
