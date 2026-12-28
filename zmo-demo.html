@@ -259,6 +259,7 @@ p{margin:0}
 .mgroup-h{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:6px 14px}
 .mrow{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:var(--r-md);width:100%;min-height:56px}
 .mrow:active{background:var(--bg-2)}
+.mrow[aria-checked="true"]{background:var(--accent-soft)}
 .mrow-t{display:flex;flex-direction:column;gap:2px;min-width:0}
 .radio{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--line-2);display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;color:#fff;transition:background var(--m160),border-color var(--m160)}
 [data-theme="dark"] .radio{color:#0D0F13}
@@ -561,6 +562,11 @@ p{margin:0}
 .diff-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .diff-h .mono{font-size:calc(12px * var(--f));color:var(--text-2)}
 
+.empty-acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.msg-att{display:flex;align-items:center;gap:4px;justify-content:flex-end;margin-top:4px}
+.msg-att .i{width:14px;height:14px}
+.resume{display:flex;flex-direction:column;gap:8px;align-items:flex-start;margin:12px 0;padding:12px;border:1px dashed var(--line);border-radius:var(--r-md)}
+
 /* 提示 */
 .toast{
   position:absolute;left:12px;right:12px;bottom:calc(var(--cmp-h) + 12px);z-index:30;
@@ -569,6 +575,8 @@ p{margin:0}
   transform:translateY(12px);opacity:0;pointer-events:none;transition:opacity var(--m160),transform var(--m240);box-shadow:var(--shadow-2);
 }
 .toast.on{opacity:1;transform:translateY(0);pointer-events:auto}
+body.ov-open .toast{bottom:auto;top:calc(env(safe-area-inset-top,0px) + 10px);transform:translateY(-12px)}
+body.ov-open .toast.on{transform:translateY(0)}
 .toast .link{color:inherit;text-decoration:underline;margin-left:auto;font-weight:600}
 .selftest{position:fixed;left:0;bottom:0;max-height:40vh;overflow:auto;background:#000;color:#0f0;font-size:11px;z-index:9999;padding:8px;margin:0;white-space:pre-wrap}
 
@@ -646,6 +654,7 @@ body.con-open .console{transform:translateX(0)}
 <body>
 <svg class="sprite" aria-hidden="true" focusable="false"><defs>
 <symbol id="i-brand" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7.4 8.2h9.2l-9.2 7.6h9.2"/></g></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10.6 12 4l8 6.6V19a1.4 1.4 0 0 1-1.4 1.4H5.4A1.4 1.4 0 0 1 4 19v-8.4z"/><path d="M9.6 20.4v-6.2h4.8v6.2"/></g></symbol>
 <symbol id="i-menu" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></g></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></g></symbol>
 <symbol id="i-user" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8.4" r="3.4"/><path d="M5.6 19c.7-3.5 3.3-5.2 6.4-5.2s5.7 1.7 6.4 5.2"/></g></symbol>
@@ -754,14 +763,14 @@ function fmtTokens(n) { return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/,
 /* ---------- 静态数据 ---------- */
 const WS_PATH = '/storage/emulated/0/ZCode/projects/zmo-app';
 const WS_FILES = [
-  { name: 'lib', type: 'dir', n: 6 },
-  { name: 'test', type: 'dir', n: 3 },
+  { name: 'lib', type: 'dir' },
+  { name: 'test', type: 'dir' },
   { name: 'lib/main.dart', type: 'file', size: '2.1 KB', lines: 74 },
   { name: 'lib/theme.dart', type: 'file', size: '5.4 KB', lines: 168 },
   { name: 'lib/chat_screen.dart', type: 'file', size: '18.2 KB', lines: 486 },
-  { name: 'lib/api_client.dart', type: 'file', size: '7.8 KB', lines: 212, changed: '+18 −6' },
+  { name: 'lib/api_client.dart', type: 'file', size: '7.8 KB', lines: 212, changed: '+7 −3' },
   { name: 'lib/session_store.dart', type: 'file', size: '4.2 KB', lines: 132 },
-  { name: 'test/login_test.dart', type: 'file', size: '3.1 KB', lines: 96, changed: '+24 −0' },
+  { name: 'test/login_test.dart', type: 'file', size: '3.1 KB', lines: 96, changed: '+7 −0' },
   { name: 'test/chat_scroll_test.dart', type: 'file', size: '2.4 KB', lines: 71 },
   { name: 'pubspec.yaml', type: 'file', size: '1.2 KB', lines: 42 },
   { name: 'README.md', type: 'file', size: '3.6 KB', lines: 88 },
@@ -830,15 +839,21 @@ const MODEL_GROUPS = [
   ] }
 ];
 
+const MODEL_GROUPS_BASE = JSON.parse(JSON.stringify(MODEL_GROUPS));
+function resetModels() {
+  MODEL_GROUPS[0].models = JSON.parse(JSON.stringify(MODEL_GROUPS_BASE[0].models));
+  MODEL_GROUPS[1].models = JSON.parse(JSON.stringify(MODEL_GROUPS_BASE[1].models));
+}
+
 /* ---------- 会话种子 ---------- */
 function contentCode() {
   return [
     { k: 'user', text: '修复登录接口 401，先跑一下测试。', at: 0 },
     { k: 'think', text: '先确认失败用例，再检查 token 刷新路径。', steps: ['读取 test/login_test.dart', '运行 flutter test', '定位 401 来自过期 token', '在 api_client 注入 refresh'], open: false },
     { k: 'tool', icon: 'terminal', cmd: 'flutter test test/login_test.dart', status: 'fail', meta: '1 failed · 2.4s' },
-    { k: 'tool', icon: 'file', cmd: '读取 lib/api_client.dart', status: 'ok', meta: '212 行' },
-    { k: 'tool', icon: 'diff', cmd: '编辑 lib/api_client.dart', status: 'ok', meta: '+18 −6' },
-    { k: 'diff', add: 42, del: 6, files: ['lib/api_client.dart', 'test/login_test.dart'] },
+    { k: 'tool', icon: 'file', cmd: '读取 lib/api_client.dart', status: 'ok', meta: '21 行' },
+    { k: 'tool', icon: 'diff', cmd: '编辑 lib/api_client.dart', status: 'ok', meta: '+7 −3' },
+    { k: 'diff', add: 14, del: 3, files: ['lib/api_client.dart', 'test/login_test.dart'] },
     { k: 'tool', icon: 'terminal', cmd: 'flutter test test/login_test.dart', status: 'ok', meta: '12 passed · 2.1s' },
     { k: 'answer', text: '401 的原因是过期 token 被直接透传：\n\n1. ApiClient.refresh 只在 token 为空时抛错，过期 token 仍会发出请求。\n2. 新增 store.isExpired 判断，过期时先 refreshOrThrow。\n3. auth 头补 X-Zmo-Client，便于服务端区分端侧。\n\n测试已从 1 失败变为 12 通过。' },
     { k: 'summary', steps: 12, dur: '1 分 24 秒', tokens: 8200, files: 2 }
@@ -910,7 +925,7 @@ function freshState() {
     sessions: [], chatId: null,
     draft: '', queue: null,
     lastOpen: 0, stack: [],
-    ui: { overlay: null, search: '', filter: 'all', thinkOpen: {}, autoscroll: true, sendMode: 'now', pendingModel: null, attach: [], uploading: null, expanded: {}, confirm: null, menuRow: null, drawerDrag: 0 }
+    ui: { overlay: null, search: '', filter: 'all', thinkOpen: {}, autoscroll: true, sendMode: 'now', pendingModel: null, attach: [], uploading: null, expanded: {}, confirm: null, menuRow: null, drawerDrag: 0, wsDir: '', fileMissing: false }
   };
 }
 let S = freshState();
@@ -924,7 +939,8 @@ function modelById(id) {
 function modelName() { const m = modelById(S.model.current); return m ? m.name : '未配置'; }
 function depthObj() { return DEPTHS.find((d) => d.id === S.model.depth) || DEPTHS[1]; }
 function depthName() { return depthObj().name; }
-function fileCount() { return S.workspace.files.length; }
+function fileCount() { return S.workspace.files.filter((f) => f.type === 'file').length; }
+function dirCount() { return (typeof wsDirNames === 'function') ? wsDirNames().length : S.workspace.files.filter((f) => f.type === 'dir').length; }
 function storageFree() { return Math.max(0, S.storage.totalGB - S.storage.usedGB); }
 function pendingApprovals() { return S.sessions.filter((s) => s.approval && s.approval.status === 'pending'); }
 function turnRunning() { return S.sessions.some((s) => s.turn && s.turn.status === 'running'); }
@@ -941,10 +957,11 @@ function capsuleState() {
 }
 function sendBlocker() {
   if (S.engine.status !== 'running') return '引擎未运行，发送前需启动';
+  if (!S.workspace.inited || !S.workspace.name) return '未选择工作区，发送前需选择目录';
   if (!S.model.current) return '还没有配置模型';
   const free = storageFree();
+  if (free < 0.3) return '只读模式：剩余空间不足 300 MB，禁止写入与发送';
   if (free < 1) return '剩余空间不足 1 GB，已拦截发送';
-  if (free < 0.3) return '存储只读模式下无法发送';
   return '';
 }
 function sortSessions() {
@@ -956,10 +973,11 @@ function recentInterrupted() {
 function homeBanner() {
   const free = storageFree();
   if (S.engine.status === 'failed') return { k: 'danger', icon: 'alert', text: '引擎启动失败：' + (S.engine.reason || '进程异常退出'), act: '查看详情', a: 'openEngine' };
-  if (free < 0.3) return { k: 'danger', icon: 'alert', text: '存储低于 300 MB，已进入只读模式', act: '清理', a: 'goStorage' };
+  if (free < 0.3) return { k: 'danger', icon: 'alert', text: '只读模式：剩余空间不足 300 MB，禁止写入与发送', act: '清理', a: 'goStorage' };
   if (free < 1) return { k: 'danger', icon: 'alert', text: '剩余空间 ' + free.toFixed(1) + ' GB，低于 1 GB，发送已被拦截', act: '清理', a: 'goStorage' };
+  if (!S.workspace.inited || !S.workspace.name) return { k: 'warn', icon: 'folder', text: '还没有选择工作区，发送前需要选择目录', act: '选择', a: 'pickDir' };
   if (!S.model.current) return { k: 'warn', icon: 'cpu', text: '还没有配置模型，发送前需要选择', act: '配置', a: 'openModel' };
-  if (S.engine.status === 'starting') return { k: 'busy', icon: 'refresh', text: '引擎启动中 ' + S.engine.progress + '% · 完成后可继续上次会话', act: '', a: '' };
+  if (S.engine.status === 'starting') return { k: 'busy', icon: 'refresh', text: '引擎启动中 · 完成后可继续上次会话', act: '', a: '' };
   if (free < 2) return { k: 'warn', icon: 'alert', text: '剩余空间 ' + free.toFixed(1) + ' GB，建议清理缓存', act: '清理', a: 'goStorage' };
   return null;
 }
@@ -986,7 +1004,8 @@ function topbarHtml() {
   if (r === 'chat') {
     const s = chatSession();
     return '<div class="tb-l">' + menuBtn() + '</div><div class="tb-title trunc">' + esc(s ? s.title : '新会话') + '</div>' +
-      '<div class="tb-r">' + capsule() + '</div>';
+      '<div class="tb-r">' + capsule() +
+      '<button class="iconbtn tap" data-act="newChat" aria-label="新对话">' + ic('plus') + '</button></div>';
   }
   if (r === 'settings') {
     return '<div class="tb-l">' + menuBtn() + '<h1 class="t-title tb-h">设置</h1></div><div class="tb-r">' + capsule() + '</div>';
@@ -1019,10 +1038,10 @@ function viewIntro() {
       '<div class="ob-point">' + ic('shield') + '<div><b class="t-label">数据不出设备</b><div class="t-cap muted">工作区不离开本机，除模型请求外无上传</div></div></div>' +
     '</div>' +
     '<div class="ob-art">' +
-      '<div class="ob-art-h"><span class="tag accent">diff</span><span class="mono">lib/api_client.dart</span><span class="add mono">+18</span><span class="del mono">−6</span></div>' +
+      '<div class="ob-art-h"><span class="tag accent">diff</span><span class="mono">lib/api_client.dart</span><span class="add mono">+7</span><span class="del mono">−3</span></div>' +
       '<div class="ob-art-row mono">+  if (token == null || store.isExpired(token)) {</div>' +
       '<div class="ob-art-row mono">+    token = await store.refreshOrThrow();</div>' +
-      '<div class="ob-art-f"><span class="t-cap muted">2 个文件 · 42 行新增 · 可复制补丁</span><span class="chip">查看改动</span></div>' +
+      '<div class="ob-art-f"><span class="t-cap muted">2 个文件 · 14 行新增 · 可复制补丁</span><span class="chip">查看改动</span></div>' +
     '</div>' +
     '<div class="ob-foot">' + obStep(1) +
       '<button class="btn primary" data-act="obNext">开始设置</button>' +
@@ -1162,7 +1181,7 @@ function viewHome() {
     main = '<div class="hero hero-cont">' +
       '<div class="hero-k">' + (running ? '<i class="pulse"></i>正在执行' : '继续上次会话') + '</div>' +
       '<div class="t-h2 hero-t">' + esc(focus.title) + '</div>' +
-      '<div class="cont-meta mono">' + (running ? '第 ' + focus.turn.step + ' / ' + focus.turn.steps + ' 步 · ' + esc(focus.turn.dur || '') : '停在第 ' + focus.turn.step + ' 步 · ' + ago(focus.updatedAt)) + '</div>' +
+      '<div class="cont-meta mono">' + (running ? ['第 ' + focus.turn.step + ' / ' + focus.turn.steps + ' 步', focus.turn.dur || ''].filter(Boolean).join(' · ') : '停在第 ' + focus.turn.step + ' 步 · ' + ago(focus.updatedAt)) + '</div>' +
       '<div class="progress"><span style="width:' + pct + '%"></span></div>' +
       '<div class="cont-acts"><button class="btn primary" data-act="openChat" data-id="' + focus.id + '">' + (running ? '查看' : '继续') + '</button>' +
         (running ? '<button class="btn ghost" data-act="stopTurn">停止</button>' : '<button class="btn ghost" data-act="newChat">新会话</button>') + '</div>' +
@@ -1178,23 +1197,32 @@ function viewHome() {
         '<span class="grow"></span>' +
         '<button class="send lg" data-act="sendHome" aria-label="开始" ' + (blocked && !S.draft.trim() ? 'disabled' : '') + '>' + ic('send') + '</button>' +
       '</div>' +
-      '<div class="hero-foot">' + ic('folder') + '<span class="trunc">' + esc(S.workspace.name) + ' · ' + fileCount() + ' 个文件</span>' +
+      '<div class="hero-foot">' + ic('folder') +
+        (S.workspace.name
+          ? '<span class="trunc">' + esc(S.workspace.name) + ' · ' + fileCount() + ' 个文件</span>'
+          : '<button class="link tap" data-act="pickDir">未选择工作区 · 选择目录</button>') +
         '<span class="grow"></span><button class="link tap t-cap" data-act="openCtx">上下文 ' + CTX_READ.length + '</button></div>' +
       (blocked ? '<div class="hero-block t-cap">' + esc(blocked) + '</div>' : '') +
       '</div>';
   }
+  const wsFoot = '<div class="hero-foot home-ws">' + ic('folder') +
+    (S.workspace.name
+      ? '<span class="trunc">' + esc(S.workspace.name) + ' · ' + fileCount() + ' 个文件</span>'
+      : '<button class="link tap" data-act="pickDir">未选择工作区 · 选择目录</button>') + '</div>';
   const empty = !S.sessions.length ? '<div class="empty home-empty"><div class="empty-art">' + ic('spark') + '</div>' +
     '<p class="t-body">还没有会话。描述一件要改的事，或从示例开始。</p>' +
     '<div class="chips">' + ['修复登录 401', '加一个深色主题', '读一遍这个仓库'].map((t) => '<button class="chip tap" data-act="example" data-t="' + esc(t) + '">' + t + '</button>').join('') + '</div></div>' : '';
   return '<section class="home">' +
     (banner ? '<div class="banner ' + banner.k + '">' + ic(banner.icon) + '<span class="t-label">' + esc(banner.text) + '</span>' +
       (banner.act ? '<button class="link tap" data-act="' + banner.a + '">' + banner.act + '</button>' : '') + '</div>' : '') +
-    main + empty +
+(attachmentsHtml() ? '<div class="home-attach">' + attachmentsHtml() + '</div>' : '') +
+    main + ((focus || S.engine.status === 'failed') ? wsFoot : '') + empty +
     (recent ? '<div class="recent"><div class="recent-h"><span class="t-label">最近</span>' +
       '<button class="link tap" data-act="openDrawer">全部 ' + total + ' 个' + ic('chev-r') + '</button></div>' + recent + '</div>'
       : (S.sessions.length ? '<div class="recent"><div class="recent-h"><span class="t-label">最近</span>' +
         '<button class="link tap" data-act="openDrawer">全部 ' + total + ' 个' + ic('chev-r') + '</button></div></div>' : '')) +
-    '<div class="home-tip t-cap muted">' + ic('shield') + '在 ' + esc(S.workspace.name) + ' 内读写 · 发送前可查看上下文</div>' +
+    '<div class="home-tip t-cap muted">' + ic('shield') +
+      (S.workspace.name ? '在 ' + esc(S.workspace.name) + ' 内读写 · 发送前可查看上下文' : '选择目录后，Agent 只在这个目录里读写') + '</div>' +
     '</section>';
 }
 
@@ -1209,6 +1237,7 @@ function toolRow(b) {
 function blockHtml(b, i, s) {
   if (b.k === 'user') {
     return '<div class="msg user"><div class="bubble">' + esc(b.text) + '</div>' +
+      (b.att ? '<div class="msg-att t-cap muted">' + ic('attach') + b.att + ' 个附件</div>' : '') +
       '<div class="msg-meta t-cap muted mono">' + clock(b.at || s.updatedAt) + '</div></div>';
   }
   if (b.k === 'think') {
@@ -1220,8 +1249,9 @@ function blockHtml(b, i, s) {
   if (b.k === 'tool') return toolRow(b);
   if (b.k === 'approval') return approvalHtml(s);
   if (b.k === 'diff') {
+    const st = typeof diffStats === 'function' ? diffStats() : { add: b.add, del: b.del };
     return '<div class="diffcard"><div class="dc-h">' + ic('diff') + '<span class="t-label">' + b.files.length + ' 个文件</span>' +
-      '<span class="add mono">+' + b.add + '</span><span class="del mono">−' + b.del + '</span><span class="grow"></span>' +
+      '<span class="add mono">+' + st.add + '</span><span class="del mono">−' + st.del + '</span><span class="grow"></span>' +
       '<button class="link tap" data-act="openDiff">查看改动</button></div>' +
       '<div class="dc-f">' + b.files.map((f) => '<span class="fchip mono">' + esc(tailPath(f)) + '</span>').join('') + '</div></div>';
   }
@@ -1246,9 +1276,11 @@ function approvalHtml(s) {
     session: ['本会话已允许', '后续同类命令不再询问'],
     denied: ['已拒绝', 'Agent 会改用其他方式或停下']
   };
-  const title = (map[a.status] || map.pending)[0];
-  const note = (map[a.status] || map.pending)[1];
+  const acting = { denied: '正在拒绝…', session: '正在允许本会话…', allowed: '正在允许一次…' };
+  const title = a.status === 'processing' ? (acting[a.picked] || '正在提交确认') : (map[a.status] || map.pending)[0];
+  const note = a.status === 'stale' ? (a.staleReason || map.stale[1]) : (map[a.status] || map.pending)[1];
   const dead = a.status !== 'pending';
+  const busy = (v) => a.status === 'processing' && a.picked === v;
   return '<div class="appr ' + a.status + '" role="group" aria-label="命令确认">' +
     '<div class="appr-h">' + ic(a.status === 'stale' ? 'alert' : 'shield') + '<span class="t-title">' + title + '</span>' +
     (a.status === 'processing' ? '<span class="tag accent">处理中</span>' : '') + '</div>' +
@@ -1256,9 +1288,9 @@ function approvalHtml(s) {
     '<div class="appr-meta t-cap muted">影响范围：' + esc(a.scope) + ' · ' + esc((a.files || []).join('、')) + '</div>' +
     (note ? '<div class="appr-note t-cap">' + note + '</div>' : '') +
     '<div class="appr-acts">' +
-      '<button class="btn danger ghost" data-act="decide" data-v="denied" ' + (dead ? 'disabled' : '') + '>拒绝</button>' +
-      '<button class="btn soft" data-act="decide" data-v="session" ' + (dead ? 'disabled' : '') + '>本会话允许</button>' +
-      '<button class="btn primary" data-act="decide" data-v="allowed" ' + (dead ? 'disabled' : '') + '>' + (a.status === 'processing' ? '<i class="spin"></i>处理中' : '允许一次') + '</button>' +
+      '<button class="btn danger ghost" data-act="decide" data-v="denied" ' + (dead ? 'disabled' : '') + '>' + (busy('denied') ? '<i class="spin"></i>处理中' : '拒绝') + '</button>' +
+      '<button class="btn soft" data-act="decide" data-v="session" ' + (dead ? 'disabled' : '') + '>' + (busy('session') ? '<i class="spin"></i>处理中' : '本会话允许') + '</button>' +
+      '<button class="btn primary" data-act="decide" data-v="allowed" ' + (dead ? 'disabled' : '') + '>' + (busy('allowed') ? '<i class="spin"></i>处理中' : '允许一次') + '</button>' +
     '</div></div>';
 }
 function viewChat() {
@@ -1276,6 +1308,8 @@ function viewChat() {
     (streaming ? '<div class="answer streaming" id="tail" aria-live="polite"></div>' : '') +
     (waiting ? '<div class="typing t-cap muted"><i class="pulse"></i>等待你的确认，确认后继续</div>' : '') +
     (s.turn.status === 'running' && !streaming && !waiting ? '<div class="typing t-cap muted"><i class="pulse"></i>Agent 正在工作…</div>' : '') +
+    (s.turn.status === 'interrupted' ? '<div class="resume"><span class="t-cap muted">上次运行已中断，停在第 ' + s.turn.step + ' 步</span>' +
+      '<button class="btn ghost sm" data-act="resumeTurn">重新开始这一回合</button></div>' : '') +
     '</div><button id="jump" class="jump" data-act="jumpDown" hidden>' + ic('arrow-down') + '回到底部</button></section>';
 }
 function attachmentsHtml() {
@@ -1303,8 +1337,10 @@ function composerHtml() {
   const disabled = !!blocked;
   return '<div class="cmp">' + queueBar() +
     '<div class="cmp-head">' +
-      '<button class="chip tap" data-act="openFiles" aria-label="工作区 ' + esc(S.workspace.name) + '，' + fileCount() + ' 个文件">' +
-        ic('folder') + '<span class="trunc">' + esc(S.workspace.name) + '</span><span class="muted mono">' + fileCount() + '</span></button>' +
+      (S.workspace.name
+        ? '<button class="chip tap" data-act="openFiles" aria-label="工作区 ' + esc(S.workspace.name) + '，' + fileCount() + ' 个文件">' +
+          ic('folder') + '<span class="trunc">' + esc(S.workspace.name) + '</span><span class="muted mono">· ' + fileCount() + '</span></button>'
+        : '<button class="chip tap" data-act="pickDir">' + ic('folder') + '<span>未选择工作区</span></button>') +
       '<button class="chip tap" data-act="openCtx">' + ic('book') + '上下文 ' + CTX_READ.length + '</button>' +
       '<span class="grow"></span>' +
       (s && s.approval && s.approval.status === 'pending' ? '<span class="tag warn">待确认</span>' : '') +
@@ -1353,7 +1389,7 @@ function viewSettings() {
       rowLink('shield', '权限与审批', S.autoApprove ? '自动批准' : '逐次确认', 'settingsPermissions') +
     '</div></div>' +
     '<div class="group"><div class="group-h t-cap">本机</div><div class="card list">' +
-      rowLink('folder', '工作区', S.workspace.name + ' · ' + fileCount() + ' 个文件', 'settingsWorkspace') +
+      rowLink('folder', '工作区', S.workspace.name ? S.workspace.name + ' · ' + fileCount() + ' 个文件' : '未选择工作区', 'settingsWorkspace') +
       rowLink('database', '存储', free.toFixed(1) + ' GB 可用', 'storage', free < 1) +
       rowLink('terminal', '引擎与运行时', eng, 'enginePage', S.engine.status === 'failed') +
       rowLink('alert', '救援与诊断', S.engine.failures >= 2 ? '连续 ' + S.engine.failures + ' 次失败' : '运行正常', 'rescue', S.engine.failures >= 2) +
@@ -1425,6 +1461,12 @@ function viewSettingsPermissions() {
     '</section>';
 }
 function viewSettingsWorkspace() {
+  if (!S.workspace.name) {
+    return '<section class="page">' +
+      '<div class="card pad"><div class="empty sm"><div class="empty-art">' + ic('folder') + '</div>' +
+      '<p class="t-body">未选择工作区</p><p class="t-cap muted">Agent 不会读写任何目录，发送会被拦截。</p>' +
+      '<button class="btn primary" data-act="pickDir">选择目录</button></div></div></section>';
+  }
   return '<section class="page">' +
     '<div class="group"><div class="group-h t-cap">当前工作区</div><div class="card pad">' +
       '<div class="pathbox mono"><span class="trunc">' + esc(S.workspace.path) + '</span></div>' +
@@ -1539,18 +1581,62 @@ function viewRescue() {
 }
 
 /* ---------- 文件与 diff ---------- */
+function wsDirNames() {
+  const set = {};
+  S.workspace.files.forEach((f) => {
+    if (f.type === 'dir') set[f.name] = 1;
+    else { const i = f.name.indexOf('/'); if (i > 0) set[f.name.slice(0, i)] = 1; }
+  });
+  return Object.keys(set);
+}
+function wsChildren(dir) {
+  const files = S.workspace.files.filter((f) => f.type === 'file');
+  const out = [];
+  if (!dir) {
+    wsDirNames().forEach((d) => out.push({ type: 'dir', name: d, n: files.filter((f) => f.name.indexOf(d + '/') === 0).length }));
+    files.filter((f) => f.name.indexOf('/') < 0).forEach((f) => out.push(f));
+  } else {
+    const prefix = dir + '/';
+    files.filter((f) => f.name.indexOf(prefix) === 0).forEach((f) => {
+      const rest = f.name.slice(prefix.length);
+      if (rest.indexOf('/') < 0) out.push(Object.assign({}, f, { label: rest }));
+    });
+  }
+  return out;
+}
 function viewFiles() {
+  if (!S.workspace.name) {
+    return '<section class="page"><div class="empty"><div class="empty-art">' + ic('folder') + '</div>' +
+      '<p class="t-body">未选择工作区</p><p class="t-cap muted">选择目录后，Agent 只会在这个目录里读写。</p>' +
+      '<button class="btn primary" data-act="pickDir">选择目录</button></div></section>';
+  }
   const q = (S.ui.wsQuery || '').toLowerCase();
-  const files = S.workspace.files.filter((f) => !q || f.name.toLowerCase().indexOf(q) >= 0);
+  const dir = S.ui.wsDir || '';
+  let rows, crumbTail;
+  if (q) {
+    rows = S.workspace.files.filter((f) => f.type === 'file' && f.name.toLowerCase().indexOf(q) >= 0)
+      .map((f) => Object.assign({}, f, { label: f.name }));
+    crumbTail = '搜索 “' + esc(S.ui.wsQuery) + '”';
+  } else {
+    rows = wsChildren(dir);
+    crumbTail = dir ? esc(dir) : '根目录';
+  }
   return '<section class="page">' +
     '<div class="searchbox">' + ic('search') + '<input id="wsSearch" type="search" placeholder="搜索文件" aria-label="搜索文件" value="' + esc(S.ui.wsQuery || '') + '"></div>' +
-    '<div class="crumb t-cap mono"><span>' + esc(S.workspace.name) + '</span>' + ic('chev-r') + '<span class="muted">' + (q ? '搜索 “' + esc(S.ui.wsQuery) + '”' : '根目录') + '</span></div>' +
-    (files.length ? '<div class="card list flush">' + files.map((f) => '<button class="row tap" data-act="openFile" data-name="' + esc(f.name) + '">' +
-      '<span class="row-ic">' + ic(f.type === 'dir' ? 'folder' : f.name.endsWith('.dart') ? 'code' : 'file') + '</span>' +
-      '<span class="row-l trunc">' + esc(f.name) + (f.type === 'dir' ? '/<span class="t-cap muted"> ' + f.n + ' 项</span>' : '') + '</span>' +
-      (f.changed ? '<span class="tag accent mono">' + f.changed + '</span>' : '<span class="row-v mono">' + (f.size || '') + '</span>') + ic('chev-r', 'row-c') + '</button>').join('') + '</div>'
-      : '<div class="empty"><div class="empty-art">' + ic('search') + '</div><p class="t-body">没有匹配 “' + esc(S.ui.wsQuery) + '” 的文件</p><button class="btn ghost" data-act="clearSearch">清除搜索</button></div>') +
-    '<p class="t-cap muted page-foot">' + fileCount() + ' 个文件 · 忽略 ' + S.workspace.ignored.length + ' 条规则 · 引擎停止时仍可浏览</p>' +
+    '<div class="crumb t-cap mono"><span>' + esc(S.workspace.name) + '</span>' + ic('chev-r') +
+      (dir && !q ? '<button class="link tap" data-act="openDir" data-d="">根目录</button>' + ic('chev-r') : '') +
+      '<span class="muted">' + crumbTail + '</span></div>' +
+    (rows.length ? '<div class="card list flush">' + rows.map((f) => f.type === 'dir'
+      ? '<button class="row tap" data-act="openDir" data-d="' + esc(f.name) + '">' +
+        '<span class="row-ic">' + ic('folder') + '</span>' +
+        '<span class="row-l trunc">' + esc(f.name) + '/<span class="t-cap muted"> ' + f.n + ' 项</span></span>' + ic('chev-r', 'row-c') + '</button>'
+      : '<button class="row tap" data-act="openFile" data-name="' + esc(f.name) + '">' +
+        '<span class="row-ic">' + ic(f.name.endsWith('.dart') ? 'code' : 'file') + '</span>' +
+        '<span class="row-l trunc">' + esc(f.label || f.name) + '</span>' +
+        (f.changed ? '<span class="tag accent mono">' + f.changed + '</span>' : '<span class="row-v mono">' + (f.size || '') + '</span>') + ic('chev-r', 'row-c') + '</button>').join('') + '</div>'
+      : '<div class="empty"><div class="empty-art">' + ic('search') + '</div><p class="t-body">' + (q ? '没有匹配 “' + esc(S.ui.wsQuery) + '” 的文件' : '这个目录是空的') + '</p>' +
+        (q ? '<button class="btn ghost" data-act="clearSearch">清除搜索</button>' : '') + '</div>') +
+    '<p class="t-cap muted page-foot">' + fileCount() + ' 个文件 · ' + dirCount() + ' 个目录 · 忽略 ' + S.workspace.ignored.length + ' 条规则 · 引擎停止时仍可浏览</p>' +
     '</section>';
 }
 const FILE_CONTENT = {
@@ -1559,16 +1645,32 @@ const FILE_CONTENT = {
   'lib/theme.dart': 'class ZmoColors {\n  static const bg = Color(0xFFF5F6F8);\n  static const surface = Color(0xFFFFFFFF);\n  static const accent = Color(0xFF2F55D4);\n}\n\nThemeData buildTheme(Brightness b) {\n  final dark = b == Brightness.dark;\n  return ThemeData(\n    scaffoldBackgroundColor: dark ? const Color(0xFF0E1013) : ZmoColors.bg,\n    colorScheme: ColorScheme.fromSeed(seedColor: ZmoColors.accent),\n  );\n}'
 };
 function viewFile() {
-  const name = S.ui.fileName || 'lib/api_client.dart';
-  const meta = S.workspace.files.find((f) => f.name === name) || { size: '3.1 KB', lines: 96 };
-  const content = FILE_CONTENT[name] || ('// ' + name + '\n// 预览以只读方式打开，超过 500 行只显示前 500 行。\n\nvoid main() {\n  runApp(const ZmoApp());\n}');
-  const lines = content.split('\n');
+  const name = S.ui.fileName || '';
+  const meta = S.workspace.files.find((f) => f.name === name) || { size: '' };
+  const content = FILE_CONTENT[name];
+  const lines = content ? content.split('\n') : null;
+  if (!lines) {
+    return '<section class="page filepage">' +
+      '<div class="file-h"><span class="fchip mono">' + esc(tailPath(name)) + '</span><span class="t-cap muted mono">' + esc(meta.size || '') + '</span></div>' +
+      '<div class="empty"><div class="empty-art">' + ic('file') + '</div>' +
+      '<p class="t-body">这个文件还没有缓存内容</p><p class="t-cap muted">演示环境只缓存了 3 个文件；真机上会按需读取并显示行号。</p>' +
+      (meta.changed ? '<button class="btn ghost" data-act="openDiff">在改动中查看</button>' : '') +
+      '<button class="btn text" data-act="back">返回文件列表</button></div></section>';
+  }
   return '<section class="page filepage">' +
     '<div class="file-h"><span class="fchip mono">' + esc(tailPath(name)) + '</span><span class="t-cap muted mono">' + meta.size + ' · ' + lines.length + ' 行</span></div>' +
     '<div class="codepanel mono">' + lines.map((l, i) => '<div class="cl"><span class="ln">' + (i + 1) + '</span><span class="ct">' + (esc(l) || ' ') + '</span></div>').join('') + '</div>' +
     (meta.changed ? '<button class="btn ghost" data-act="openDiff">在改动中查看</button>' : '') +
     '<p class="t-cap muted page-foot">只读预览 · 大文件仅显示前 500 行</p>' +
     '</section>';
+}
+function diffFileStats(f) {
+  let add = 0, del = 0;
+  f.hunks.forEach((h) => h.lines.forEach((l) => { if (l.t === 'add') add++; if (l.t === 'del') del++; }));
+  return { add: add, del: del };
+}
+function diffStats() {
+  return DIFF_FILES.reduce((acc, f) => { const x = diffFileStats(f); return { add: acc.add + x.add, del: acc.del + x.del }; }, { add: 0, del: 0 });
 }
 function diffPatch() {
   return DIFF_FILES.map((f) => '--- a/' + f.path + '\n+++ b/' + f.path + '\n' + f.hunks.map((h) => h.h + '\n' + h.lines.map((l) =>
@@ -1579,14 +1681,14 @@ function viewDiff() {
   const file = DIFF_FILES.find((f) => f.path === active) || DIFF_FILES[0];
   return '<section class="page diffpage">' +
     '<div class="fchips">' + DIFF_FILES.map((f) => '<button class="fchip tap ' + (f.path === active ? 'on' : '') + '" data-act="pickDiff" data-p="' + esc(f.path) + '">' +
-      esc(tailPath(f.path)) + ' <span class="add mono">+' + f.add + '</span><span class="del mono">−' + f.del + '</span></button>').join('') + '</div>' +
+      esc(tailPath(f.path)) + ' <span class="add mono">+' + diffFileStats(f).add + '</span><span class="del mono">−' + diffFileStats(f).del + '</span></button>').join('') + '</div>' +
     '<div class="diff-h"><span class="mono trunc">' + esc(file.path) + '</span><button class="link tap" data-act="toggleWrap">' + (S.ui.wrap ? '不换行' : '换行') + '</button></div>' +
     '<div class="codepanel diff ' + (S.ui.wrap ? 'wrap' : '') + '">' + file.hunks.map((h) => '<div class="hunk mono">' + esc(h.h) + '</div>' +
       h.lines.map((l) => '<div class="dl ' + l.t + '"><span class="ln">' + (l.a || '') + '</span><span class="ln">' + (l.b || '') + '</span>' +
         '<span class="sg">' + (l.t === 'add' ? '+' : l.t === 'del' ? '−' : ' ') + '</span><span class="ct">' + (esc(l.x) || ' ') + '</span></div>').join('')).join('') +
     '</div>' +
     '<div class="acts"><button class="btn ghost" data-act="copyPatch">' + ic('copy') + '复制补丁</button><button class="btn primary" data-act="back">返回对话</button></div>' +
-    '<p class="t-cap muted page-foot">统一 diff · 行号来自工作区当前版本 · 共 ' + DIFF_FILES.reduce((n, f) => n + f.add, 0) + ' 行新增</p>' +
+    '<p class="t-cap muted page-foot">统一 diff · 行号来自工作区当前版本 · 共 ' + diffStats().add + ' 行新增 · ' + diffStats().del + ' 行删除</p>' +
     '</section>';
 }
 
@@ -1620,7 +1722,10 @@ function filteredSessions() {
 }
 function drawerGroups() {
   const list = filteredSessions();
-  if (!list.length) return '<div class="empty sm"><div class="empty-art">' + ic('search') + '</div><p class="t-cap muted">没有匹配的会话</p></div>';
+  if (!S.sessions.length) return '<div class="empty sm"><div class="empty-art">' + ic('forum') + '</div><p class="t-cap muted">还没有会话</p>' +
+    '<button class="btn ghost sm" data-act="newChat">新对话</button></div>';
+  if (!list.length) return '<div class="empty sm"><div class="empty-art">' + ic('search') + '</div><p class="t-cap muted">没有匹配的会话</p>' +
+    '<button class="btn ghost sm" data-act="clearDwSearch">清除搜索</button></div>';
   const pinned = list.filter((s) => s.pinned);
   const rest = list.filter((s) => !s.pinned);
   const today = rest.filter((s) => Date.now() - s.updatedAt < DAY);
@@ -1644,7 +1749,8 @@ function drawerHtml() {
       '<div class="dw-filters">' + filters.map(([v, n, c]) => '<button class="fchip tap ' + (S.ui.filter === v ? 'on' : '') + '" data-act="setFilter" data-v="' + v + '">' + n + ' <span class="mono">' + c + '</span></button>').join('') + '</div>' +
       '<button class="btn primary dw-new" data-act="newChat">' + ic('plus') + '新对话</button>' +
       '<div class="dw-list">' + drawerGroups() + '</div>' +
-      '<div class="dw-foot"><button class="dw-set tap" data-act="go" data-r="settings">' + ic('settings') + '设置</button>' +
+      '<div class="dw-foot"><button class="dw-set tap" data-act="go" data-r="home">' + ic('home') + '首页</button>' +
+        '<button class="dw-set tap" data-act="go" data-r="settings">' + ic('settings') + '设置</button>' +
         '<span class="t-cap muted mono">' + storageFree().toFixed(1) + ' GB 可用</span></div>' +
     '</aside>';
 }
@@ -1660,8 +1766,11 @@ function modelSheetHtml() {
   if (m.loading) {
     body = '<div class="sheet-body"><div class="sk h20"></div><div class="sk h14"></div><div class="sk h14"></div><div class="sk h14"></div></div>';
   } else if (m.loadError) {
-    body = '<div class="sheet-body"><div class="empty sm"><div class="empty-art">' + ic('wifi-off') + '</div>' +
-      '<p class="t-body">' + esc(m.loadError) + '</p><button class="btn ghost" data-act="retryModels">重试</button>' +
+    const expired = /过期|登录/.test(m.loadError);
+    body = '<div class="sheet-body"><div class="empty sm"><div class="empty-art">' + ic(expired ? 'key' : 'wifi-off') + '</div>' +
+      '<p class="t-body">' + esc(m.loadError) + '</p>' +
+      '<div class="empty-acts"><button class="btn ghost" data-act="retryModels">重试</button>' +
+      (expired ? '<button class="btn primary" data-act="loginAccount">重新登录 ZCode 账号</button>' : '') + '</div>' +
       (m.cached ? '<p class="t-cap muted">正在使用上次缓存</p>' : '') + '</div></div>';
   } else if (!MODEL_GROUPS.some((g) => g.models.length) && !m.loggedIn) {
     body = '<div class="sheet-body"><div class="empty sm"><div class="empty-art">' + ic('cpu') + '</div>' +
@@ -1768,14 +1877,14 @@ function confirmHtml() {
 </script>
 <script>
 /* ---------- 持久化 ---------- */
-let saveTimer = null, suppressPop = 0, runSeq = 0, toastTimer = null;
+let saveTimer = null, suppressPop = 0, runSeq = 0, toastTimer = null, lastFocusEl = null;
 function snapshot() {
   return {
     v: 1, savedAt: Date.now(),
     theme: S.theme, font: S.font, reduceMotion: S.reduceMotion,
     onboard: S.onboard, device: S.device, runtime: S.runtime,
     engine: { status: S.engine.status, progress: S.engine.progress, port: S.engine.port, release: S.engine.release, startedAt: S.engine.startedAt, failures: S.engine.failures, reason: S.engine.reason, log: S.engine.log.slice(-12) },
-    model: S.model, workspace: { path: S.workspace.path, name: S.workspace.name, branch: S.workspace.branch, inited: S.workspace.inited, ignored: S.workspace.ignored },
+    model: S.model, workspace: { path: S.workspace.path, name: S.workspace.name, branch: S.workspace.branch, inited: S.workspace.inited, ignored: S.workspace.ignored, files: S.workspace.files },
     storage: S.storage, autoApprove: S.autoApprove, sessions: S.sessions, chatId: S.chatId,
     draft: S.draft, queue: S.queue
   };
@@ -1913,9 +2022,18 @@ function navBack() {
 }
 function openOverlay(name) {
   if (S.ui.overlay === name) return;
+  if (!S.ui.overlay) lastFocusEl = document.activeElement;
   S.ui.overlay = name;
   history.pushState({ o: name }, '');
   renderLayer();
+}
+function setBackgroundInert(on) {
+  ['#topbar', '#screen', '#composer'].forEach((sel) => {
+    const el = $(sel);
+    if (!el) return;
+    try { el.inert = on; } catch (e) {}
+    if (on) el.setAttribute('aria-hidden', 'true'); else el.removeAttribute('aria-hidden');
+  });
 }
 function closeOverlay(fromPop) {
   if (!S.ui.overlay) return;
@@ -1923,10 +2041,16 @@ function closeOverlay(fromPop) {
   S.ui.confirm = null;
   renderLayer();
   if (!fromPop) { suppressPop++; history.back(); }
+  const back = lastFocusEl; lastFocusEl = null;
+  setTimeout(() => {
+    if (back && document.contains(back) && typeof back.focus === 'function') { try { back.focus({ preventScroll: true }); } catch (e) {} }
+  }, 0);
 }
 function renderLayer() {
   const l = $('#layer');
   const o = S.ui.overlay;
+  document.body.classList.toggle('ov-open', !!o);
+  setBackgroundInert(!!o);
   if (!o) { l.innerHTML = ''; l.classList.remove('on'); return; }
   let html = '';
   if (o === 'drawer') html = drawerHtml();
@@ -1961,6 +2085,7 @@ function startEngine(opts) {
   if (e.status === 'running') { toast('引擎已在运行'); return; }
   clearInterval(engineTimer);
   e.status = 'starting'; e.progress = 0; e.startedAt = 0; e.reason = '';
+  if (typeof markStale === 'function') markStale('引擎已重启，需要 Agent 重新发起');
   pushLog('engine starting · runtime ' + S.runtime.version);
   render();
   const dur = (opts && opts.fast) ? 650 : 1300;
@@ -1986,7 +2111,7 @@ function stopEngine(silent) {
   setTimeout(() => {
     e.status = 'stopped'; e.progress = 0; e.startedAt = 0;
     pushLog('engine stopped by user');
-    markStale();
+    markStale('引擎已停止，需要 Agent 重新发起');
     interruptTurns('引擎已停止');
     render();
     if (!silent) toast('引擎已停止');
@@ -1997,7 +2122,7 @@ function crashEngine() {
   clearInterval(engineTimer);
   e.status = 'failed'; e.progress = 0; e.failures += 1; e.reason = '进程被系统结束（低内存）';
   pushLog('engine exited · code 137');
-  markStale();
+  markStale('引擎异常退出，需要 Agent 重新发起');
   interruptTurns('引擎异常退出');
   render();
   toast('引擎异常退出，待确认的命令已失效');
@@ -2022,9 +2147,15 @@ function requestStop() {
   stopEngine();
 }
 function doStop() { closeOverlay(); stopEngine(); }
-function markStale() {
+function markStale(reason) {
   let n = 0;
-  S.sessions.forEach((s) => { if (s.approval && s.approval.status === 'pending') { s.approval.status = 'stale'; n++; } });
+  S.sessions.forEach((s) => {
+    if (s.approval && s.approval.status === 'pending') {
+      s.approval.status = 'stale';
+      s.approval.staleReason = reason || '引擎已重启，需要 Agent 重新发起';
+      n++;
+    }
+  });
   if (S.autoApprove) { S.autoApprove = false; }
   return n;
 }
@@ -2062,9 +2193,15 @@ function createSession(text) {
 function openChat(id) {
   const s = S.sessions.find((x) => x.id === id);
   if (!s) return;
-  if (S.route === 'chat') { const cur = chatSession(); if (cur) cur.scroll = $('#screen').scrollTop; }
+  const wasChat = S.route === 'chat';
+  if (wasChat) { const cur = chatSession(); if (cur) cur.scroll = $('#screen').scrollTop; }
   s.unread = 0; S.chatId = id; s.updatedAt = s.updatedAt || Date.now();
   S.ui.freshChat = s.scroll == null;
+  if (wasChat) {
+    if (S.ui.overlay) closeOverlay();
+    render();
+    return;
+  }
   navTo('chat');
 }
 function newChat() {
@@ -2092,9 +2229,12 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function deliver(text) {
   const block = sendBlocker();
   if (block) { toast(block); return false; }
-  let s = chatSession();
+  if (S.ui.attach.some((a) => a.status === 'up')) { toast('附件还在上传，稍后发送'); return false; }
+  const ready = S.ui.attach.filter((a) => a.status === 'ok');
+  let s = (S.route === 'home') ? null : chatSession();
   if (!s) s = createSession(text);
-  s.msgs.push({ k: 'user', text: text, at: Date.now() });
+  s.msgs.push({ k: 'user', text: text, at: Date.now(), att: ready.length || 0 });
+  S.ui.attach = S.ui.attach.filter((a) => a.status !== 'ok');
   s.draft = ''; S.draft = '';
   sessionChanged(s);
   S.ui.freshChat = true;
@@ -2114,7 +2254,7 @@ async function startTurn(s, prompt) {
   addBlock(s, { k: 'think', text: '先读工作区，确认“' + titleFrom(prompt) + '”涉及的文件。', steps: ['读取 lib/api_client.dart', '检索相关调用', '生成改动并跑测试'], open: false });
   s.turn.step = 2; renderTopbar();
   await wait(300); if (!alive(s, runId)) return;
-  addBlock(s, { k: 'tool', icon: 'file', cmd: '读取 lib/api_client.dart', status: 'ok', meta: '212 行' });
+  addBlock(s, { k: 'tool', icon: 'file', cmd: '读取 lib/api_client.dart', status: 'ok', meta: '21 行' });
   await wait(260); if (!alive(s, runId)) return;
   addBlock(s, { k: 'tool', icon: 'search', cmd: 'grep -n "401" lib/', status: 'ok', meta: '4 处' });
   s.turn.step = 4; renderTopbar();
@@ -2129,6 +2269,10 @@ async function startTurn(s, prompt) {
 }
 function alive(s, runId) { return s.turn && s.turn.runId === runId && s.turn.status === 'running' && S.engine.status === 'running'; }
 async function continueAfterApproval(s, runId) {
+  if (S.engine.status !== 'running') {
+    s.turn.status = 'interrupted'; s.turn.waiting = false; s.turn.runId = 0;
+    S.ui.streamingId = null; render(); return;
+  }
   if (!s.turn.runId) s.turn.runId = runId || ++runSeq;
   const rid = s.turn.runId;
   s.turn.waiting = false;
@@ -2158,7 +2302,7 @@ async function continueAfterApproval(s, runId) {
   if (tail) { tail.classList.remove('streaming'); tail.removeAttribute('id'); tail.removeAttribute('aria-live'); }
   const dur = '1 分 ' + (10 + Math.floor(Math.random() * 30)) + ' 秒';
   s.turn.status = 'done'; s.turn.step = 12; s.turn.steps = 12; s.turn.tokens = 6400; s.turn.dur = dur; s.turn.files = 2; s.turn.startedAt = 0;
-  s.preview = '过期 token 未刷新，已补 refreshOrThrow';
+  s.preview = '改动 ' + s.turn.files + ' 个文件 · 测试 12 项通过';
   sessionChanged(s);
   addBlock(s, { k: 'summary', steps: 12, dur: dur, tokens: 6400, files: 2 });
   S.ui.streamingId = null;
@@ -2193,6 +2337,14 @@ function retryTurn() {
   if (!lastUser) return;
   deliver(lastUser.text);
 }
+function resumeTurn() {
+  const s = chatSession(); if (!s) return;
+  const last = s.msgs.filter((m) => m.k === 'user').pop();
+  if (!last) return;
+  s.approval = null;
+  addBlock(s, { k: 'answer', text: '重新开始这一回合。' });
+  startTurn(s, last.text);
+}
 function queueMessage(text) {
   const s = chatSession();
   S.queue = { text: text, sessionId: s ? s.id : null, lost: false };
@@ -2205,11 +2357,12 @@ function decision(v) {
   if (!s || !s.approval) return;
   const a = s.approval;
   if (a.status !== 'pending') { toast(a.status === 'stale' ? '这条确认已失效' : '这条确认已处理'); return; }
-  a.status = 'processing';
+  a.status = 'processing'; a.picked = v;
   render();
   setTimeout(() => {
     if (!s.approval || s.approval.status !== 'processing') return;
     s.approval.status = v;
+    s.approval.picked = null;
     if (v === 'session') S.autoApprove = true;
     if (v === 'denied') {
       s.turn.status = 'done'; s.turn.runId = 0; S.ui.streamingId = null;
@@ -2224,29 +2377,37 @@ function decision(v) {
 
 /* ---------- 附件 ---------- */
 let attachTimer = null;
+function renderAttachArea() {
+  if (S.route === 'chat') { renderComposer(); return; }
+  if (S.route !== 'home') return;
+  const inp = $('#homeInput');
+  const focus = inp && document.activeElement === inp;
+  const pos = focus ? [inp.selectionStart, inp.selectionEnd] : null;
+  renderScreen();
+  if (focus) { const i = $('#homeInput'); if (i) { i.focus(); try { i.setSelectionRange(pos[0], pos[1]); } catch (e) {} } }
+  updateToastPos();
+}
 function addAttachment(kind) {
   if (S.ui.attach.length >= 9) { toast('最多 9 个附件'); return; }
   if (S.ui.attachFailNext) { S.ui.attachFailNext = false; }
   const names = { image: 'IMG_2048.jpg', camera: 'IMG_2049.jpg', file: 'spec-v2.md' };
   const item = { name: names[kind] || 'file.txt', kind: kind, status: 'up', pct: 0 };
   S.ui.attach.push(item);
-  closeOverlay(true); S.ui.overlay = null; renderLayer();
-  if (S.route !== 'chat') { S.ui.overlay = null; }
-  render();
+  closeOverlay(); render();
   clearInterval(attachTimer);
   attachTimer = setInterval(() => {
     const fail = S.ui.forceAttachFail;
     item.pct += 14;
     if (item.pct >= 60 && fail) {
       item.status = 'fail'; clearInterval(attachTimer); S.ui.forceAttachFail = false;
-      renderComposer(); toast('上传失败：网络中断，可重试');
+      renderAttachArea(); toast('上传失败：网络中断，可重试');
       return;
     }
     if (item.pct >= 100) {
-      item.status = 'ok'; item.pct = 100; clearInterval(attachTimer); renderComposer();
+      item.status = 'ok'; item.pct = 100; clearInterval(attachTimer); renderAttachArea();
       return;
     }
-    renderComposer();
+    renderAttachArea();
   }, 120);
 }
 
@@ -2272,6 +2433,15 @@ function pickModel(id) {
       render();
     }, 160);
   } else { render(); }
+}
+function retryModels() {
+  S.model.loadError = ''; S.model.cached = false; S.model.loading = true;
+  if (S.ui.overlay !== 'model') openOverlay('model'); else renderLayer();
+  setTimeout(() => {
+    S.model.loading = false;
+    if (!MODEL_GROUPS.some((g) => g.models.length)) { resetModels(); S.model.loggedIn = true; }
+    renderLayer(); toast('模型列表已恢复');
+  }, 900);
 }
 function applySecond(mode) {
   const wasTheme = S.theme, wasFont = S.font, wasMotion = S.reduceMotion;
@@ -2304,6 +2474,13 @@ function applySecond(mode) {
 }
 
 /* ---------- 启动 ---------- */
+function recoverAfterBoot() {
+  const running = S.sessions.filter((x) => x.turn && x.turn.status === 'running');
+  if (!running.length) return false;
+  interruptTurns('上次运行被系统结束');
+  saveNow();
+  return true;
+}
 function showSplash(text) {
   const b = $('#bootsplash');
   $('#bs-text').textContent = text || '正在恢复上次会话…';
@@ -2342,7 +2519,11 @@ async function boot() {
   } else {
     S.route = 'intro';
   }
+  if (stateParam) {
+    try { const u = new URL(location.href); u.searchParams.delete('state'); history.replaceState(history.state, '', u.pathname + u.search); } catch (e) {}
+  }
   applyTheme();
+  recoverAfterBoot();
   if (!S.onboard.done) {
     hideSplash();
     resumeOnboarding();
@@ -2408,7 +2589,15 @@ const ACT = {
   go: (el) => navTo(el.dataset.r),
   openChat: (el) => openChat(el.dataset.id),
   newChat: () => newChat(),
-  sendHome: () => { const t = ($('#homeInput') || {}).value; if (!t || !t.trim()) { toast('先写一句要改什么'); return; } S.draft = t; if (deliver(t)) {} },
+  sendHome: () => {
+    const el = $('#homeInput');
+    const t = el ? el.value : '';
+    if (!t || !t.trim()) { toast('先写一句要改什么'); return; }
+    S.draft = t;
+    S.chatId = null;
+    S.ui.freshChat = true;
+    deliver(t);
+  },
   sendChat: () => {
     const s = chatSession();
     const el = $('#draft');
@@ -2433,7 +2622,15 @@ const ACT = {
   toggleThink: (el) => { const i = el.dataset.i; S.ui.thinkOpen[i] = !S.ui.thinkOpen[i]; renderScreen(); },
   openDiff: () => navTo('diff'),
   openFiles: () => navTo('files'),
-  openFile: (el) => { S.ui.fileName = el.dataset.name; navTo('file'); },
+  openFile: (el) => {
+    const f = S.workspace.files.find((x) => x.name === el.dataset.name);
+    if (f && f.type === 'dir') { S.ui.wsDir = f.name; S.ui.wsQuery = ''; renderScreen(); return; }
+    S.ui.fileName = el.dataset.name; navTo('file');
+  },
+  openDir: (el) => { S.ui.wsDir = el.dataset.d || ''; S.ui.wsQuery = ''; renderScreen(); },
+  clearDwSearch: () => { S.ui.search = ''; S.ui.filter = 'all'; renderLayer(); },
+  resumeTurn: () => resumeTurn(),
+  retryModels: () => retryModels(),
   pickDiff: (el) => { S.ui.diffFile = el.dataset.p; renderScreen(); },
   toggleWrap: () => { S.ui.wrap = !S.ui.wrap; renderScreen(); },
   copyPatch: () => { copyText(diffPatch(), '补丁已复制'); },
@@ -2454,8 +2651,8 @@ const ACT = {
   setSendMode: (el) => { S.ui.sendMode = el.dataset.v; closeOverlay(); renderComposer(); toast('发送方式：' + sendModeLabel()); },
   dropQueue: () => { S.queue = null; renderComposer(); save(); toast('已撤回排队消息'); },
   rmCtx: (el) => { CTX_READ.splice(Number(el.dataset.i), 1); renderLayer(); renderComposer(); toast('已从本次上下文移除'); },
-  rmAttach: (el) => { S.ui.attach.splice(Number(el.dataset.i), 1); renderComposer(); },
-  retryAttach: (el) => { const a = S.ui.attach[Number(el.dataset.i)]; if (a) { a.status = 'up'; a.pct = 20; renderComposer(); setTimeout(() => { a.status = 'ok'; renderComposer(); }, 500); } },
+  rmAttach: (el) => { S.ui.attach.splice(Number(el.dataset.i), 1); renderAttachArea(); },
+  retryAttach: (el) => { const a = S.ui.attach[Number(el.dataset.i)]; if (a) { a.status = 'up'; a.pct = 20; renderAttachArea(); setTimeout(() => { a.status = 'ok'; renderAttachArea(); }, 500); } },
   addAttach: (el) => addAttachment(el.dataset.k),
   setFilter: (el) => { S.ui.filter = el.dataset.v; renderLayer(); },
   rowMenu: (el) => { S.ui.menuRow = S.ui.menuRow === el.dataset.id ? null : el.dataset.id; renderLayer(); },
@@ -2484,14 +2681,22 @@ const ACT = {
   },
   doPickDir: () => {
     S.workspace.path = '/storage/emulated/0/ZCode/projects/zmo-notes';
-    S.workspace.name = 'zmo-notes'; S.workspace.inited = false;
-    closeOverlay(); save(); renderScreen(); toast('已选择 zmo-notes，等待初始化');
+    S.workspace.name = 'zmo-notes'; S.workspace.inited = true;
+    S.workspace.files = WS_FILES.slice(); S.workspace.ignored = WS_IGNORE.slice();
+    S.ui.wsDir = ''; S.ui.wsQuery = '';
+    closeOverlay(); saveNow(); render(); toast('已选择 zmo-notes');
   },
   finishModel: () => { S.onboard.done = true; S.onboard.skippedModel = false; saveNow(); S.route = 'home'; render(); startEngine(); },
   skipModel: () => { S.onboard.done = true; S.onboard.skippedModel = true; S.model.current = null; saveNow(); S.route = 'home'; render(); startEngine(); toast('已跳过模型配置，发送前会提示'); },
   grantPerm: () => { S.onboard.notifications = 'granted'; save(); stepOnboard(); },
   skipPerm: () => { S.onboard.notifications = 'denied'; save(); stepOnboard(); },
-  loginAccount: () => { S.model.loggedIn = true; S.model.source = 'account'; S.model.current = S.model.current || 'glm-5.4'; save(); closeOverlay(); render(); toast('已登录 ' + S.model.account); },
+  loginAccount: () => {
+    resetModels();
+    S.model.loggedIn = true; S.model.source = 'account';
+    S.model.loadError = ''; S.model.loading = false; S.model.cached = false;
+    S.model.current = S.model.current || 'glm-5.4';
+    saveNow(); closeOverlay(); render(); toast('已登录 ' + S.model.account);
+  },
   logout: () => {
     S.ui.confirm = { title: '退出登录？', body: '模型列表会保留；如无 BYOK 配置，发送前需要重新登录或配置。', ok: '退出', danger: true, act: 'doLogout' };
     S.ui.overlay = 'confirm'; renderLayer();
@@ -2507,7 +2712,14 @@ const ACT = {
     S.ui.confirm = { title: '移除工作区？', body: '有 ' + refs + ' 个会话引用这个目录。移除后这些会话只能查看历史，不能再读写文件。', ok: '移除', danger: true, act: 'doRemoveWs' };
     S.ui.overlay = 'confirm'; renderLayer();
   },
-  doRemoveWs: () => { S.workspace.inited = false; S.workspace.path = ''; closeOverlay(); save(); render(); toast('已移除工作区'); },
+  doRemoveWs: () => {
+    S.workspace.inited = false; S.workspace.path = ''; S.workspace.name = '';
+    S.workspace.files = []; S.workspace.ignored = [];
+    S.ui.wsDir = ''; S.ui.fileName = ''; S.ui.wsQuery = '';
+    closeOverlay(); saveNow(); render();
+    if (S.route === 'settingsWorkspace' || S.route === 'files' || S.route === 'file') navTo('settingsWorkspace');
+    toast('已移除工作区，发送前需重新选择');
+  },
   rebuildRuntime: () => {
     S.ui.confirm = { title: '重建运行时？', body: '将重新解包运行时（约 300 MB），保留会话与工作区。', ok: '重建', act: 'doRebuild' };
     S.ui.overlay = 'confirm'; renderLayer();
@@ -2591,7 +2803,7 @@ function installRuntime(fromRebuild) {
 function initWorkspace() {
   S.workspace.inited = true; S.onboard.step = Math.max(S.onboard.step, 4);
   save(); render();
-  toast('工作区已初始化，找到 12 个文件');
+  toast('工作区已初始化，找到 ' + fileCount() + ' 个文件 · ' + dirCount() + ' 个目录');
 }
 
 /* ---------- 事件绑定 ---------- */
@@ -2708,7 +2920,21 @@ const CACT = {
   urlSecond: () => { location.href = location.pathname + '?state=second-launch'; },
   urlInterrupted: () => { location.href = location.pathname + '?state=second-launch-interrupted'; },
   urlFailed: () => { location.href = location.pathname + '?state=second-launch-failed'; },
-  engineStarting: () => { const e = S.engine; e.status = 'starting'; e.progress = 62; e.failures = 0; markStale(); render(); toast('引擎启动中 62%'); },
+  engineStarting: () => {
+    const e = S.engine; e.status = 'starting'; e.progress = 62; e.failures = 0;
+    markStale('引擎重启中，需要 Agent 重新发起');
+    render(); toast('引擎启动中 62%');
+    clearInterval(engineTimer);
+    engineTimer = setInterval(() => {
+      e.progress = Math.min(100, e.progress + 6);
+      if (e.progress >= 100) {
+        clearInterval(engineTimer);
+        e.status = 'running'; e.progress = 100; e.startedAt = Date.now(); e.failures = 0;
+        pushLog('engine ready · port ' + e.port);
+        render();
+      } else { renderTopbar(); if (S.route === 'home' || S.route === 'chat') renderScreen(); if (S.ui.overlay === 'engine') renderLayer(); }
+    }, 120);
+  },
   engineReady: () => { S.engine.status = 'running'; S.engine.progress = 100; S.engine.failures = 0; S.engine.startedAt = Date.now(); pushLog('engine ready · port ' + S.engine.port); render(); },
   engineCrash: () => crashEngine(),
   engineStop: () => stopEngine(),
@@ -2782,12 +3008,20 @@ function hexOf(el, prop) {
   const v = getComputedStyle(el).getPropertyValue(prop).trim();
   return v;
 }
-async function selfTest() {
+async function selfTestBody() {
   const out = [];
   const P = (ok, name, extra) => out.push((ok ? 'PASS ' : 'FAIL ') + name + (extra ? ' · ' + extra : ''));
   const errs = [];
   window.addEventListener('error', (e) => errs.push(e.message));
   const W = window.innerWidth;
+  const tid = (id) => S.sessions.find((x) => x.id === id);
+  const mkA = () => {
+    const s = chatSession();
+    s.turn = { status: 'running', step: 4, steps: 12, tokens: 0, dur: '', files: 0, runId: 0 };
+    s.approval = { cmd: 'flutter test test/login_test.dart', scope: '本会话工作区', files: ['test/login_test.dart'], status: 'pending', at: Date.now() };
+    render();
+    return s;
+  };
   P(document.documentElement.scrollWidth <= W + 1, 'layout/no-hscroll', 'scrollW=' + document.documentElement.scrollWidth + ' innerWidth=' + W);
   const menu = $('[data-act=openDrawer]');
   const av = $('[data-act="go"][data-r="settings"]');
@@ -2798,7 +3032,6 @@ async function selfTest() {
   P(contrast(t3, bg) >= 4.5, 'contrast/text-3', contrast(t3, bg).toFixed(2) + ':1');
   P(contrast(rootStyle.getPropertyValue('--text').trim(), bg) >= 7, 'contrast/text', contrast(rootStyle.getPropertyValue('--text').trim(), bg).toFixed(2) + ':1');
   P(contrast(rootStyle.getPropertyValue('--accent').trim(), bg) >= 4.5, 'contrast/accent', contrast(rootStyle.getPropertyValue('--accent').trim(), bg).toFixed(2) + ':1');
-  // 触控：抽 6 个控件做 elementFromPoint 扩边检测
   const taps = $$('.phone .chip, .phone .cap, .phone .attach-x, .phone .switch').filter((x) => x.offsetParent !== null).slice(0, 8);
   let small = 0;
   taps.forEach((el) => {
@@ -2810,59 +3043,166 @@ async function selfTest() {
     if (!ok) small++;
   });
   P(small === 0, 'touch/hit-area-44', small + ' 个未达标');
-  // 新任务落会话
-  const before = S.sessions.length;
-  const other = S.sessions[0];
-  const otherTurn = other ? JSON.stringify(other.turn) : '';
-  S.draft = '自检：给发送按钮加加载态';
-  const okSend = deliver(S.draft);
-  P(okSend && S.sessions.length === before + 1, 'flow/new-session-created', 'sessions ' + before + '→' + S.sessions.length);
-  const s = chatSession();
-  P(!!s && s.title !== '新对话' && s.title.length > 0, 'flow/session-title', s ? s.title : 'none');
-  const otherNow = S.sessions.find((x) => x.title === (other ? other.title : ''));
-  P(!other || !otherNow || JSON.stringify(otherNow.turn) === otherTurn, 'flow/no-pollution', '');
-  // 胶囊与焦点
-  await wait(320);
-  const cap = $('.phone .cap');
-  P(!!cap && cap.textContent.indexOf('执行中') >= 0, 'state/capsule-busy', cap ? cap.textContent.trim() : 'none');
-  const d = $('#draft');
-  if (d) { d.focus(); d.value += 'x'; d.dispatchEvent(new Event('input', { bubbles: true })); }
-  await wait(420);
-  P(document.activeElement && document.activeElement.id === 'draft', 'stream/keeps-focus', document.activeElement ? document.activeElement.tagName : 'none');
-  // 审批失效
-  CACT.makeApproval();
-  P(!!(chatSession() && chatSession().approval && chatSession().approval.status === 'pending'), 'approval/pending-created', '');
-  CACT.engineStop();
-  await wait(560);
-  const a = chatSession() && chatSession().approval;
-  P(!!a && a.status === 'stale', 'approval/stale-after-engine-stop', a ? a.status : 'none');
-  const disabled = $$('.appr [data-act=decide]').every((b) => b.disabled);
-  P(disabled, 'approval/buttons-disabled', '');
-  P(pendingApprovals().length === 0, 'approval/count-synced', 'pending=' + pendingApprovals().length);
-  // 抽屉
+
+  /* P0-08 首页发送必须新建会话，且不动旧会话 */
+  navTo('home');
+  openChat('s3');
+  await wait(60);
+  navTo('home');
+  const s3 = tid('s3');
+  const before = { n: S.sessions.length, msgs: s3.msgs.length, turn: JSON.stringify(s3.turn), upd: s3.updatedAt, title: s3.title };
+  const okNew = deliver('自检：从首页新起一个任务');
+  await wait(40);
+  P(okNew && S.sessions.length === before.n + 1, 'p008/new-session', 'sessions ' + before.n + '→' + S.sessions.length);
+  P(S.chatId && S.chatId !== 's3', 'p008/chatid-new', String(S.chatId));
+  P(!!chatSession() && chatSession().title === '自检：从首页新起一个任务', 'p008/title', chatSession() ? chatSession().title : 'none');
+  P(s3.msgs.length === before.msgs && JSON.stringify(s3.turn) === before.turn && s3.updatedAt === before.upd && s3.title === before.title,
+    'p008/old-untouched', 'msgs ' + s3.msgs.length + '/' + before.msgs + ' title=' + s3.title);
+
+  /* P0-09 启动恢复：running → interrupted */
+  await wait(900);
+  const runS = S.sessions.find((x) => x.turn && x.turn.status === 'running');
+  markStale('应用重新启动，需要 Agent 重新发起');
+  const rec = recoverAfterBoot();
+  P(!!runS && rec, 'p009/recover-ran', runS ? runS.id : 'no-running');
+  P(!S.sessions.some((x) => x.turn.status === 'running'), 'p009/no-running-left', '');
+  P(!!runS && runS.turn.status === 'interrupted' && runS.turn.step >= 1, 'p009/interrupted-kept-step', runS ? runS.turn.status + ':' + runS.turn.step : '');
+  navTo('home');
+  const cont = $('.hero-cont');
+  P(!!cont && cont.textContent.indexOf('继续上次会话') >= 0, 'p009/home-resume', cont ? cont.textContent.slice(0, 24) : 'none');
+  P(capsuleState().k === 'idle', 'p009/capsule-idle', capsuleState().k);
+  openChat(runS.id);
+  await wait(40);
+  P(!!$('.resume') && !$('.typing'), 'p009/chat-interrupted', $('.resume') ? 'resume-card' : 'none');
+
+  /* P0-10 对话页抽屉切会话立即刷新（连续 5 次） */
+  const seq = ['s2', 's3', 's1', 's4', 's6'];
+  tid('s2').draft = '草稿A'; tid('s3').draft = '草稿B';
+  let swOk = 0;
+  for (let i = 0; i < seq.length; i++) {
+    const id = seq[i];
+    openChat(id);
+    await wait(40);
+    const s = tid(id);
+    const title = ($('.tb-title') || {}).textContent || '';
+    const draft = ($('#draft') || {}).value;
+    const screenText = $('#screen').textContent;
+    const userLine = (s.msgs.find((m) => m.k === 'user') || { text: '' }).text.slice(0, 8);
+    const ok = S.chatId === id && title === s.title && screenText.indexOf(userLine) >= 0 && draft === (s.draft || '');
+    if (ok) swOk++;
+    P(ok, 'p010/switch-' + (i + 1), id + ' title=' + title.slice(0, 10) + ' draft=' + (draft || '').slice(0, 4));
+  }
+  P(swOk === seq.length, 'p010/switch-5x', swOk + '/5');
+
+  /* P1-15 审批三键分别点击：只有被点键处理中 */
+  S.engine.status = 'stopped'; S.engine.progress = 0;
+  const order = ['denied', 'session', 'allowed'];
+  for (const v of order) {
+    mkA();
+    const btn = $('.appr [data-v="' + v + '"]');
+    if (btn) btn.click();
+    await wait(50);
+    const btns = $$('.appr [data-act=decide]');
+    const busy = btns.filter((b) => b.textContent.indexOf('处理中') >= 0).map((b) => b.dataset.v);
+    const label = $('.appr .t-title') ? $('.appr .t-title').textContent : '';
+    const word = v === 'denied' ? '拒绝' : '允许';
+    P(busy.length === 1 && busy[0] === v, 'p115/picked-' + v, busy.join(','));
+    P(label.indexOf(word) >= 0, 'p115/title-' + v, label);
+    await wait(380);
+  }
+  S.engine.status = 'running'; S.engine.progress = 100;
+
+  /* P1-16 模型失败重试 / Token 过期登录出口 */
+  openOverlay('model');
+  S.model.loading = false; S.model.loadError = '模型列表加载失败：连接超时'; S.model.cached = true; renderLayer();
+  const retry = $('[data-act=retryModels]');
+  P(!!retry, 'p116/retry-exists', '');
+  if (retry) retry.click();
+  P(S.model.loading === true, 'p116/retry-loading', '');
+  await wait(1050);
+  P($$('.sheet .mrow').length > 0, 'p116/retry-restores', $$('.sheet .mrow').length + ' rows');
+  S.model.loggedIn = false; S.model.loadError = '登录已过期，请重新登录（模型列表已保留）'; S.model.loading = false; renderLayer();
+  P(!!$('[data-act=loginAccount]'), 'p116/login-entry', '');
+  S.model.loggedIn = true; S.model.loadError = ''; renderLayer();
+  closeOverlay();
+  await wait(40);
+
+  /* P1-17 目录进子级，不当文件预览 */
+  navTo('files');
+  const dirRow = $('[data-act=openDir]');
+  if (dirRow) dirRow.click();
+  P(S.route === 'files' && !!S.ui.wsDir, 'p117/dir-opens-list', 'dir=' + S.ui.wsDir);
+  P($('.filepage') == null && $('#screen').textContent.indexOf('// ' + S.ui.wsDir) < 0, 'p117/no-fake-file', '');
+  const fileRow = $$('[data-act=openFile]').find((b) => b.dataset.name === 'lib/api_client.dart') || $('[data-act=openFile]');
+  if (fileRow) fileRow.click();
+  P(S.route === 'file', 'p117/file-opens-preview', '');
+  const shownHead = ($('.file-h') || {}).textContent || '';
+  const wantLines = (FILE_CONTENT[S.ui.fileName] || '').split('\n').length;
+  P(shownHead.indexOf(wantLines + ' 行') >= 0, 'p117/line-count-matches', shownHead + ' want=' + wantLines);
+
+  /* P1-18 移除工作区后四处一致 + 发送拦截 + 重选恢复 */
+  ACT.doRemoveWs({ dataset: {} });
+  await wait(40);
+  P(S.workspace.name === '' && S.workspace.files.length === 0, 'p118/cleared', 'name=' + S.workspace.name);
+  P(sendBlocker().indexOf('工作区') >= 0, 'p118/send-blocked', sendBlocker());
+  navTo('home');
+  P(($('.hero-foot') || {}).textContent.indexOf('未选择工作区') >= 0, 'p118/home-copy', ($('.hero-foot') || {}).textContent || '');
+  navTo('settings');
+  render();
+  P($('#screen').textContent.indexOf('未选择工作区') >= 0, 'p118/settings-copy', '');
+  ACT.doPickDir({ dataset: {} });
+  await wait(40);
+  P(S.workspace.name === 'zmo-notes' && S.workspace.files.length > 0, 'p118/reselect-restores', S.workspace.name + '/' + fileCount());
+
+  /* P1-19 首页附件可见、发送后挂到消息 */
+  S.sessions.forEach((x) => { if (x.turn.status === 'running') x.turn.status = 'done'; if (x.turn.status === 'interrupted') x.updatedAt = Date.now() - 40 * MIN; });
+  navTo('home');
+  S.ui.attach = [{ name: 'IMG_2048.jpg', kind: 'image', status: 'ok', pct: 100 }];
+  render();
+  P(!!$('.attachrow'), 'p119/home-attach-visible', '');
+  navTo('settings'); navTo('home');
+  P(!!$('.attachrow'), 'p119/attach-survives-route', '');
+  const hi = $('#homeInput'); if (hi) hi.value = '自检：带附件的消息';
+  ACT.sendHome({});
+  await wait(50);
+  const lastUser = chatSession().msgs.filter((m) => m.k === 'user').pop();
+  P(!!lastUser && lastUser.att === 1, 'p119/message-att-count', lastUser ? String(lastUser.att) : 'none');
+  P(S.ui.attach.length === 0, 'p119/attach-cleared', '');
+  await wait(300);
+
+  /* P1-20 关闭焦点归还 + 背景 inert */
+  navTo('home');
+  const trigger = $('[data-act=openDrawer]');
+  trigger.focus();
+  openOverlay('drawer');
+  P($('#screen').inert === true && $('body').classList.contains('ov-open'), 'p120/background-inert', 'inert=' + $('#screen').inert);
+  closeOverlay();
+  await wait(60);
+  P($('#screen').inert === false && !$('body').classList.contains('ov-open'), 'p120/inert-restored', '');
+  P(document.activeElement === trigger, 'p120/focus-returned', document.activeElement ? document.activeElement.getAttribute('aria-label') : 'none');
+
+  /* 抽屉 / 模型 / 二次启动 / 字号 */
   navTo('home');
   openOverlay('drawer');
   P(!!$('.drawer'), 'drawer/open', '');
   history.back();
-  await wait(120);
+  await wait(140);
   P(!S.ui.overlay, 'drawer/back-closes', 'overlay=' + S.ui.overlay);
-  // 模型弹层
   openOverlay('model');
   const rows = $$('.sheet .mrow');
   if (rows.length > 1) {
     rows[1].click();
     const moved = $$('.sheet .mrow')[1].getAttribute('aria-checked') === 'true';
     P(moved, 'model/selection-feedback', '');
-    await wait(260);
+    P($$('.sheet .mrow')[1].classList.contains('on') || getComputedStyle($$('.sheet .mrow')[1]).backgroundColor !== 'rgba(0, 0, 0, 0)', 'model/selected-bg', getComputedStyle($$('.sheet .mrow')[1]).backgroundColor);
+    await wait(280);
     P(S.ui.overlay !== 'model', 'model/sheet-closes', 'overlay=' + S.ui.overlay);
   } else P(false, 'model/rows', 'no rows');
-  // 二次启动
   applySecond('second-launch-interrupted');
-  markStale();
+  markStale('应用重新启动，需要 Agent 重新发起');
   P(S.route === 'home' && S.sessions.length >= 6, 'boot/second-launch', 'sessions=' + S.sessions.length);
   P(S.sessions[0].approval.status === 'stale', 'boot/approval-stale', S.sessions[0].approval.status);
   P(S.autoApprove === false, 'boot/auto-approve-reset', '');
-  // 字号 1.3
   S.font = 1.3; applyTheme();
   P(document.documentElement.scrollWidth <= W + 1, 'font/1.3-no-overflow', 'scrollW=' + document.documentElement.scrollWidth);
   S.font = 1; applyTheme();
@@ -2874,6 +3214,18 @@ async function selfTest() {
   document.title = (fail ? 'SELFTEST FAIL ' + fail : 'SELFTEST PASS') + ' @' + W;
   window.__testResults = out;
   console.log(out.join('\n'));
+}
+
+async function selfTest() {
+  try { await selfTestBody(); }
+  catch (e) {
+    const pre = $('#selftest');
+    pre.hidden = false;
+    pre.textContent = 'SELFTEST CRASH\n' + e.message + '\n' + (e.stack || '');
+    document.title = 'SELFTEST CRASH';
+    window.__testResults = ['FAIL crash · ' + e.message];
+    console.error(e);
+  }
 }
 
 /* ---------- 启动 ---------- */
