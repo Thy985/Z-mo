@@ -103,6 +103,10 @@ class L2ChatTransportFactory implements ChatTransportFactory {
         sessionId: sessionId,
         tracker: tracker,
         onLog: onLog,
+        resync: () => client.subscribeConversation(
+          workspace: workspace,
+          sessionId: sessionId,
+        ),
       );
     } on Object {
       await client.close();
@@ -137,6 +141,7 @@ class _L2ChatTransport implements ChatTransport {
     required this.sessionId,
     required this.tracker,
     this.onLog,
+    this.resync,
   });
 
   final L2RpcClient client;
@@ -144,6 +149,9 @@ class _L2ChatTransport implements ChatTransport {
   String sessionId;
   final void Function(String line)? onLog;
   final ConversationRevisionTracker tracker;
+
+  /// 重新订阅会话以刷新 snapshot 的 revision/logEpoch（CAS 过期时使用）。
+  final Future<void> Function()? resync;
 
   @override
   String get engineSessionId => sessionId;
@@ -166,38 +174,22 @@ class _L2ChatTransport implements ChatTransport {
 
   @override
   Future<void> retry({required int rowId, required String entityId}) async {
-    final int? baseRevision = tracker.revision;
-    final String? baseLogEpoch = tracker.logEpoch;
-    // 官方 schema：retryTurn 属 ROW_TARGETING_COMMANDS，CAS 信封必须同时带
-    // baseRevision（number）与 baseLogEpoch（string），缺一即 proto.invalidPayload。
-    if (baseRevision == null || baseLogEpoch == null) {
-      throw ChatTransportException('会话快照尚未同步，稍后再试');
-    }
-    final Map<String, Object?> envelope = buildRetryEnvelope(
-      commandId: 'cmd_${DateTime.now().microsecondsSinceEpoch}',
-      clientId: client.clientId,
-      sessionId: sessionId,
-      rowId: rowId,
-      entityId: entityId,
-      baseRevision: baseRevision,
-      baseLogEpoch: baseLogEpoch,
+    await sendRetryWithCasRefresh(
+      tracker: tracker,
+      resync: resync,
+      send: (int revision, String epoch) => client.sendCommand(
+        workspace: workspace,
+        envelope: buildRetryEnvelope(
+          commandId: 'cmd_${DateTime.now().microsecondsSinceEpoch}',
+          clientId: client.clientId,
+          sessionId: sessionId,
+          rowId: rowId,
+          entityId: entityId,
+          baseRevision: revision,
+          baseLogEpoch: epoch,
+        ),
+      ),
     );
-    final Map<String, Object?> ack = await client.sendCommand(
-      workspace: workspace,
-      envelope: envelope,
-    );
-    final String status = '${ack['status'] ?? ''}'.toLowerCase();
-    if (status.isNotEmpty && !status.contains('accept') && !status.contains('duplicate')) {
-      throw ChatTransportException('重试被拒绝：${_ackDetail(ack)}');
-    }
-  }
-
-  static String _ackDetail(Map<String, Object?> ack) {
-    final Object? error = ack['error'];
-    if (error is Map) {
-      return '${error['message'] ?? error['code'] ?? error}';
-    }
-    return '${ack['reasonCode'] ?? ack['reason'] ?? ack['message'] ?? ack['status']}';
   }
 
   @override
@@ -275,3 +267,45 @@ Map<String, Object?> buildRetryEnvelope({
   'baseLogEpoch': baseLogEpoch,
   'issuedAt': DateTime.now().millisecondsSinceEpoch,
 };
+
+/// 发送 CAS 重试；遇到 `proto.staleRevision` 时先刷新 snapshot 再自动重试一次。
+Future<void> sendRetryWithCasRefresh({
+  required ConversationRevisionTracker tracker,
+  required Future<Map<String, Object?>> Function(int revision, String logEpoch) send,
+  Future<void> Function()? resync,
+}) async {
+  for (int attempt = 0; attempt < 2; attempt++) {
+    final int? revision = tracker.revision;
+    final String? epoch = tracker.logEpoch;
+    // 官方 schema：retryTurn 属 ROW_TARGETING_COMMANDS，CAS 信封必须同时带
+    // baseRevision（number）与 baseLogEpoch（string），缺一即 proto.invalidPayload。
+    if (revision == null || epoch == null) {
+      throw ChatTransportException('会话快照尚未同步，稍后再试');
+    }
+    final Map<String, Object?> ack = await send(revision, epoch);
+    final String status = '${ack['status'] ?? ''}'.toLowerCase();
+    final bool accepted =
+        status.isEmpty || status.contains('accept') || status.contains('duplicate');
+    if (accepted) return;
+
+    final String reason = ackReason(ack);
+    final bool stale = reason.toLowerCase().contains('stalerevision');
+    if (stale && attempt == 0 && resync != null) {
+      await resync();
+      // 只有拿到新的 revision/logEpoch 才允许重试一次；否则保持失败，避免死循环。
+      if (tracker.ready && (tracker.revision != revision || tracker.logEpoch != epoch)) {
+        continue;
+      }
+    }
+    throw ChatTransportException('重试被拒绝：$reason');
+  }
+}
+
+/// 从 ack 中提取 reasonCode/错误信息（供重试与错误提示复用）。
+String ackReason(Map<String, Object?> ack) {
+  final Object? error = ack['error'];
+  if (error is Map) {
+    return '${error['message'] ?? error['code'] ?? error}';
+  }
+  return '${ack['reasonCode'] ?? ack['reason'] ?? ack['message'] ?? ack['status']}';
+}

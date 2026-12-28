@@ -559,6 +559,28 @@ void main() {
     controller.dispose();
   });
 
+  test('重连只保留中断态，不自动继续/重发', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    await controller.sendText('写个函数');
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '写个函数'), assistantRow(1, '一半')],
+      phase: 'running',
+    );
+    expect(result.factory.transport.sent, <String>['写个函数']);
+
+    result.factory.transport.sent.clear();
+    await controller.reconnect();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(
+      result.factory.transport.sent,
+      isEmpty,
+      reason: '重连不得自动重发用户消息（自动续跑只能来自服务端回放）',
+    );
+    controller.dispose();
+  });
+
   test('引擎重启并重连成功后清掉「引擎已停止」残留提示', () async {
     final result = await _pumpController();
     final ChatController controller = result.controller;

@@ -177,6 +177,46 @@ void main() {
     expect(loaded.registryFallback, isTrue);
   });
 
+  test('旧数据迁移：BYOK 实际模型回填 registryFallback（会话与全局）', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final DateTime now = DateTime.now();
+    await store.write(
+      jsonEncode(<String, Object?>{
+        'version': 1,
+        'lastModel': <String, Object?>{
+          'providerId': 'byok-developer-amd-com-cn',
+          'modelId': 'Hy4.1-flash',
+        },
+        'sessions': <Object?>[
+          <String, Object?>{
+            'id': 'legacy-turn',
+            'title': '旧会话',
+            'createdAt': now.millisecondsSinceEpoch,
+            'updatedAt': now.millisecondsSinceEpoch,
+            'actualProviderId': 'byok-developer-amd-com-cn',
+            'actualModelId': 'Hy4.1-flash',
+            'blocks': <Object?>[
+              <String, Object?>{
+                'id': 'u1',
+                'kind': 'user',
+                'text': '你好',
+                'status': 'complete',
+                'createdAt': now.millisecondsSinceEpoch,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    final LocalSessionRepository reopened = LocalSessionRepository(store: store);
+    final LastModelRecord? last = await reopened.lastModel();
+    expect(last!.registryFallback, isTrue, reason: '账号已登录且实际为 BYOK 视为回退');
+    final ChatSession session = (await reopened.list()).single;
+    expect(session.registryFallback, isTrue);
+    expect(session.modelFallbackDetected, isTrue);
+  });
+
   test('损坏 JSON 不崩溃，按无会话处理', () async {
     final MemorySessionStore store = MemorySessionStore('{not-json');
     final LocalSessionRepository repository = LocalSessionRepository(store: store);

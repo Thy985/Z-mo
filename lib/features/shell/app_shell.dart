@@ -65,6 +65,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late EngineStatus _status = _engine.status;
   StreamSubscription<EngineStatus>? _subscription;
   late EffectiveModel _modelDisplay;
+  Timer? _modelRefreshTimer;
   String? _workspacePath;
   int? _availableBytes;
   List<SessionSummary> _recentSessions = const <SessionSummary>[];
@@ -74,6 +75,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     super.initState();
     _modelDisplay = seedEffectiveModel(widget.initialLastModel);
     WidgetsBinding.instance.addObserver(this);
+    // 账号/BYOK 通道可能比首帧晚就绪：周期性刷新全局模型与回退提示，避免稳定态永远缺失。
+    _modelRefreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (mounted) unawaited(_loadModelSummary());
+    });
     _draft.addListener(_onDraftChanged);
     _subscription = _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _status = status);
@@ -88,6 +93,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _modelRefreshTimer?.cancel();
     _subscription?.cancel();
     _draft.removeListener(_onDraftChanged);
     _draft.dispose();
@@ -168,6 +174,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       }
       final List<SessionSummary> sessions = await _sessions.recent(limit: 50);
       if (mounted) setState(() => _recentSessions = sessions);
+      unawaited(_loadModelSummary());
     } on Object {
       if (mounted) setState(() => _recentSessions = const <SessionSummary>[]);
     }

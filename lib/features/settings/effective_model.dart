@@ -153,10 +153,13 @@ EffectiveModel resolveEffectiveModel({
         signedIn && requestedAccount && requestedModel != null && requestedModel != actualModel;
     // 账号已登录但实际回合落在 BYOK：账号未生效。这里不依赖 BYOK 状态读取，
     // 否则读不到配置时提示条会静默消失（真机稳定态缺提示条的根因）。
+    // 旧数据没有 provider 时，只要实际模型不是账号默认模型，同样判定账号未生效。
+    final bool signedInByok =
+        signedIn && (source == ModelSource.byok || (actualProvider == null && accountModel != null));
     final bool fallback =
         fallbackReported ||
         accountMismatch ||
-        (signedIn && source == ModelSource.byok && !requestedByok);
+        (signedInByok && !requestedByok && (source != ModelSource.account));
     return EffectiveModel(
       providerId: actualProvider ?? (source == ModelSource.byok ? byokProvider : null),
       modelId: actualModel,
@@ -254,6 +257,9 @@ String? _trim(String? value) {
   return text.isEmpty ? null : text;
 }
 
+/// 最近一次确认已登录的账号状态：冷启动竞态下不让提示条闪没。
+AuthStatus? _lastSignedInAccount;
+
 /// 读取账号/BYOK 状态，并结合真实回合元数据裁决生效模型。
 ///
 /// 显式传入的回合元数据优先；没有时回看最近一条带模型元数据的本地会话。
@@ -270,9 +276,16 @@ Future<EffectiveModel> loadEffectiveModel({
   AuthStatus? account;
   ByokStatus? byok;
   try {
-    account = await (authBackend ?? AuthChannel()).status();
+    final AuthStatus status = await (authBackend ?? AuthChannel()).status();
+    // 冷启动时账号通道可能比首帧晚就绪：缓存已登录事实，避免提示条因一次空读而消失。
+    if (status.signedIn || status.accountError.trim().isNotEmpty) {
+      _lastSignedInAccount = status;
+      account = status;
+    } else {
+      account = _lastSignedInAccount ?? status;
+    }
   } on Object {
-    // 账号通道不存在（桌面/测试）时按无账号处理，仍可用 BYOK。
+    account = _lastSignedInAccount;
   }
   try {
     byok = await (byokChannel ?? ByokChannel()).status();

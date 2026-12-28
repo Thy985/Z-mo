@@ -42,15 +42,87 @@ void main() {
     expect(tracker.ready, isTrue);
   });
 
-  test('非 snapshot 帧不覆盖已有 revision/logEpoch', () {
+  test('proto.staleRevision：刷新 snapshot 后自动重试一次', () async {
     final ConversationRevisionTracker tracker = ConversationRevisionTracker();
     tracker.observe(<String, Object?>{
       'kind': 'snapshot',
-      'snapshot': <String, Object?>{'revision': 4, 'logEpoch': 'epoch-x'},
+      'snapshot': <String, Object?>{'revision': 3, 'logEpoch': 'epoch-a'},
     });
-    tracker.observe(<String, Object?>{'kind': 'deltas', 'deltas': <Object?>[]});
+    final List<int> revisions = <int>[];
+    int calls = 0;
 
-    expect(tracker.revision, 4);
-    expect(tracker.logEpoch, 'epoch-x');
+    await sendRetryWithCasRefresh(
+      tracker: tracker,
+      resync: () async {
+        tracker.observe(<String, Object?>{
+          'kind': 'snapshot',
+          'snapshot': <String, Object?>{'revision': 4, 'logEpoch': 'epoch-b'},
+        });
+      },
+      send: (int revision, String epoch) async {
+        calls += 1;
+        revisions.add(revision);
+        return calls == 1
+            ? <String, Object?>{'status': 'rejected', 'reasonCode': 'proto.staleRevision'}
+            : <String, Object?>{'status': 'accepted'};
+      },
+    );
+
+    expect(calls, 2);
+    expect(revisions, <int>[3, 4], reason: '刷新后必须用新 revision 重发');
+  });
+
+  test('staleRevision 刷新后仍被拒：只重试一次并失败', () async {
+    final ConversationRevisionTracker tracker = ConversationRevisionTracker();
+    tracker.observe(<String, Object?>{
+      'kind': 'snapshot',
+      'snapshot': <String, Object?>{'revision': 1, 'logEpoch': 'epoch-a'},
+    });
+    int calls = 0;
+    int resyncs = 0;
+
+    await expectLater(
+      sendRetryWithCasRefresh(
+        tracker: tracker,
+        resync: () async {
+          resyncs += 1;
+          tracker.observe(<String, Object?>{
+            'kind': 'snapshot',
+            'snapshot': <String, Object?>{'revision': 2, 'logEpoch': 'epoch-b'},
+          });
+        },
+        send: (int revision, String epoch) async {
+          calls += 1;
+          return <String, Object?>{'status': 'rejected', 'reasonCode': 'proto.staleRevision'};
+        },
+      ),
+      throwsA(isA<ChatTransportException>()),
+    );
+    expect(calls, 2);
+    expect(resyncs, 1);
+  });
+
+  test('非 staleRevision 的拒绝不刷新、不重试', () async {
+    final ConversationRevisionTracker tracker = ConversationRevisionTracker();
+    tracker.observe(<String, Object?>{
+      'kind': 'snapshot',
+      'snapshot': <String, Object?>{'revision': 1, 'logEpoch': 'epoch-a'},
+    });
+    int calls = 0;
+    int resyncs = 0;
+
+    await expectLater(
+      sendRetryWithCasRefresh(
+        tracker: tracker,
+        resync: () async => resyncs += 1,
+        send: (int revision, String epoch) async {
+          calls += 1;
+          return <String, Object?>{'status': 'rejected', 'reasonCode': 'proto.invalidPayload'};
+        },
+      ),
+      throwsA(isA<ChatTransportException>()),
+    );
+    expect(calls, 1);
+    expect(resyncs, 0);
   });
 }

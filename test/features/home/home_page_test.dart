@@ -148,10 +148,10 @@ void main() {
         'accountActive': true,
       },
     );
-    // BYOK 状态读取失败/未配置时也必须凭实际回合判定回退，不能静默。
+    // 模拟 BYOK 配置读取失败：仍必须凭实际回合判定回退，不能静默。
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       byok,
-      (MethodCall call) async => <String, Object?>{'configured': false},
+      (MethodCall call) async => throw PlatformException(code: 'byok_failed'),
     );
     final DateTime now = DateTime.now();
     await pumpHome(

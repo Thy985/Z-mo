@@ -144,9 +144,29 @@ class LocalSessionRepository implements SessionRepository {
   @override
   Future<void> saveLastModel(LastModelRecord record) async {
     await _ensureLoaded();
-    if (!record.hasModel || _lastModel == record) return;
-    _lastModel = record;
+    final LastModelRecord next = _withLegacyFallback(record);
+    if (!next.hasModel || _lastModel == next) return;
+    _lastModel = next;
     await _persist();
+  }
+
+  /// 旧数据迁移：实际跑在 BYOK、请求的不是 BYOK，即账号选择未生效。
+  static bool _legacyFallback(String? providerId, String? requestedProviderId) {
+    final String provider = (providerId ?? '').trim().toLowerCase();
+    final String requested = (requestedProviderId ?? '').trim().toLowerCase();
+    return provider.startsWith('byok') && !requested.startsWith('byok');
+  }
+
+  static LastModelRecord _withLegacyFallback(LastModelRecord record) {
+    if (record.registryFallback) return record;
+    if (!_legacyFallback(record.providerId, record.requestedProviderId)) return record;
+    return LastModelRecord(
+      providerId: record.providerId,
+      modelId: record.modelId,
+      requestedProviderId: record.requestedProviderId,
+      requestedModelId: record.requestedModelId,
+      registryFallback: true,
+    );
   }
 
   @override
@@ -221,12 +241,21 @@ class LocalSessionRepository implements SessionRepository {
           for (final Object? item in list) {
             if (item is! Map) continue;
             final ChatSession? session = ChatSession.fromMap(Map<Object?, Object?>.from(item));
-            if (session != null) _sessions.add(session);
+            if (session != null) {
+              if (!session.registryFallback &&
+                  _legacyFallback(session.actualProviderId, session.requestedProviderId)) {
+                session.registryFallback = true;
+              }
+              _sessions.add(session);
+            }
           }
         }
         final Object? rawLast = decoded is Map ? decoded['lastModel'] : null;
         if (rawLast is Map) {
-          _lastModel = LastModelRecord.fromMap(Map<Object?, Object?>.from(rawLast));
+          final LastModelRecord? record = LastModelRecord.fromMap(
+            Map<Object?, Object?>.from(rawLast),
+          );
+          if (record != null) _lastModel = _withLegacyFallback(record);
         }
       }
       // 零消息会话（含旧版本遗留的「新会话」）迁移时无条件清理，抽屉不留空条目。
