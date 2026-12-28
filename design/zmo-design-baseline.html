@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Z-mo 设计基线 v1.4 · Tokens / 组件 / 页面稿</title>
+<title>Z-mo 设计基线 v1.5 · Tokens / 组件 / 页面稿</title>
 <style>
 :root{
   --paper:#F6F5F1; --card:#FFFFFF; --ink:#15171B; --ink-2:#4E555F; --ink-3:#7B828C;
@@ -85,16 +85,16 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
   <div class="top-in">
     <div>
       <div class="brand"><div class="mark">Z</div><div>
-        <h1>Z-mo 设计基线 v1.4</h1>
+        <h1>Z-mo 设计基线 v1.5</h1>
         <div class="sub">ZCode Android 本机版 · Tokens / 组件 / 页面稿 / 二次启动与工作区</div>
       </div></div>
     </div>
-    <div class="meta">v1.4 · 2026-12-28<br>配套预览：内嵌 zmo-demo.html<br>口径：390dp 基准，360–460 自适应</div>
+    <div class="meta">v1.5 · 2026-12-28<br>配套预览：内嵌 zmo-demo.html<br>口径：390dp 基准，360–460 自适应</div>
   </div>
 </header>
 
 <nav class="toc"><div class="toc-in">
-  <a href="#changes">v1.4 变更</a>
+  <a href="#changes">v1.5 变更</a>
   <a href="#position">设计定位</a>
   <a href="#tokens">Tokens</a>
   <a href="#components">组件</a>
@@ -107,8 +107,8 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
 <div class="wrap">
 
 <section id="changes">
-  <h2><span class="n">00</span>v1.4 变更摘要</h2>
-  <p class="lead">v1.4 修完复评的 P0-11 排队投错会话、P0-12 停止后审批复活，以及阻断级 P1-23 BYOK（跨源确认、配置表单、测试/保存、未配置禁用）；并修首页发送模式、种子会话区分、每步落盘、首帧主题等。逐条对照见 <code>zmo-design-baseline.md</code> §10 的 v1.4 表。</p>
+  <h2><span class="n">00</span>v1.5 变更摘要</h2>
+  <p class="lead">v1.5 修完 P0-13 回答正文丢失（回答作为消息落库，刷新/切会话/二次启动可见，流式中重绘不截断），以及 P1-24 BYOK 草稿覆盖已保存配置、P1-25 diff 未按会话过滤；并修弹层退场、归档排队、启动进度同值等。逐条对照见 <code>zmo-design-baseline.md</code> §10 的 v1.5 表。</p>
   <p class="lead">针对第一轮评审的 7 个 P0 与 P1 清单，本轮把“演示看起来对”改成“行为也对”。基线与 demo 同步修改，页面稿直接内嵌 demo 的真实状态。</p>
   <div class="grid cols-3" style="margin-top:14px">
     <div class="card"><h4>二次启动</h4><p>快照 schema v1 + 启动恢复流；首页三态（新会话 / 继续上次 / 引擎异常）；未决审批失效、自动批准回落。</p></div>
@@ -405,7 +405,7 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
 </section>
 
 <footer>
-  <span>Z-mo Design Baseline v1.4 · 2026-12-28</span>
+  <span>Z-mo Design Baseline v1.5 · 2026-12-28</span>
   <span>配套 demo：zmo-demo.html · 单文件 · 无外链</span>
 </footer>
 

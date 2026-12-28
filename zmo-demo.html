@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F4F6FA">
-<title>Z-mo · 本机 Agent 设计演示 v4</title>
-<script>(function(){try{var raw=localStorage.getItem('zmo.snapshot.demo.v4');var t=raw?JSON.parse(raw).theme:null;var d=t==='dark'||((!t||t==='system')&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();</script>
+<title>Z-mo · 本机 Agent 设计演示 v5</title>
+<script>(function(){try{var m=location.search.match(/[?&]theme=(dark|light)/);var raw=localStorage.getItem('zmo.snapshot.demo.v5')||localStorage.getItem('zmo.snapshot.demo.v4');var t=m?m[1]:(raw?JSON.parse(raw).theme:null);var d=t==='dark'||((!t||t==='system')&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();</script>
 <style>
 :root{
   --bg:#F4F6FA; --bg-2:#EAEFF7; --surface:#FFFFFF; --surface-2:#F8FAFD;
@@ -966,7 +966,7 @@ function seedSessions() {
 }
 
 /* ---------- 状态 ---------- */
-const SNAP_KEY = 'zmo.snapshot.demo.v4';
+const SNAP_KEY = 'zmo.snapshot.demo.v5';
 function freshState() {
   return {
     v: 1,
@@ -982,7 +982,7 @@ function freshState() {
     sessions: [], chatId: null,
     draft: '', queue: null,
     lastOpen: 0, stack: [],
-    ui: { overlay: null, search: '', filter: 'all', thinkOpen: {}, autoscroll: true, sendMode: 'now', pendingModel: null, attach: [], uploading: null, expanded: {}, confirm: null, menuRow: null, drawerDrag: 0, wsDir: '', fileMissing: false }
+    ui: { overlay: null, search: '', filter: 'all', thinkOpen: {}, autoscroll: true, sendMode: 'now', pendingModel: null, attach: [], uploading: null, expanded: {}, confirm: null, menuRow: null, drawerDrag: 0, wsDir: '', fileMissing: false, byokDraft: null, diffFile: null }
   };
 }
 let S = freshState();
@@ -1011,6 +1011,11 @@ function capsuleState() {
   if (e.status === 'stopping') return { k: 'busy', label: '执行中', pct: 0, detail: '正在停止' };
   if (e.status === 'running' && (turnRunning() || pendingApprovals().length)) return { k: 'busy', label: '执行中', pct: 0, detail: '有回合在执行' };
   return { k: 'idle', label: '空闲', pct: 0, detail: e.status === 'stopped' ? '已停止' : '运行中' };
+}
+function blockerHtml() {
+  const b = sendBlocker();
+  if (!b) return '';
+  return esc(b).replace(/(\d+)%/, '<b class="blk-pct mono">$1%</b>');
 }
 function sendBlocker() {
   if (S.engine.status === 'starting' || S.engine.status === 'restarting') return '引擎启动中（' + S.engine.progress + '%），完成后可发送';
@@ -1267,7 +1272,7 @@ function viewHome() {
           ? '<span class="trunc">' + esc(S.workspace.name) + ' · ' + fileCount() + ' 个文件</span>'
           : '<button class="link tap" data-act="pickDir">未选择工作区 · 选择目录</button>') +
         '<span class="grow"></span><button class="link tap t-cap" data-act="openCtx">上下文 ' + CTX_READ.length + '</button></div>' +
-      (blocked ? '<div class="hero-block t-cap">' + esc(blocked) + '</div>' : '') +
+      (blocked ? '<div class="hero-block t-cap">' + blockerHtml() + '</div>' : '') +
       '</div>';
   }
   const wsFoot = '<div class="hero-foot home-ws">' + ic('folder') +
@@ -1323,7 +1328,10 @@ function blockHtml(b, i, s) {
       '<button class="link tap" data-act="openDiff">查看改动</button></div>' +
       '<div class="dc-f">' + b.files.map((f) => '<span class="fchip mono">' + esc(tailPath(f)) + '</span>').join('') + '</div></div>';
   }
-  if (b.k === 'answer') return '<div class="answer t-body">' + esc(b.text).replace(/\n/g, '<br>') + '</div>';
+  if (b.k === 'answer') {
+    if (!b.text || !b.text.trim()) return '';
+    return '<div class="answer t-body" data-bid="' + (b.bid || '') + '">' + esc(b.text).replace(/\n/g, '<br>') + '</div>';
+  }
   if (b.k === 'summary') {
     const fail = b.status === 'failed';
     return '<div class="turnend ' + (fail ? 'fail' : '') + '">' + ic(fail ? 'alert' : 'check') +
@@ -1426,7 +1434,7 @@ function composerHtml() {
       '<span class="grow"></span>' +
       (S.autoApprove ? '<span class="tag accent">自动批准</span>' : '<button class="link tap t-cap" data-act="go" data-r="settingsPermissions">逐次确认</button>') +
     '</div>' +
-    (blocked ? '<div class="cmp-block t-cap">' + esc(blocked) + ' <button class="link tap" data-act="' + (S.engine.status !== 'running' ? 'startEngine' : 'go') + '" data-r="settingsModels">处理</button></div>' : '') +
+    (blocked ? '<div class="cmp-block t-cap">' + blockerHtml() + ' <button class="link tap" data-act="' + (S.engine.status !== 'running' ? 'startEngine' : 'go') + '" data-r="settingsModels">处理</button></div>' : '') +
     '</div>';
 }
 function sendModeLabel() {
@@ -1495,11 +1503,17 @@ function viewSettingsModels() {
     '<p class="t-cap muted page-foot">未登录时仍可使用 BYOK；Token 过期只会提示重新登录，不会清空模型列表。</p>' +
     '</section>';
 }
+function byokDraftState() {
+  const saved = S.model.byok;
+  if (!S.ui.byokDraft) S.ui.byokDraft = { baseUrl: saved.baseUrl, key: '', modelId: saved.modelId };
+  return S.ui.byokDraft;
+}
 function viewSettingsByok() {
-  const b = S.model.byok;
-  const testNote = b.testing ? '正在验证 Base URL 与 Key…'
-    : b.testError ? b.testError
-    : b.testOk ? '连接正常，可以保存' : '保存前建议先测试连接';
+  const b = byokDraftState();
+  const m = S.model.byok;
+  const testNote = m.testing ? '正在验证 Base URL 与 Key…'
+    : m.testError ? m.testError
+    : m.testOk ? '连接正常，可以保存' : '保存前建议先测试连接';
   return '<section class="page">' +
     '<div class="group"><div class="group-h t-cap">当前凭据</div><div class="card list">' +
       rowStatic('user', '账号', S.model.loggedIn ? S.model.account : '未登录') +
@@ -1509,16 +1523,16 @@ function viewSettingsByok() {
       '<label class="fld"><span class="t-cap muted">Base URL</span>' +
         '<input class="inp mono" id="byokBase" type="url" inputmode="url" placeholder="https://api.example.com/v1" value="' + esc(b.baseUrl) + '"></label>' +
       '<label class="fld"><span class="t-cap muted">API Key</span>' +
-        '<input class="inp mono" id="byokKey" type="password" autocomplete="off" placeholder="' + (b.configured ? '已保存（不回显）' : 'sk-…') + '" value="' + (b.configured ? '' : esc(b.key)) + '"></label>' +
+        '<input class="inp mono" id="byokKey" type="password" autocomplete="off" placeholder="' + (m.configured ? '已保存（不回显）' : 'sk-…') + '" value="' + esc(b.key || '') + '"></label>' +
       '<label class="fld"><span class="t-cap muted">模型 ID</span>' +
         '<input class="inp mono" id="byokModel" type="text" placeholder="gpt-5.1-mini" value="' + esc(b.modelId) + '"></label>' +
-      '<div class="byok-state t-cap ' + (b.testError ? 'danger-text' : b.testOk ? 'ok-text' : 'muted') + '">' + esc(testNote) + '</div>' +
-      (b.saveError ? '<div class="note danger">' + ic('alert') + '<span>' + esc(b.saveError) + '</span></div>' : '') +
+      '<div class="byok-state t-cap ' + (m.testError ? 'danger-text' : m.testOk ? 'ok-text' : 'muted') + '">' + esc(testNote) + '</div>' +
+      (m.saveError ? '<div class="note danger" data-saveerr>' + ic('alert') + '<span>' + esc(m.saveError) + '</span></div>' : '') +
       '<div class="byok-acts">' +
-        '<button class="btn ghost" data-act="testByok" ' + (b.testing ? 'disabled' : '') + '>' + (b.testing ? '<i class="spin"></i>测试中' : '测试连接') + '</button>' +
+        '<button class="btn ghost" data-act="testByok" ' + (m.testing ? 'disabled' : '') + '>' + (m.testing ? '<i class="spin"></i>测试中' : '测试连接') + '</button>' +
         '<button class="btn primary" data-act="saveByok">保存并生效</button>' +
       '</div>' +
-      (b.configured ? '<button class="link tap danger-text byok-del" data-act="delByok">删除 BYOK 配置</button>' : '') +
+      (m.configured ? '<button class="link tap danger-text byok-del" data-act="delByok">删除 BYOK 配置</button>' : '') +
     '</div></div>' +
     '<div class="note">' + ic('shield') + '<span>Key 只保存在本机，界面不回显。切换账号/BYOK 只影响新消息，已发送内容不变。</span></div>' +
     '</section>';
@@ -1767,18 +1781,32 @@ function diffFileStats(f) {
   f.hunks.forEach((h) => h.lines.forEach((l) => { if (l.t === 'add') add++; if (l.t === 'del') del++; }));
   return { add: add, del: del };
 }
-function diffStats() {
-  return DIFF_FILES.reduce((acc, f) => { const x = diffFileStats(f); return { add: acc.add + x.add, del: acc.del + x.del }; }, { add: 0, del: 0 });
+function diffStats(files) {
+  return (files || DIFF_FILES).reduce((acc, f) => { const x = diffFileStats(f); return { add: acc.add + x.add, del: acc.del + x.del }; }, { add: 0, del: 0 });
 }
-function diffPatch() {
-  return DIFF_FILES.map((f) => '--- a/' + f.path + '\n+++ b/' + f.path + '\n' + f.hunks.map((h) => h.h + '\n' + h.lines.map((l) =>
+function chatDiffFiles() {
+  const s = chatSession();
+  if (!s) return [];
+  const paths = {};
+  s.msgs.filter((b) => b.k === 'diff').forEach((b) => (b.files || []).forEach((p) => { paths[p] = 1; }));
+  return DIFF_FILES.filter((f) => paths[f.path]);
+}
+function diffPatch(files) {
+  return (files || DIFF_FILES).map((f) => '--- a/' + f.path + '\n+++ b/' + f.path + '\n' + f.hunks.map((h) => h.h + '\n' + h.lines.map((l) =>
     (l.t === 'add' ? '+' : l.t === 'del' ? '-' : ' ') + l.x).join('\n')).join('\n')).join('\n');
 }
 function viewDiff() {
-  const active = S.ui.diffFile || DIFF_FILES[0].path;
-  const file = DIFF_FILES.find((f) => f.path === active) || DIFF_FILES[0];
+  const files = chatDiffFiles();
+  if (!files.length) {
+    return '<section class="page diffpage"><div class="empty"><div class="empty-art">' + ic('diff') + '</div>' +
+      '<p class="t-body">这个会话还没有改动</p><p class="t-cap muted">Agent 修改文件后，这里会显示逐行 diff。</p>' +
+      '<div class="empty-acts"><button class="btn ghost" data-act="go" data-r="files">查看工作区</button>' +
+      '<button class="btn primary" data-act="back">返回</button></div></div></section>';
+  }
+  const active = files.some((f) => f.path === S.ui.diffFile) ? S.ui.diffFile : files[0].path;
+  const file = files.find((f) => f.path === active) || files[0];
   return '<section class="page diffpage">' +
-    '<div class="fchips">' + DIFF_FILES.map((f) => '<button class="fchip tap ' + (f.path === active ? 'on' : '') + '" data-act="pickDiff" data-p="' + esc(f.path) + '">' +
+    '<div class="fchips">' + files.map((f) => '<button class="fchip tap ' + (f.path === active ? 'on' : '') + '" data-act="pickDiff" data-p="' + esc(f.path) + '">' +
       esc(tailPath(f.path)) + ' <span class="add mono">+' + diffFileStats(f).add + '</span><span class="del mono">−' + diffFileStats(f).del + '</span></button>').join('') + '</div>' +
     '<div class="diff-h"><span class="mono trunc">' + esc(file.path) + '</span><button class="link tap" data-act="toggleWrap">' + (S.ui.wrap ? '不换行' : '换行') + '</button></div>' +
     '<div class="codepanel diff ' + (S.ui.wrap ? 'wrap' : '') + '">' + file.hunks.map((h) => '<div class="hunk mono">' + esc(h.h) + '</div>' +
@@ -1786,7 +1814,7 @@ function viewDiff() {
         '<span class="sg">' + (l.t === 'add' ? '+' : l.t === 'del' ? '−' : ' ') + '</span><span class="ct">' + (esc(l.x) || ' ') + '</span></div>').join('')).join('') +
     '</div>' +
     '<div class="acts"><button class="btn ghost" data-act="copyPatch">' + ic('copy') + '复制补丁</button><button class="btn primary" data-act="back">返回对话</button></div>' +
-    '<p class="t-cap muted page-foot">统一 diff · 行号来自工作区当前版本 · 共 ' + diffStats().add + ' 行新增 · ' + diffStats().del + ' 行删除</p>' +
+    '<p class="t-cap muted page-foot">统一 diff · 行号来自工作区当前版本 · 共 ' + diffStats(files).add + ' 行新增 · ' + diffStats(files).del + ' 行删除</p>' +
     '</section>';
 }
 
@@ -1882,7 +1910,7 @@ function modelSheetHtml() {
         '<span class="t-cap muted">' + (g.id === 'account' ? (m.loggedIn ? '账号 · ' + esc(m.account) : '账号 · 未登录')
           : byokOff ? '未配置' : esc(g.note)) + '</span></div>' +
         g.models.map((mm) => byokOff
-          ? '<button class="mrow tap off" aria-disabled="true" data-act="goByok">' +
+          ? '<button class="mrow tap off" data-act="goByok" aria-label="BYOK 未配置，点击去配置">' +
             '<span class="radio"></span>' +
             '<span class="mrow-t"><span class="t-title">' + esc(mm.name) + ' <span class="tag">未配置</span></span>' +
             '<span class="t-cap muted">先去填写 Base URL 与 Key 才能选择</span></span>' +
@@ -1983,7 +2011,7 @@ function confirmHtml() {
 </script>
 <script>
 /* ---------- 持久化 ---------- */
-let saveTimer = null, suppressPop = 0, runSeq = 0, toastTimer = null, lastFocusEl = null;
+let saveTimer = null, suppressPop = 0, runSeq = 0, blockSeq = 0, toastTimer = null, lastFocusEl = null;
 function snapshot() {
   return {
     v: 1, savedAt: Date.now(),
@@ -2002,7 +2030,7 @@ function saveNow() {
 function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 120); }
 function readSnap() {
   try {
-    const raw = localStorage.getItem(SNAP_KEY);
+    const raw = localStorage.getItem(SNAP_KEY) || localStorage.getItem('zmo.snapshot.demo.v4');
     if (!raw) return null;
     const d = JSON.parse(raw);
     if (!d || d.v !== 1) return null;
@@ -2079,6 +2107,7 @@ function render() {
 function renderTopbar() {
   const tb = $('#topbar'); const html = topbarHtml();
   tb.innerHTML = html; tb.hidden = !html;
+  $$('.blk-pct').forEach((el) => { el.textContent = (S.engine.progress || 0) + '%'; });
 }
 function renderScreen() {
   const sc = $('#screen');
@@ -2172,6 +2201,14 @@ function closeOverlay(fromPop) {
       l.classList.remove('on', 'closing');
       restoreFocus(back);
     }, 240);
+  } else if (['model', 'engine', 'ctx', 'attach', 'sendmode'].indexOf(was) >= 0) {
+    const l = $('#layer');
+    l.classList.add('closing');
+    setTimeout(() => {
+      l.innerHTML = '';
+      l.classList.remove('on', 'closing');
+      restoreFocus(back);
+    }, 240);
   } else {
     renderLayer();
     setTimeout(() => {
@@ -2185,7 +2222,8 @@ function renderLayer() {
   const o = S.ui.overlay;
   document.body.classList.toggle('ov-open', !!o);
   setBackgroundInert(!!o);
-  if (!o) { l.innerHTML = ''; l.classList.remove('on'); return; }
+  if (!o) { l.innerHTML = ''; l.classList.remove('on', 'closing'); return; }
+  l.classList.remove('closing');
   let html = '';
   if (o === 'drawer') html = drawerHtml();
   else if (o === 'model') html = modelSheetHtml();
@@ -2350,15 +2388,30 @@ function newChat() {
   setTimeout(() => { const d = $('#draft'); if (d) { d.focus(); } }, 80);
 }
 function addBlock(s, b) {
+  if (!b.bid) b.bid = 'b' + (++blockSeq);
   s.msgs.push(b);
   const stream = $('#stream');
   if (stream && S.route === 'chat' && S.chatId === s.id) {
     const wrap = document.createElement('div');
     wrap.innerHTML = blockHtml(b, s.msgs.length - 1, s);
     const node = wrap.firstElementChild;
-    if (node) stream.appendChild(node);
+    if (node) { node.dataset.bid = b.bid; stream.appendChild(node); }
     if (S.ui.autoscroll) { const sc = $('#screen'); sc.scrollTop = sc.scrollHeight; }
   }
+  return b;
+}
+function paintAnswer(s, b) {
+  if (!(S.route === 'chat' && S.chatId === s.id)) return;
+  const node = document.querySelector('#stream [data-bid="' + b.bid + '"]');
+  const wrap = document.createElement('div');
+  wrap.innerHTML = blockHtml(b, 0, s);
+  const fresh = wrap.firstElementChild;
+  if (fresh) {
+    fresh.dataset.bid = b.bid;
+    if (node) node.replaceWith(fresh);
+    else { const stream = $('#stream'); if (stream) stream.appendChild(fresh); }
+  }
+  if (S.ui.autoscroll) { const sc = $('#screen'); sc.scrollTop = sc.scrollHeight; }
 }
 function sessionChanged(s) { s.updatedAt = Date.now(); save(); }
 
@@ -2387,6 +2440,7 @@ async function startTurn(s, prompt) {
   S.ui.streamingId = s.id;
   S.ui.autoscroll = true;
   render();
+  addBlock(s, { k: 'answer', text: '' });
   await wait(140);
   if (!alive(s, runId)) return;
   addBlock(s, { k: 'think', text: '先读工作区，确认“' + titleFrom(prompt) + '”涉及的文件。', steps: ['读取 lib/api_client.dart', '检索相关调用', '生成改动并跑测试'], open: false });
@@ -2425,20 +2479,27 @@ async function continueAfterApproval(s, runId) {
   addBlock(s, { k: 'diff', add: 42, del: 6, files: ['lib/api_client.dart', 'test/login_test.dart'] });
   s.turn.step = 9; renderTopbar(); save();
   await wait(280); if (!alive(s, rid)) return;
-  const stream = $('#stream');
-  if (stream && S.chatId === s.id) {
-    const tail = document.createElement('div');
-    tail.className = 'answer streaming';
-    tail.id = 'tail';
-    tail.setAttribute('aria-live', 'polite');
-    stream.appendChild(tail);
-    if (S.ui.autoscroll) $('#screen').scrollTop = $('#screen').scrollHeight;
+  let ab = s.msgs.filter((x) => x.k === 'answer' && !x.text).pop();
+  if (!ab) ab = addBlock(s, { k: 'answer', text: '' });
+  const abIdx = s.msgs.indexOf(ab);
+  if (abIdx >= 0 && abIdx !== s.msgs.length - 1) { s.msgs.splice(abIdx, 1); s.msgs.push(ab); }
+  if (S.chatId === s.id && !$('#tail')) {
+    const stream = $('#stream');
+    if (stream) {
+      const tail = document.createElement('div');
+      tail.className = 'answer streaming';
+      tail.id = 'tail';
+      tail.setAttribute('aria-live', 'polite');
+      stream.appendChild(tail);
+      if (S.ui.autoscroll) $('#screen').scrollTop = $('#screen').scrollHeight;
+    }
   }
   const text = '已按当前会话处理：' + titleFrom(s.title) + '\n\n1. 读取工作区文件，确认改动点在 lib/api_client.dart。\n2. 增加过期判断与自动刷新，补了 3 个测试用例。\n3. flutter test 12 项全部通过。\n\n改动只发生在当前工作区，可在 diff 中逐行查看。';
-  const ok = await streamText(s, rid, text);
+  const ok = await streamText(s, rid, text, ab);
   if (!ok) return;
+  ab.text = text;
   const tail = $('#tail');
-  if (tail) { tail.classList.remove('streaming'); tail.removeAttribute('id'); tail.removeAttribute('aria-live'); }
+  if (tail) { tail.remove(); }
   const dur = '1 分 ' + (10 + Math.floor(Math.random() * 30)) + ' 秒';
   s.turn.status = 'done'; s.turn.step = 12; s.turn.steps = 12; s.turn.tokens = 6400; s.turn.dur = dur; s.turn.files = 2; s.turn.startedAt = 0;
   s.preview = '改动 ' + s.turn.files + ' 个文件 · 测试 12 项通过';
@@ -2449,15 +2510,17 @@ async function continueAfterApproval(s, runId) {
   render();
   if (S.queue && S.queue.sessionId === s.id) dispatchQueue();
 }
-async function streamText(s, runId, text) {
+async function streamText(s, runId, text, ab) {
   for (let i = 0; i < text.length; i += 2) {
-    if (i % 12 === 0) save();
     if (!alive(s, runId)) return false;
-    const tail = $('#tail');
-    if (tail) tail.textContent += text.slice(i, i + 2);
-    if (S.ui.autoscroll) { const sc = $('#screen'); sc.scrollTop = sc.scrollHeight; }
+    ab.text = text.slice(0, Math.min(i + 2, text.length));
+    paintAnswer(s, ab);
+    if (ab.text.length % 12 < 2) save();
     await wait(26);
   }
+  ab.text = text;
+  paintAnswer(s, ab);
+  save();
   return true;
 }
 function stopTurn() {
@@ -2487,11 +2550,22 @@ function resumeTurn() {
   startTurn(s, last.text);
   toast('已重新开始这一回合');
 }
+function toggleArchive(s) {
+  s.archived = !s.archived; S.ui.menuRow = null;
+  if (s.archived) S.ui.lastArchive = s.id;
+  saveNow(); renderLayer(); render();
+  toast(s.archived ? '已归档「' + s.title + '」' : '已取消归档', s.archived ? '撤销' : '', 'undoArchive');
+}
 function dispatchQueue() {
   const q = S.queue; if (!q) return false;
   S.queue = null;
   if (!q.sessionId) { S.queue = null; deliver(q.text); return true; }
   const target = S.sessions.find((x) => x.id === q.sessionId);
+  if (target && target.archived) {
+    S.draft = q.text; saveNow(); render();
+    toast('会话已归档，排队消息已回填草稿');
+    return true;
+  }
   if (!target) {
     S.draft = q.text; saveNow(); render();
     toast('原会话已删除，排队消息已回填草稿');
@@ -2616,36 +2690,49 @@ function pickModel(id) {
   }
   applyModel(id);
 }
-function byokDraft() {
-  const b = S.model.byok;
-  const base = ($('#byokBase') || {}).value; if (base != null) b.baseUrl = base.trim();
-  const key = ($('#byokKey') || {}).value; if (key) b.key = key.trim();
-  const mid = ($('#byokModel') || {}).value; if (mid != null) b.modelId = mid.trim();
-  return b;
+function byokDraftSync() {
+  const d = S.ui.byokDraft || (S.ui.byokDraft = { baseUrl: S.model.byok.baseUrl, key: '', modelId: S.model.byok.modelId });
+  const base = ($('#byokBase') || {}).value; if (base != null) d.baseUrl = base.trim();
+  const key = ($('#byokKey') || {}).value; if (key != null) d.key = key.trim();
+  const mid = ($('#byokModel') || {}).value; if (mid != null) d.modelId = mid.trim();
+  return d;
 }
 function testByok() {
-  const b = byokDraft();
-  b.testing = true; b.testError = ''; b.testOk = false; b.saveError = '';
+  const d = byokDraftSync();
+  const saved = S.model.byok;
+  const key = (d.key || '').trim() || saved.key;
+  saved.testing = true; saved.testError = ''; saved.testOk = false; saved.saveError = '';
   if (S.route === 'settingsByok') renderScreen();
   setTimeout(() => {
-    b.testing = false;
-    if (!/^https?:\/\//.test(b.baseUrl)) b.testError = '连接失败：Base URL 需以 http(s):// 开头';
-    else if (!b.key && !b.configured) b.testError = '连接失败：API Key 为空';
-    else if (/fail/i.test(b.baseUrl)) b.testError = '连接失败：401 Unauthorized，请检查 Key';
-    else b.testOk = true;
+    saved.testing = false;
+    if (!/^https?:\/\//.test(d.baseUrl)) saved.testError = '连接失败：Base URL 需以 http(s):// 开头';
+    else if (!key) saved.testError = '连接失败：API Key 为空';
+    else if (/fail/i.test(d.baseUrl)) saved.testError = '连接失败：401 Unauthorized，请检查 Key';
+    else saved.testOk = true;
     if (S.route === 'settingsByok') renderScreen();
   }, 700);
 }
 function saveByok() {
-  const b = byokDraft();
-  if (!/^https?:\/\//.test(b.baseUrl) || !b.modelId || (!b.key && !b.configured)) {
-    b.saveError = '保存失败：Base URL / Key / 模型 ID 不完整，已保留原配置';
+  const d = byokDraftSync();
+  const saved = S.model.byok;
+  const base = (d.baseUrl || '').trim();
+  const mid = (d.modelId || '').trim();
+  const key = (d.key || '').trim() || saved.key;
+  const bad = !/^https?:\/\//.test(base) ? 'Base URL 需以 http(s):// 开头'
+    : !mid ? '模型 ID 不能为空'
+    : !key ? 'API Key 不能为空' : '';
+  if (bad) {
+    saved.saveError = '未保存，仍在使用上次配置：' + bad;
+    saved.testOk = false; saved.testError = '';
+    S.ui.byokDraft = { baseUrl: saved.baseUrl, key: '', modelId: saved.modelId };
     if (S.route === 'settingsByok') renderScreen();
     return;
   }
-  b.configured = true; b.testOk = false; b.saveError = '';
+  saved.baseUrl = base; saved.key = key; saved.modelId = mid;
+  saved.configured = true; saved.testOk = false; saved.testError = ''; saved.saveError = '';
+  S.ui.byokDraft = { baseUrl: base, key: '', modelId: mid };
   saveNow();
-  if (S.model.source === 'byok') { S.model.current = b.modelId || 'byok-gpt'; }
+  if (S.model.source === 'byok') S.model.current = 'byok-gpt';
   if (S.route === 'settingsByok') renderScreen();
   toast('BYOK 已保存并生效');
 }
@@ -2876,6 +2963,7 @@ const ACT = {
     const b = S.model.byok;
     b.configured = false; b.baseUrl = ''; b.key = ''; b.testError = ''; b.testOk = false; b.saveError = '';
     if (S.model.source === 'byok') { S.model.source = 'account'; S.model.current = 'glm-5.4'; }
+    S.ui.byokDraft = null;
     closeOverlay(); saveNow(); render(); toast('已删除 BYOK 配置');
   },
   setTheme: (el) => { S.theme = el.dataset.v; save(); render(); if (S.route === 'settingsAppearance') renderScreen(); },
@@ -2893,10 +2981,23 @@ const ACT = {
   pinRow: (el) => { const s = S.sessions.find((x) => x.id === el.dataset.id); if (s) { s.pinned = !s.pinned; save(); renderLayer(); toast(s.pinned ? '已置顶' : '已取消置顶'); } },
   archiveRow: (el) => {
     const s = S.sessions.find((x) => x.id === el.dataset.id); if (!s) return;
-    s.archived = !s.archived; S.ui.menuRow = null; save();
-    if (s.archived) { S.ui.lastArchive = s.id; } 
-    renderLayer(); render();
-    toast(s.archived ? '已归档「' + s.title + '」' : '已取消归档', s.archived ? '撤销' : '', 'undoArchive');
+    if (!s.archived && S.queue && S.queue.sessionId === s.id) {
+      S.ui.confirm = { title: '归档这个会话？', body: '它有 1 条排队消息，归档后不会发送；消息会回填到输入框。', ok: '归档', act: 'doArchive', arg: s.id };
+      S.ui.overlay = 'confirm'; renderLayer();
+      return;
+    }
+    toggleArchive(s);
+  },
+  doArchive: () => {
+    const c = S.ui.confirm;
+    const id = c && c.arg;
+    closeOverlay();
+    const s = S.sessions.find((x) => x.id === id);
+    if (!s) return;
+    s.archived = true; S.ui.lastArchive = s.id; S.ui.menuRow = null;
+    if (S.queue && S.queue.sessionId === s.id) { S.draft = S.queue.text; S.queue = null; toast('已归档，排队消息已回填草稿'); }
+    else toast('已归档「' + s.title + '」', '撤销', 'undoArchive');
+    saveNow(); render();
   },
   delRow: (el) => {
     const s = S.sessions.find((x) => x.id === el.dataset.id); if (!s) return;
@@ -3063,11 +3164,11 @@ document.addEventListener('input', (e) => {
     S.ui.search = t.value; renderLayer();
     const i = $('#dwSearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
   } else if (t.id === 'byokBase') {
-    S.model.byok.baseUrl = t.value.trim(); S.model.byok.saveError = ''; save();
+    byokDraftSync().baseUrl = t.value.trim(); S.model.byok.saveError = '';
   } else if (t.id === 'byokKey') {
-    S.model.byok.key = t.value.trim(); S.model.byok.saveError = ''; save();
+    byokDraftSync().key = t.value.trim(); S.model.byok.saveError = '';
   } else if (t.id === 'byokModel') {
-    S.model.byok.modelId = t.value.trim(); S.model.byok.saveError = ''; save();
+    byokDraftSync().modelId = t.value.trim(); S.model.byok.saveError = '';
   } else if (t.id === 'wsSearch') {
     S.ui.wsQuery = t.value; renderScreen();
     const i = $('#wsSearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
@@ -3498,7 +3599,7 @@ async function selfTestBody() {
   await wait(420);
   P(S.route === 'settingsByok' && !!$('#byokBase'), 'p123/form-open', S.route);
   ACT.saveByok({ dataset: {} });
-  P(!!$('.byok-state') && /保存失败/.test($('.byok-state').textContent + ($('.note.danger') ? $('.note.danger').textContent : '')), 'p123/save-invalid', '');
+  P(!!$('.byok-state') && /未保存|保存失败/.test(($('.note.danger') ? $('.note.danger').textContent : '') + $('.byok-state').textContent), 'p123/save-invalid', '');
   $('#byokBase').value = 'https://gateway.example.com/v1';
   $('#byokKey').value = 'sk-test';
   $('#byokModel').value = 'gpt-5.1-mini';
@@ -3579,7 +3680,7 @@ async function selfTestBody() {
   P(!!$('.drawer') && $('#layer').classList.contains('closing'), 'p214/drawer-exit-anim', '');
   await wait(280);
   P(!$('.drawer'), 'p214/drawer-removed', '');
-  P(document.title.indexOf('v4') >= 0 && SNAP_KEY === 'zmo.snapshot.demo.v4', 'p220/version', document.title);
+  P(document.title.indexOf('v5') >= 0 && SNAP_KEY === 'zmo.snapshot.demo.v5', 'p220/version', document.title);
   navTo('chat'); S.chatId = 's1'; render();
   const cs = chatSession(); cs.turn = { status: 'interrupted', step: 4, steps: 12, runId: 0 };
   const beforeResume = cs.msgs.length;
@@ -3588,6 +3689,75 @@ async function selfTestBody() {
   resumeTurn(); await wait(60); stopTurn(); await wait(20);
   P(cs.msgs.filter((m) => m.text === '重新开始这一回合。').length === 0, 'p221/no-retry-noise', 'msgs ' + beforeResume + '→' + cs.msgs.length);
   S.engine.status = 'stopped'; if (chatSession()) { chatSession().turn.runId = 0; }
+
+  /* P0-13 答案落库 + 流式中 3 次 render 不截断 */
+  S.engine.status = 'running'; S.engine.progress = 100; S.autoApprove = true;
+  S.route = 'chat'; S.chatId = null; render();
+  const as = createSession('答案持久化');
+  as.msgs.push({ k: 'user', text: '答案持久化', at: Date.now() });
+  startTurn(as, '答案持久化');
+  await wait(500); render();
+  await wait(240); render();
+  await wait(240); render();
+  let answered = false;
+  for (let i = 0; i < 40; i++) {
+    await wait(250);
+    if (as.turn.status === 'done') { answered = true; break; }
+  }
+  const ansBlock = as.msgs.filter((m) => m.k === 'answer').pop();
+  const domAns = ($('.answer') || {}).textContent || '';
+  P(answered && ansBlock && ansBlock.text.length > 40, 'p013/answer-in-msgs', ansBlock ? 'len=' + ansBlock.text.length : 'none');
+  P(ansBlock && domAns && domAns.replace(/\s/g, '').indexOf(ansBlock.text.replace(/\s/g, '').slice(0, 30)) >= 0, 'p013/dom-full-answer', 'dom=' + domAns.length);
+  openChat('s2'); await wait(250); openChat(as.id); await wait(250);
+  P((($('.answer') || {}).textContent || '').indexOf('已按当前会话处理') >= 0, 'p013/switch-back', '');
+  S.autoApprove = false;
+
+  /* P1-25 diff 按会话过滤 */
+  openChat('s2'); navTo('diff'); await wait(120);
+  const dchips = $$('.fchips .fchip').map((x) => x.dataset.p);
+  P(dchips.length === 1 && dchips[0] === 'lib/theme.dart', 'p125/s2-diff', dchips.join(','));
+  openChat('s1'); navTo('diff'); await wait(120);
+  const d1c = $$('.fchips .fchip').map((x) => x.dataset.p);
+  P(d1c.length === 2 && d1c.indexOf('lib/api_client.dart') >= 0 && d1c.indexOf('test/login_test.dart') >= 0, 'p125/s1-diff', d1c.join(','));
+  S.chatId = null; S.route = 'home'; navTo('diff'); await wait(120);
+  P(!!$('.empty') && document.body.textContent.indexOf('这个会话还没有改动') >= 0, 'p125/empty', '');
+
+  /* P1-24 BYOK 三次保存失败不改已保存配置 */
+  S.model.byok = { configured: true, baseUrl: 'https://old.example.com/v1', key: 'sk-old', modelId: 'gpt-old', testing: false, testOk: false, testError: '', saveError: '' };
+  S.ui.byokDraft = null; navTo('settingsByok'); await wait(120);
+  for (let i = 0; i < 3; i++) {
+    $('#byokBase').value = ''; $('#byokModel').value = ''; $('#byokKey').value = '';
+    ACT.saveByok({ dataset: {} }); await wait(60);
+  }
+  const bk = S.model.byok;
+  P(bk.baseUrl === 'https://old.example.com/v1' && bk.key === 'sk-old' && bk.modelId === 'gpt-old' && bk.configured === true, 'p124/keep-saved', bk.baseUrl);
+  P(/未保存/.test(bk.saveError || '') && !!$('[data-saveerr]') && $('#byokBase').value === 'https://old.example.com/v1', 'p124/refill-and-copy', '');
+  ACT.testByok({ dataset: {} }); await wait(800);
+  P(S.model.byok.testOk === true, 'p124/test-saved-ok', '');
+
+  /* P2-25 归档排队会话：确认 + 回填 */
+  const qa = createSession('归档排队');
+  qa.msgs.push({ k: 'user', text: '归档排队', at: Date.now() });
+  S.queue = { text: '排队X', sessionId: qa.id };
+  S.route = 'home'; S.chatId = null; render();
+  ACT.archiveRow({ dataset: { id: qa.id } });
+  await wait(80);
+  P(!!$('[data-act=confirmOk]') && document.body.textContent.indexOf('归档后不会发送') >= 0, 'p225/confirm', '');
+  $('[data-act=confirmOk]').click(); await wait(120);
+  P(qa.archived === true && S.queue === null && S.draft === '排队X', 'p225/refill', 'draft=' + S.draft);
+
+  /* P2-23 拦截条与胶囊同值；P2-24 弹层退场 */
+  S.engine.status = 'starting'; S.engine.progress = 10;
+  S.route = 'chat'; S.chatId = 's1'; render();
+  S.engine.progress = 18; renderTopbar(); await wait(30);
+  const blkEl = $('.cmp-block');
+  P(!!blkEl && blkEl.textContent.indexOf('18%') >= 0, 'p223/blocker-sync', blkEl ? blkEl.textContent.slice(0, 14) : 'none');
+  S.engine.status = 'running'; S.engine.progress = 100; render();
+  openOverlay('model'); await wait(80);
+  closeOverlay(); await wait(60);
+  const hadClosing = !!$('.layer.closing');
+  await wait(260);
+  P(hadClosing && !$('.sheet'), 'p224/sheet-exit', '');
 
   /* 抽屉 / 模型 / 二次启动 / 字号 */
   navTo('home');
