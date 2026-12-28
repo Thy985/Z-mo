@@ -137,6 +137,7 @@ class EffectiveModelStore extends ChangeNotifier {
       a.accountSignedIn == b.accountSignedIn &&
       a.byokConfigured == b.byokConfigured &&
       a.fallback == b.fallback &&
+      a.selectionSource == b.selectionSource &&
       a.note == b.note;
 
   @override

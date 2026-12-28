@@ -132,21 +132,25 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
 
   /// ZCode 账号卡片：状态机与备份都在 Dart 侧，原生只跑登录进程。
   /// 用户在模型页显式保存 BYOK：记录选择来源，清除回退提示。
-  Future<void> _recordUserByokSelection() async {
+  /// 记录用户显式选择 BYOK。
+  ///
+  /// provider/model 直接取本次保存写入的值，不依赖 `_loadStatus()`：
+  /// 首次配置前状态为空、账号切 BYOK 时还是旧账号值，读取失败更会写错事实。
+  Future<void> _recordUserByokSelection({
+    required String providerId,
+    required String modelId,
+  }) async {
     final SessionRepository? repository = widget.sessionRepository;
     if (repository == null) return;
-    // 必须读保存后的状态：首次配置前 providerId 为空，账号切 BYOK 时仍是旧账号值。
-    await _loadStatus();
-    if (!mounted) return;
-    final String providerId = (_status.providerId ?? '').trim();
-    final String modelId = ((_status.defaultModelId ?? _defaultModel) ?? '').trim();
-    if (providerId.isEmpty || modelId.isEmpty) return;
+    final String savedProvider = providerId.trim();
+    final String savedModel = modelId.trim();
+    if (savedProvider.isEmpty || savedModel.isEmpty) return;
     await repository.saveModelObservation(
       ModelObservation(
-        providerId: providerId,
-        modelId: modelId,
-        requestedProviderId: providerId,
-        requestedModelId: modelId,
+        providerId: savedProvider,
+        modelId: savedModel,
+        requestedProviderId: savedProvider,
+        requestedModelId: savedModel,
         selectionSource: ModelSelectionSource.userSelected,
         observedAt: DateTime.now(),
       ),
@@ -464,6 +468,16 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
         defaultModelId: _defaultModel,
       );
       final ByokWriteResult saved = await _byok.writeConfig(encodeProviderConfig(config));
+      // 本次保存实际写入的 provider/model：记录选择来源时只认这份事实。
+      final List<String> savedModels = _models;
+      final String savedProviderId = deriveProviderId(
+        providerName: _providerName.text,
+        baseUrl: _baseUrl.text,
+      );
+      final String savedModelId =
+          _defaultModel != null && savedModels.contains(_defaultModel)
+          ? _defaultModel!
+          : savedModels.first;
       final String cleanup = externalCleanupNote(
         existed: saved.externalExisted,
         removed: saved.externalRemoved,
@@ -485,8 +499,13 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
         if (result.state == EngineState.ready) {
           _notice = '已保存并生效：${_models.length} 个模型（默认 $_defaultModel），引擎已就绪$cleanup';
           _noticeError = null;
-          // 重读保存后的配置并记为「用户主动选择 BYOK」，回退提示应消失。
-          unawaited(_recordUserByokSelection());
+          // 记为「用户主动选择 BYOK」，回退提示应消失；provider/model 用本次保存值。
+          unawaited(
+            _recordUserByokSelection(
+              providerId: savedProviderId,
+              modelId: savedModelId,
+            ),
+          );
         } else {
           _notice = null;
           _noticeError = '已保存，但重启引擎失败：${result.detail.isEmpty ? '未知错误' : result.detail}$cleanup';

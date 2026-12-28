@@ -745,6 +745,19 @@ void main() {
     setup.controller.dispose();
   });
 
+  test('继续并块：incoming 是更短前缀时不截断已有内容', () async {
+    final setup = await interrupted('完整的回答内容');
+    await setup.controller.retry();
+    setup.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.upserted', 'row': assistantRow(5, '完整的')},
+    ]);
+    final ChatBlock assistant = setup.controller.session.blocks
+        .where((ChatBlock block) => block.kind == ChatBlockKind.assistant)
+        .single;
+    expect(assistant.text, '完整的回答内容', reason: '更短前缀不得截断');
+    setup.controller.dispose();
+  });
+
   test('继续失败后清空并块状态，下次继续不串块', () async {
     final setup = await interrupted('旧半截');
     setup.factory.transport
@@ -1001,6 +1014,73 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(controller.connection, ChatConnectionState.offline);
     controller.dispose();
+  });
+
+  test('旧 transport 关闭抛错不阻断新连接', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    result.factory.transport.failClose = true;
+
+    await controller.reconnect();
+
+    expect(controller.connection, ChatConnectionState.ready);
+    expect(result.factory.connects, greaterThanOrEqualTo(2));
+    controller.dispose();
+  });
+
+  test('连接失败但引擎仍 ready：有界退避后自动恢复', () async {
+    final FakeEngineBridge engine = FakeEngineBridge(const EngineStatus(state: EngineState.starting));
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    final ChatSession session = repository.create();
+    final FakeChatTransportFactory factory = FakeChatTransportFactory()..failConnect = true;
+    final ChatController controller = ChatController(
+      engine: engine,
+      repository: repository,
+      session: session,
+      transportFactory: factory,
+      readyRetryDelay: const Duration(milliseconds: 10),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    engine.emit(const EngineStatus(state: EngineState.ready));
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(factory.connects, 1);
+    expect(controller.connection, ChatConnectionState.failed);
+
+    // 引擎没退出 ready，但允许一次有界退避重试，不能停在 failed 等用户手点。
+    factory.failConnect = false;
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(factory.connects, greaterThanOrEqualTo(2));
+    expect(controller.connection, ChatConnectionState.ready);
+  });
+
+  test('按钮启动 + ready 事件只连接一次', () async {
+    final FakeEngineBridge engine = FakeEngineBridge(
+      const EngineStatus(state: EngineState.starting),
+      readyOnStart: true,
+    );
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    final ChatSession session = repository.create();
+    final FakeChatTransportFactory factory = FakeChatTransportFactory();
+    final ChatController controller = ChatController(
+      engine: engine,
+      repository: repository,
+      session: session,
+      transportFactory: factory,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    await controller.startEngineAndConnect();
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(factory.connects, 1, reason: 'ready 已自动连接时按钮不得再连');
+    expect(controller.connection, ChatConnectionState.ready);
   });
 
   test('连续 ready 事件只自动连接一次', () async {

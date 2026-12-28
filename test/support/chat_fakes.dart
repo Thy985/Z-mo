@@ -94,6 +94,7 @@ class FakeChatTransport implements ChatTransport {
   int resyncs = 0;
   bool failSend = false;
   bool failRetry = false;
+  bool failClose = false;
   bool staleOnce = false;
   Completer<void>? retryGate;
   ChatTransportErrorKind retryErrorKind = ChatTransportErrorKind.staleRevision;
@@ -161,7 +162,9 @@ class FakeChatTransport implements ChatTransport {
   }
 
   @override
-  Future<void> close() async {}
+  Future<void> close() async {
+    if (failClose) throw StateError('close failed');
+  }
 }
 
 Map<String, Object?> userRow(

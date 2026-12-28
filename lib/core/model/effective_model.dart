@@ -83,6 +83,7 @@ class EffectiveModel {
     this.accountSignedIn = false,
     this.byokConfigured = false,
     this.fallback = false,
+    this.selectionSource = ModelSelectionSource.unknown,
     this.note,
   });
 
@@ -102,6 +103,9 @@ class EffectiveModel {
 
   /// 账号已登录但实际没用上账号模型（静默回退）。
   final bool fallback;
+
+  /// 当前模型的来源事实：只有用户显式保存才允许 [ModelSelectionSource.userSelected]。
+  final ModelSelectionSource selectionSource;
 
   /// 无法给出模型时的明确状态（如账号凭据读取失败），优先于模型名展示。
   final String? note;
@@ -242,6 +246,7 @@ EffectiveModel resolveEffectiveModel({
       accountProviderId: _trim(account?.providerId),
       accountSignedIn: signedIn,
       byokConfigured: byokReady,
+      selectionSource: trusted.selectionSource,
       // 账号真正生效 = 观测落点就是账号；BYOK 只有「用户显式选择」才不算回退。
       fallback: signedIn &&
           (source == ModelSource.account
@@ -292,6 +297,7 @@ EffectiveModel resolveEffectiveModel({
       accountSignedIn: true,
       byokConfigured: byokReady,
       fallback: false,
+      selectionSource: ModelSelectionSource.accountDefault,
     );
   }
   // 已登录、账号默认又不指向账号、也读不到 BYOK：不拿账号模型冒充实际模型。
@@ -326,6 +332,7 @@ EffectiveModel seedEffectiveModel(ModelObservation? observation) {
     freshness: ModelFreshness.observed,
     byokConfigured: source == ModelSource.byok,
     fallback: observation.registryFallback,
+    selectionSource: observation.selectionSource,
     accountDefaultModelId: observation.requestedModelId,
   );
 }

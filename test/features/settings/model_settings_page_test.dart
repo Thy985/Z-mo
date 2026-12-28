@@ -350,6 +350,46 @@ void main() {
     expect(recorded.modelId, 'Hy4.1-flash');
   });
 
+  testWidgets('状态读取失败：仍按本次保存值记录，不用旧账号 providerId', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async {
+        switch (call.method) {
+          case 'status':
+            throw PlatformException(code: 'status_failed');
+          case 'loadKey':
+            return null;
+          case 'writeConfig':
+            return <String, Object?>{'path': '/tmp/provider_config.json'};
+          default:
+            return null;
+        }
+      },
+    );
+    final FakeSessionRepository sessions = FakeSessionRepository();
+    await pumpSavePage(
+      tester,
+      sessions,
+      const AuthStatus(
+        state: AuthState.idle,
+        signedIn: true,
+        accountLabel: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+      ),
+    );
+
+    await fillAndSave(tester);
+
+    final ModelObservation? recorded = sessions.lastModelValue;
+    expect(recorded, isNotNull, reason: '保存值可用时必须记录');
+    expect(recorded!.selectionSource, ModelSelectionSource.userSelected);
+    expect(recorded.providerId, 'byok-example-provider');
+    expect(recorded.modelId, 'Hy4.1-flash');
+    expect(recorded.providerId, isNot('account:zai-start-plan'));
+  });
+
   testWidgets('账号切 BYOK：不使用保存前的旧账号 providerId', (WidgetTester tester) async {
     bool saved = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(

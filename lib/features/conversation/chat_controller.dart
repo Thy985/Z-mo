@@ -24,6 +24,8 @@ class ChatController extends ChangeNotifier {
     required this.session,
     ChatTransportFactory? transportFactory,
     this.stopTimeout = const Duration(seconds: 3),
+    this.readyRetryDelay = const Duration(seconds: 1),
+    this.readyRetryLimit = 2,
   }) : _factory = transportFactory ?? const L2ChatTransportFactory();
 
   final EngineBridge engine;
@@ -34,10 +36,16 @@ class ChatController extends ChangeNotifier {
   /// 手动停止后等引擎终态帧的上限；超时立即回落中断，避免「正在停止」永久卡住。
   final Duration stopTimeout;
 
+  /// 引擎保持 ready 但连接失败时的有界退避重试（不形成重试风暴）。
+  final Duration readyRetryDelay;
+  final int readyRetryLimit;
+
   ChatConnectionState connection = ChatConnectionState.offline;
 
-  /// 本轮 ready 是否已触发过自动连接：连续 ready 不重复连、连接失败不风暴。
+  /// 本轮 ready 是否已触发过自动连接：连续 ready 不重复连、连接失败有界重试。
   bool _readyHandled = false;
+  Timer? _readyRetryTimer;
+  int _readyRetryCount = 0;
   String? error;
   bool sending = false;
   bool stopping = false;
@@ -130,15 +138,23 @@ class ChatController extends ChangeNotifier {
       return;
     }
     final int generation = ++_connectGeneration;
-    // 先关旧连接：避免两套订阅同时往同一个 session 写帧。
-    final ChatTransport? previous = _transport;
-    _transport = null;
-    if (previous != null) await previous.close();
+    // 先置 connecting 再关旧连接：避免关闭期间出现可发送的空窗。
     connection = ChatConnectionState.connecting;
     error = null;
     // 重连后重复订阅会先收到权威 snapshot，先清空本地相位，避免沿用旧判断。
     _enginePhase = null;
     _notify();
+    // 关旧连接避免两套订阅同时写帧；旧连接 close 失败也不能阻断新连接。
+    final ChatTransport? previous = _transport;
+    _transport = null;
+    if (previous != null) {
+      try {
+        await previous.close();
+      } on Object {
+        // 旧连接已经坏了：忽略关闭错误，继续建立新连接。
+      }
+    }
+    if (generation != _connectGeneration) return;
     try {
       final ChatTransport transport = await _factory.connect(
         session: session,
@@ -184,7 +200,25 @@ class ChatController extends ChangeNotifier {
       connection = ChatConnectionState.failed;
       error = '连接引擎失败：$failure';
       _notify();
+      // 引擎可能仍然是 ready（只是这次握手失败）：允许有界退避自愈。
+      _scheduleReadyRetry();
     }
+  }
+
+  /// 引擎仍 ready 时对失败连接做有限次退避重试，避免停在 failed 等用户手点。
+  void _scheduleReadyRetry() {
+    if (_disposed || engine.status.state != EngineState.ready) return;
+    if (_readyRetryCount >= readyRetryLimit || _readyRetryTimer != null) return;
+    if (connection == ChatConnectionState.ready ||
+        connection == ChatConnectionState.connecting) {
+      return;
+    }
+    _readyRetryCount += 1;
+    _readyRetryTimer = Timer(readyRetryDelay * _readyRetryCount, () {
+      _readyRetryTimer = null;
+      if (_disposed || engine.status.state != EngineState.ready) return;
+      unawaited(connect());
+    });
   }
 
   /// 只对「从未发出」的同一 attempt 重发一次；已发出的意图绝不自动重放。
@@ -235,7 +269,10 @@ class ChatController extends ChangeNotifier {
     _notify();
     try {
       await engine.start();
-      if (engine.status.state == EngineState.ready) {
+      // ready 事件可能已经触发自动连接：按钮路径不要重复 connect。
+      if (engine.status.state == EngineState.ready &&
+          !_readyHandled &&
+          connection == ChatConnectionState.offline) {
         await connect();
       }
     } on Object catch (failure) {
@@ -468,6 +505,9 @@ class ChatController extends ChangeNotifier {
   void _onEngineStatus(EngineStatus status) {
     if (status.state != EngineState.ready) {
       _readyHandled = false;
+      _readyRetryTimer?.cancel();
+      _readyRetryTimer = null;
+      _readyRetryCount = 0;
       final bool wasActive = session.runState == SessionRunState.running || turnActive;
       _enginePhase = null;
       _settleTurn(
@@ -485,12 +525,18 @@ class ChatController extends ChangeNotifier {
     }
     // 引擎就绪即自动重连：无论从对话页按钮还是引擎详情弹层启动，订阅时机一致。
     // 连续 ready 只处理一次；连接失败后要等引擎离开 ready 再试，避免重试风暴。
-    if (_readyHandled) return;
-    _readyHandled = true;
-    if (connection != ChatConnectionState.ready &&
-        connection != ChatConnectionState.connecting) {
-      unawaited(connect());
+    if (connection == ChatConnectionState.ready ||
+        connection == ChatConnectionState.connecting) {
+      _readyHandled = true;
+      return;
     }
+    if (!_readyHandled) {
+      _readyHandled = true;
+      unawaited(connect());
+      return;
+    }
+    // 引擎仍 ready 但上次连接失败：有界退避重试，避免停在 failed 等用户手点。
+    _scheduleReadyRetry();
   }
 
   void _onClosed(int generation, Object? closeError) {
@@ -979,17 +1025,17 @@ class ChatController extends ChangeNotifier {
     final ChatBlock? merge = _retryMergeBlock;
     if (merge == null || _blockByRowId(rowId) != null) return null;
     if (merge.kind != ChatBlockKind.assistant) return null;
+    // 协议假设：assistant 行文本是「累计快照」或「已有内容的后缀」，不是需要拼接的碎片。
+    // 因此已有内容包含新文本（重复/更短前缀）时保留更长的旧文本，绝不截断；
+    // 新文本是旧文本的扩展则整体替换；两者无关则视为全新回答，替换旧半截。
     final String incoming = '${row['text'] ?? ''}';
     final String existing = merge.text;
-    if (incoming == existing || existing.endsWith(incoming)) {
-      // 引擎重复下发同一段（或旧文本已含新后缀）：保留已有内容。
-    } else if (incoming.startsWith(existing)) {
-      // 累计文本：新文本包含旧文本。
-      merge.text = incoming;
-    } else {
-      // 完全不同的新回答：替换旧半截，不做拼接。
-      merge.text = incoming;
-    }
+    final bool contained =
+        incoming.isEmpty ||
+        incoming == existing ||
+        existing.startsWith(incoming) ||
+        existing.endsWith(incoming);
+    if (!contained) merge.text = incoming;
     merge
       ..rowId = rowId
       ..entityId = row['entityId'] is String ? row['entityId']! as String : merge.entityId
@@ -1279,11 +1325,16 @@ class ChatController extends ChangeNotifier {
   void dispose() {
     _saveTimer?.cancel();
     _stopWatchdog?.cancel();
+    _readyRetryTimer?.cancel();
     session.refreshPreview();
     unawaited(repository.save(session));
     _disposed = true;
     unawaited(_engineSub?.cancel());
-    unawaited(_transport?.close());
+    final ChatTransport? transport = _transport;
+    if (transport != null) {
+      // 关闭失败不能变成未处理异常（旧连接可能已坏）。
+      unawaited(transport.close().catchError((Object _) {}));
+    }
     super.dispose();
   }
 }

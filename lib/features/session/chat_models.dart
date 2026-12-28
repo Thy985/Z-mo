@@ -287,12 +287,20 @@ TurnModel sessionTurnModelFor(EffectiveModel model) {
       selectionSource: ModelSelectionSource.fallback,
     );
   }
-  if (model.source == ModelSource.byok && !model.fallback) {
-    // 当前生效模型就是用户显式选的 BYOK：新会话必须记住这份选择，别再判成回退。
+  if (model.source == ModelSource.byok && model.selectionSource == ModelSelectionSource.userSelected) {
+    // 只有用户显式保存过 BYOK 才写 userSelected；未登录/无观测的 BYOK 不能这么推断。
     return TurnModel(
       requestedProviderId: model.providerId,
       requestedModelId: model.modelId,
       selectionSource: ModelSelectionSource.userSelected,
+    );
+  }
+  if (model.source == ModelSource.byok) {
+    // 未登录或没有可信观测：记录实际 BYOK，但来源只能是 unknown。
+    return TurnModel(
+      requestedProviderId: model.providerId,
+      requestedModelId: model.modelId,
+      selectionSource: ModelSelectionSource.unknown,
     );
   }
   if (model.source == ModelSource.account && model.accountDefaultModelId != null) {

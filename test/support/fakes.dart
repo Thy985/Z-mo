@@ -13,7 +13,10 @@ import 'package:zcode_mobile/features/settings/appearance/appearance_store.dart'
 
 /// 测试替身：回放给定引擎状态，记录启动/刷新次数。
 class FakeEngineBridge implements EngineBridge {
-  FakeEngineBridge(this._status);
+  FakeEngineBridge(this._status, {this.readyOnStart = false});
+
+  /// start() 是否像真实引擎一样进入 ready 并广播状态。
+  final bool readyOnStart;
 
   EngineStatus _status;
   final StreamController<EngineStatus> _controller = StreamController<EngineStatus>.broadcast();
@@ -41,6 +44,9 @@ class FakeEngineBridge implements EngineBridge {
   @override
   Future<void> start() async {
     starts += 1;
+    if (readyOnStart) {
+      emit(const EngineStatus(state: EngineState.ready, detail: '127.0.0.1:1'));
+    }
   }
 
   @override

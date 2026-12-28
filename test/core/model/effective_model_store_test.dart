@@ -9,6 +9,7 @@ import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/session/session_repository.dart';
 import 'package:zcode_mobile/features/session/session_store.dart';
+import 'package:zcode_mobile/features/session/chat_models.dart';
 import 'package:zcode_mobile/features/settings/model_facts.dart';
 
 import '../../support/fakes.dart';
@@ -154,6 +155,49 @@ void main() {
     await store.refresh();
     expect(store.value.fallback, isTrue);
     expect(store.value.accountLabel, '星辰远征客');
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+  });
+
+  test('未登录配 BYOK：新会话来源只能是 unknown，登录后必须提示回退', () async {
+    mockChannels(account: <String, Object?>{'state': 'idle'}, byokValue: byokConfigured());
+    final LocalSessionRepository repository = LocalSessionRepository(
+      store: MemorySessionStore(),
+    );
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: repository,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+    );
+    addTearDown(store.dispose);
+    store.start();
+    await store.refresh();
+
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.selectionSource, ModelSelectionSource.unknown);
+    final TurnModel turnModel = sessionTurnModelFor(store.value);
+    expect(turnModel.selectionSource, ModelSelectionSource.unknown);
+    expect(
+      turnModel.selectionSource,
+      isNot(ModelSelectionSource.userSelected),
+      reason: '未登录的 BYOK 不能推断成用户显式选择',
+    );
+
+    // 之后登录账号但未生效：真实回合仍是 BYOK（来源 unknown）。
+    await repository.saveModelObservation(
+      ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: turnModel.requestedProviderId,
+        requestedModelId: turnModel.requestedModelId,
+        selectionSource: ModelSelectionSource.unknown,
+      ),
+    );
+    mockChannels(account: signedIn(), byokValue: byokConfigured());
+    await store.refresh();
+
+    expect(store.value.fallback, isTrue);
+    expect(store.value.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
+    expect(store.value.accountNote, contains('账号当前未生效'));
     expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
   });
 
