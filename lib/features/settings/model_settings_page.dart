@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/zmo_tokens.dart';
+
 import '../../engine/engine_bridge.dart';
 import '../../engine/platform_engine_bridge.dart';
 import 'account_display.dart';
@@ -633,7 +635,7 @@ class _AccountCard extends StatelessWidget {
                 Icon(
                   loggedIn ? Icons.verified_user_outlined : Icons.person_outline,
                   size: 18,
-                  color: loggedIn ? Colors.green : theme.hintColor,
+                  color: loggedIn ? ZmoTokens.of(context).success : theme.hintColor,
                 ),
                 const SizedBox(width: 8),
                 Text('ZCode 账号', style: theme.textTheme.titleSmall),
@@ -724,7 +726,7 @@ class _StatusCard extends StatelessWidget {
                 Icon(
                   configured ? Icons.check_circle_outline : Icons.info_outline,
                   size: 18,
-                  color: configured ? Colors.green : theme.hintColor,
+                  color: configured ? ZmoTokens.of(context).success : theme.hintColor,
                 ),
                 const SizedBox(width: 8),
                 Text(title, style: theme.textTheme.titleSmall),

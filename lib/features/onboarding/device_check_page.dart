@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/zmo_tokens.dart';
+
 import 'device_check.dart';
 import 'device_check_channel.dart';
 
@@ -157,7 +159,7 @@ class _CheckTile extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            _icon(theme),
+            _icon(context),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -186,7 +188,7 @@ class _CheckTile extends StatelessWidget {
     );
   }
 
-  Widget _icon(ThemeData theme) {
+  Widget _icon(BuildContext context) {
     switch (item.state) {
       case CheckState.checking:
         return const SizedBox(
@@ -195,11 +197,11 @@ class _CheckTile extends StatelessWidget {
           child: CircularProgressIndicator(strokeWidth: 2),
         );
       case CheckState.pass:
-        return const Icon(Icons.check_circle_outline, size: 20, color: Colors.green);
+        return Icon(Icons.check_circle_outline, size: 20, color: ZmoTokens.of(context).success);
       case CheckState.warn:
-        return const Icon(Icons.warning_amber_outlined, size: 20, color: Colors.orange);
+        return Icon(Icons.warning_amber_outlined, size: 20, color: ZmoTokens.of(context).warning);
       case CheckState.fail:
-        return Icon(Icons.error_outline, size: 20, color: theme.colorScheme.error);
+        return Icon(Icons.error_outline, size: 20, color: Theme.of(context).colorScheme.error);
     }
   }
 }

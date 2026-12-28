@@ -1,373 +1,431 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/config/app_config.dart';
+import '../../core/theme/zmo_tokens.dart';
+import '../../core/theme/zmo_type.dart';
 import '../../engine/engine_bridge.dart';
-import '../../engine/platform_engine_bridge.dart';
-import '../conversation/conversation_probe_page.dart';
-import '../onboarding/device_check_channel.dart';
-import '../onboarding/device_check_page.dart';
-import '../selfcheck/selfcheck_page.dart';
-import '../settings/account_display.dart';
-import '../settings/auth_channel.dart';
-import '../settings/byok_channel.dart';
-import '../settings/model_settings_page.dart';
+import '../../engine/engine_status_view.dart';
+import '../../ui/components/zmo_composer.dart';
+import '../../ui/components/zmo_state_view.dart';
+import '../session/session_summary.dart';
 
-/// 首页：展示本机引擎的真实生命周期状态，并提供自检入口。
+/// 首页：工作台读数 → 新会话主位 → 最近任务（≤3）→ 全部会话入口 → 安全说明。
 ///
-/// 状态由 [EngineBridge] 推送，页面不在本地猜测进度：
-/// 未准备 → 准备中 → 就绪 → 启动中 → 运行中 → 停止中 → 已停止；任一阶段可进入异常。
-class HomePage extends StatefulWidget {
+/// 会话、工作区、空间全部来自真实来源；取不到就显示「未知」，不用假数据填充。
+class HomePage extends StatelessWidget {
   const HomePage({
     super.key,
-    this.engineBridge,
-    this.deviceCheckChannel,
-    this.byokChannel,
-    this.authBackend,
+    required this.status,
+    required this.modelSummary,
+    required this.workspacePath,
+    required this.availableBytes,
+    required this.sessions,
+    required this.totalSessions,
+    required this.draft,
+    required this.canSend,
+    required this.onSend,
+    required this.onStartEngine,
+    required this.onOpenEngine,
+    required this.onOpenModel,
+    required this.onOpenDrawer,
+    required this.onSessionTap,
+    required this.onExample,
   });
 
-  /// 测试注入点；缺省使用平台实现。
-  final EngineBridge? engineBridge;
+  final EngineStatus status;
+  final String modelSummary;
+  final String? workspacePath;
+  final int? availableBytes;
+  final List<SessionSummary> sessions;
 
-  /// 「设备检查」回看入口的通道；缺省使用平台实现。
-  final DeviceCheckChannel? deviceCheckChannel;
+  /// 全部未归档会话数：首页只展示最近 3 条，但入口要报真实总数。
+  final int totalSessions;
+  final TextEditingController draft;
+  final bool canSend;
+  final VoidCallback onSend;
+  final VoidCallback onStartEngine;
+  final VoidCallback onOpenEngine;
+  final VoidCallback onOpenModel;
+  final VoidCallback onOpenDrawer;
+  final ValueChanged<SessionSummary> onSessionTap;
+  final ValueChanged<String> onExample;
 
-  /// 读取已保存的模型配置摘要（不回传 Key）；测试注入点。
-  final ByokChannel? byokChannel;
-
-  /// 账号登录状态（读账号名）；测试注入点。
-  final AuthBackend? authBackend;
-
-  @override
-  State<HomePage> createState() => _HomePageState();
-}
-
-class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
-  late final EngineBridge _engine = widget.engineBridge ?? defaultEngineBridge;
-  late EngineStatus _status = _engine.status;
-  StreamSubscription<EngineStatus>? _subscription;
-  String? _modelSummary;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _subscription = _engine.statusStream.listen((EngineStatus status) {
-      if (mounted) setState(() => _status = status);
-    });
-    // 先刷新原生实际状态（强停重开不假设上次运行中），再幂等启动。
-    unawaited(_bootstrapEngine());
-    unawaited(_loadModelSummary());
+  String get _workspaceName {
+    final String? path = workspacePath;
+    if (path == null || path.isEmpty) return '工作区未知';
+    final List<String> parts = path
+        .split(RegExp(r'[\\/]'))
+        .where((String part) => part.isNotEmpty)
+        .toList(growable: false);
+    return parts.isEmpty ? path : parts.last;
   }
 
-  Future<void> _bootstrapEngine() async {
-    final EngineStatus current = await _engine.refresh();
-    final bool shouldStart =
-        current.state == EngineState.notInstalled ||
-        current.state == EngineState.prepared ||
-        (current.state == EngineState.stopped && current.autoStartAllowed);
-    if (shouldStart) await _engine.start();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _subscription?.cancel();
-    super.dispose();
-  }
-
-  /// 启动时机：回到前台且运行时已就绪时自动启动；用户手动停止的由原生标记抑制。
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_autoStartOnResume());
-  }
-
-  Future<void> _autoStartOnResume() async {
-    final EngineStatus current = await _engine.refresh();
-    final bool canAutoStart =
-        current.state == EngineState.prepared ||
-        (current.state == EngineState.stopped && current.autoStartAllowed);
-    if (canAutoStart) await _engine.start();
-  }
-
-  Future<void> _start() => _engine.start();
-
-  /// 运行时已装但引擎未运行时，同样给出「启动引擎」入口。
-  bool get _canStart =>
-      _status.state == EngineState.notInstalled ||
-      _status.state == EngineState.prepared ||
-      _status.state == EngineState.stopped;
-
-  /// 首页只展示摘要：账号优先（身份 + 账号默认模型），未登录才退回 BYOK。
-  Future<void> _loadModelSummary() async {
-    try {
-      final AuthStatus? auth = await _accountStatus();
-      if (!mounted) return;
-      final AccountDisplay account = auth == null
-          ? const AccountDisplay(signedIn: false)
-          : AccountDisplay.from(auth);
-      if (account.signedIn || account.readFailed) {
-        // 凭据存在但读不出来时明确报错，不能退回 BYOK 误导成「账号未登录」。
-        setState(() => _modelSummary = account.homeSummary);
-        return;
-      }
-      final ByokStatus? saved = await _readSavedStatus();
-      if (!mounted) return;
-      if (saved == null || !saved.configured) {
-        setState(() => _modelSummary = null);
-        return;
-      }
-      final String provider = saved.providerName ?? saved.providerId ?? '自定义供应商';
-      final String model =
-          saved.defaultModelId ?? (saved.modelIds.isNotEmpty ? saved.modelIds.first : '—');
-      setState(() {
-        _modelSummary = '$provider / $model';
-      });
-    } on Object {
-      if (mounted) setState(() => _modelSummary = null);
-    }
-  }
-
-  /// 读已保存配置摘要；通道不可用时不阻断账号行展示。
-  Future<ByokStatus?> _readSavedStatus() async {
-    try {
-      return await (widget.byokChannel ?? ByokChannel()).status();
-    } on Object {
-      return null;
-    }
-  }
-
-  /// 账号通道可能不存在（桌面/测试），失败就当没有账号状态。
-  Future<AuthStatus?> _accountStatus() async {
-    try {
-      return await (widget.authBackend ?? AuthChannel()).status();
-    } on Object {
-      return null;
-    }
-  }
-
-  Future<void> _openModelSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext context) => ModelSettingsPage(engineBridge: widget.engineBridge),
-      ),
-    );
-    unawaited(_loadModelSummary());
+  String get _blockedReason {
+    if (status.state == EngineState.installing) return '正在准备运行时，完成后可发送。';
+    if (status.state == EngineState.starting) return '引擎启动中，稍候可发送。';
+    if (status.state == EngineState.stopping) return '引擎正在停止，稍后可重新启动。';
+    if (status.state == EngineState.notInstalled) return '运行时未准备，启动后才能发送。';
+    if (status.state == EngineState.stopped) return '引擎已停止，启动后可以发送。';
+    if (status.state == EngineState.prepared) return '引擎尚未启动，启动后可以发送。';
+    if (status.state == EngineState.failed) return '引擎异常，发送已暂停。';
+    return '引擎未就绪，启动后可发送。';
   }
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text(AppConfig.appName)),
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    final ZmoTokens tokens = ZmoTokens.of(context);
+    return ListView(
+      padding: EdgeInsets.fromLTRB(tokens.pagePadding, tokens.homePaddingY, tokens.pagePadding, 28),
+      children: <Widget>[
+        _WorkbenchHeader(
+          workspaceName: _workspaceName,
+          workspacePath: workspacePath,
+          status: status,
+          availableBytes: availableBytes,
+          onOpenEngine: onOpenEngine,
+        ),
+        SizedBox(height: tokens.homeGap),
+        if (_banner(context) != null) ...<Widget>[
+          _banner(context)!,
+          SizedBox(height: tokens.homeGap),
+        ],
+        ZmoHeroComposer(
+          key: const Key('home-hero'),
+          controller: draft,
+          canSend: canSend,
+          modelSummary: modelSummary,
+          workspaceName: _workspaceName,
+          onSend: onSend,
+          onStartEngine: status.canStartEngine ? onStartEngine : null,
+          onOpenModel: onOpenModel,
+          blockedReason: status.canSend ? null : _blockedReason,
+        ),
+        SizedBox(height: tokens.homeGap),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                '最近任务',
+                style: ZmoType.label.copyWith(color: tokens.text, fontWeight: FontWeight.w600),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            TextButton(
+              key: const Key('home-all-sessions'),
+              onPressed: onOpenDrawer,
+              child: Text('全部 $totalSessions 个 ›'),
+            ),
+          ],
+        ),
+        if (sessions.isEmpty)
+          ZmoStateView(
+            key: const Key('home-empty'),
+            title: '还没有会话',
+            message: '描述一件要改的事，或从示例开始。',
+            actions: <Widget>[
+              for (final String example in const <String>['修复登录 401', '加一个深色主题', '读一遍这个仓库'])
+                TextButton(
+                  key: Key('home-example-$example'),
+                  onPressed: () => onExample(example),
+                  child: Text(example),
+                ),
+            ],
+          )
+        else
+          for (final SessionSummary session in sessions.take(3)) ...<Widget>[
+            _RecentRow(session: session, onTap: () => onSessionTap(session)),
+          ],
+        SizedBox(height: tokens.homeGap),
+        Row(
+          children: <Widget>[
+            Icon(Icons.shield_outlined, size: 14, color: tokens.textTertiary),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                workspacePath == null
+                    ? '选择工作区后，Agent 只在这个目录里读写'
+                    : '在 $_workspaceName 内读写 · 发送前可查看上下文',
+                style: ZmoType.caption.copyWith(color: tokens.textTertiary),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget? _banner(BuildContext context) {
+    final ZmoTokens tokens = ZmoTokens.of(context);
+    if (status.state == EngineState.failed) {
+      return _Banner(
+        icon: Icons.error_outline,
+        color: tokens.danger,
+        text: '引擎异常，发送已暂停。',
+        actionLabel: '查看详情',
+        onAction: onOpenEngine,
+      );
+    }
+    if (status.state == EngineState.notInstalled) {
+      return _Banner(
+        icon: Icons.error_outline,
+        color: tokens.danger,
+        text: '运行时未准备，启动后才能发送。',
+        actionLabel: '启动',
+        onAction: onStartEngine,
+      );
+    }
+    if (availableBytes != null && availableBytes! < 1024 * 1024 * 1024) {
+      return _Banner(
+        icon: Icons.warning_amber_outlined,
+        color: tokens.warning,
+        text: '剩余空间 ${formatSpaceBytes(availableBytes)}，建议清理缓存。',
+      );
+    }
+    if (status.state == EngineState.starting || status.state == EngineState.installing) {
+      return _Banner(
+        icon: Icons.play_circle_outline,
+        color: tokens.accent,
+        text: status.detail.isEmpty ? '引擎启动中…' : status.detail,
+      );
+    }
+    if (status.state == EngineState.stopped || status.state == EngineState.prepared) {
+      return _Banner(
+        icon: Icons.stop_circle_outlined,
+        color: tokens.textTertiary,
+        text: '引擎已停止，发送前需要启动。',
+        actionLabel: '启动引擎',
+        onAction: onStartEngine,
+      );
+    }
+    return null;
+  }
+}
+
+/// 1024 进制，保留一位小数；取不到返回「空间未知」。
+String formatSpaceBytes(int? bytes) {
+  if (bytes == null || bytes <= 0) return '空间未知';
+  const int gb = 1024 * 1024 * 1024;
+  const int mb = 1024 * 1024;
+  if (bytes >= gb) return '${(bytes / gb).toStringAsFixed(1)} GB';
+  return '${(bytes / mb).round()} MB';
+}
+
+class _WorkbenchHeader extends StatelessWidget {
+  const _WorkbenchHeader({
+    required this.workspaceName,
+    required this.workspacePath,
+    required this.status,
+    required this.availableBytes,
+    required this.onOpenEngine,
+  });
+
+  final String workspaceName;
+  final String? workspacePath;
+  final EngineStatus status;
+  final int? availableBytes;
+  final VoidCallback onOpenEngine;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZmoTokens tokens = ZmoTokens.of(context);
+    final Color led = switch (status.phase) {
+      ZmoEnginePhase.idle => tokens.textTertiary,
+      ZmoEnginePhase.busy => tokens.accent,
+      ZmoEnginePhase.bad => tokens.danger,
+    };
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final bool compact = constraints.maxWidth < 356;
+        final String space = availableBytes == null
+            ? '空间未知'
+            : compact
+            ? formatSpaceBytes(availableBytes)
+            : '${formatSpaceBytes(availableBytes)} 可用';
+        return ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 38),
+          child: Row(
             children: <Widget>[
-              Icon(Icons.terminal_outlined, size: 56, color: theme.colorScheme.primary),
-              const SizedBox(height: 16),
-              Text(AppConfig.appName, style: theme.textTheme.headlineMedium),
-              const SizedBox(height: 8),
-              Text(
-                AppConfig.tagline,
-                style: theme.textTheme.bodyMedium,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-              _EngineStatusCard(status: _status, onRetry: _start, modelSummary: _modelSummary),
-              if (_canStart) ...<Widget>[
-                const SizedBox(height: 4),
-                TextButton.icon(
-                  onPressed: _engine.start,
-                  icon: const Icon(Icons.play_circle_outline, size: 18),
-                  label: const Text('启动引擎'),
-                ),
-              ],
-              if (!_canStart && _status.state != EngineState.failed) ...<Widget>[
-                const SizedBox(height: 4),
-                Text(
-                  '前台服务托管：有运行中回合时保持后台执行，无任务切后台满 5 分钟自动停止',
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
-                  textAlign: TextAlign.center,
-                ),
-                TextButton.icon(
-                  onPressed: _status.state == EngineState.stopping ? null : _engine.stop,
-                  icon: const Icon(Icons.stop_circle_outlined, size: 18),
-                  label: Text(_status.state == EngineState.stopping ? '正在停止…' : '停止引擎'),
-                ),
-              ],
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: _status.state.isRunning
-                    ? () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (BuildContext context) => ConversationProbePage(status: _status),
+              Tooltip(
+                message: workspacePath ?? '尚未读取到工作区路径',
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 150),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(Icons.folder_outlined, size: 14, color: tokens.textTertiary),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          workspaceName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ZmoType.caption.copyWith(color: tokens.textSecondary),
                         ),
-                      )
-                    : null,
-                icon: const Icon(Icons.forum_outlined),
-                label: const Text('会话验证（E4）'),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: _openModelSettings,
-                icon: const Icon(Icons.key_outlined),
-                label: const Text('模型设置'),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (BuildContext context) => const SelfCheckPage()),
-                ),
-                icon: const Icon(Icons.health_and_safety_outlined),
-                label: const Text('M0 真机自检（G1/G2）'),
-              ),
-              TextButton.icon(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (BuildContext context) =>
-                        DeviceCheckPage(reviewOnly: true, channel: widget.deviceCheckChannel),
+                      ),
+                    ],
                   ),
                 ),
-                icon: const Icon(Icons.fact_check_outlined, size: 18),
-                label: const Text('设备检查'),
               ),
+              SizedBox(width: 8),
+              Container(width: 1, height: 12, color: tokens.line),
+              const SizedBox(width: 8),
+              InkWell(
+                key: const Key('home-engine-readout'),
+                onTap: onOpenEngine,
+                borderRadius: BorderRadius.circular(tokens.radiusXs),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: led,
+                          borderRadius: BorderRadius.circular(1),
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        status.phaseLabel,
+                        maxLines: 1,
+                        style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Text(space, maxLines: 1, style: ZmoType.monoOf(11.5, color: tokens.textTertiary)),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  const _Banner({
+    required this.icon,
+    required this.color,
+    required this.text,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String text;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZmoTokens tokens = ZmoTokens.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: tokens.line)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+            ),
+          ),
+          if (actionLabel != null && onAction != null)
+            TextButton(
+              onPressed: onAction,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              child: Text(actionLabel!),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecentRow extends StatelessWidget {
+  const _RecentRow({required this.session, required this.onTap});
+
+  final SessionSummary session;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZmoTokens tokens = ZmoTokens.of(context);
+    final Color dot = switch (session.state) {
+      SessionRunState.running => tokens.accent,
+      SessionRunState.pending => tokens.warning,
+      SessionRunState.interrupted => tokens.warning,
+      SessionRunState.failed => tokens.danger,
+      SessionRunState.idle => tokens.textTertiary,
+    };
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        splashColor: tokens.surfaceSubtle,
+        child: Container(
+          constraints: BoxConstraints(minHeight: tokens.recentRowHeight),
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 9),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: tokens.line)),
+          ),
+          child: Row(
+            children: <Widget>[
+              if (session.state != SessionRunState.idle) ...<Widget>[
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(color: dot, borderRadius: BorderRadius.circular(1)),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      session.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ZmoType.body.copyWith(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.text,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${sessionRelativeTime(session.updatedAt)} · ${session.state.label}'
+                      '${session.preview == null ? '' : ' · ${session.preview}'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ZmoType.caption.copyWith(color: tokens.textTertiary),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right, size: 16, color: tokens.textTertiary),
             ],
           ),
         ),
       ),
     );
   }
-}
-
-/// 引擎状态卡：一行状态、一行说明（失败时是原因），必要时给一个重试按钮。
-class _EngineStatusCard extends StatelessWidget {
-  const _EngineStatusCard({required this.status, required this.onRetry, this.modelSummary});
-
-  final EngineStatus status;
-  final Future<void> Function() onRetry;
-
-  /// 已保存配置的摘要（provider / 默认模型）；为空表示未配置。
-  final String? modelSummary;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final bool busy = status.state.isBusy;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (busy) ...<Widget>[
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 8),
-                ] else
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Icon(_icon, size: 18, color: _color(theme)),
-                  ),
-                Text(_label, style: theme.textTheme.titleSmall),
-              ],
-            ),
-            if (status.detail.isNotEmpty) ...<Widget>[
-              const SizedBox(height: 8),
-              Text(status.detail, style: theme.textTheme.bodySmall, textAlign: TextAlign.center),
-            ],
-            if (status.reasonCode != null) ...<Widget>[
-              const SizedBox(height: 4),
-              Text(
-                '原因码：${status.reasonCode}',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
-                textAlign: TextAlign.center,
-              ),
-            ],
-            if (status.turnInterrupted) ...<Widget>[
-              const SizedBox(height: 4),
-              Text(
-                '上次回合已中断（引擎重启或停止），请重新发送；客户端不会自动重放',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
-                textAlign: TextAlign.center,
-              ),
-            ],
-            if (status.runningTaskCount > 0) ...<Widget>[
-              const SizedBox(height: 4),
-              Text(
-                '运行中回合：${status.runningTaskCount}',
-                style: theme.textTheme.bodySmall?.copyWith(color: Colors.green),
-                textAlign: TextAlign.center,
-              ),
-            ],
-            const SizedBox(height: 4),
-            Text(
-              '模型：${modelSummary ?? '未配置模型'}',
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
-              textAlign: TextAlign.center,
-            ),
-            if (status.releaseId != null) ...<Widget>[
-              const SizedBox(height: 4),
-              Text(
-                'release: ${status.releaseId}',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
-                textAlign: TextAlign.center,
-              ),
-            ],
-            if (status.restartCount > 0) ...<Widget>[
-              const SizedBox(height: 4),
-              Text(
-                '已自动重启 ${status.restartCount} 次'
-                '${status.lastExitReason == null ? '' : '：${status.lastExitReason}'}',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
-                textAlign: TextAlign.center,
-              ),
-            ],
-            if (status.state == EngineState.failed) ...<Widget>[
-              const SizedBox(height: 12),
-              FilledButton(onPressed: onRetry, child: const Text('重试')),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  String get _label => switch (status.state) {
-    EngineState.notInstalled => '引擎未准备',
-    EngineState.installing => '正在准备运行时…',
-    EngineState.prepared => '运行时已就绪',
-    EngineState.starting => '引擎启动中…',
-    EngineState.ready => '引擎运行中',
-    EngineState.stopping => '引擎停止中…',
-    EngineState.stopped => '引擎已停止',
-    EngineState.failed => '引擎异常',
-  };
-
-  IconData get _icon => switch (status.state) {
-    EngineState.notInstalled => Icons.inventory_2_outlined,
-    EngineState.installing => Icons.downloading_outlined,
-    EngineState.prepared => Icons.check_circle_outline,
-    EngineState.starting => Icons.play_circle_outline,
-    EngineState.ready => Icons.check_circle,
-    EngineState.stopping => Icons.timelapse,
-    EngineState.stopped => Icons.stop_circle_outlined,
-    EngineState.failed => Icons.error_outline,
-  };
-
-  Color? _color(ThemeData theme) => switch (status.state) {
-    EngineState.ready => Colors.green,
-    EngineState.prepared => theme.colorScheme.primary,
-    EngineState.failed => theme.colorScheme.error,
-    _ => theme.hintColor,
-  };
 }

@@ -95,6 +95,28 @@ class PlatformEngineBridge implements EngineBridge {
 /// 全应用共用的默认桥接实例（顶层 final 是懒加载的）。
 final EngineBridge defaultEngineBridge = PlatformEngineBridge();
 
+/// 读取默认工作区路径；与引擎运行态无关，首页抬头用它显示真实目录。
+class EngineWorkspaceClient {
+  const EngineWorkspaceClient({MethodChannel? channel})
+    : _channel = channel ?? const MethodChannel(PlatformEngineBridge._channelName);
+
+  final MethodChannel _channel;
+
+  Future<String?> fetchPath() async {
+    try {
+      final Map<Object?, Object?>? raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'workspace',
+      );
+      final Object? path = raw?['path'];
+      return path is String && path.isNotEmpty ? path : null;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+}
+
 /// 读取 L2 连接信息（端口 + `run/ingress-token` + 默认工作目录）。
 ///
 /// 与状态通道同一个原生 handler，但单独成类：状态接口不为 UI 验证页扩容。

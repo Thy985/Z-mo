@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:zcode_mobile/core/theme/app_theme.dart';
+import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/settings/auth_channel.dart';
 import 'package:zcode_mobile/features/settings/model_settings_page.dart';
@@ -92,6 +94,7 @@ void main() {
   Future<void> pumpPage(WidgetTester tester, AuthStatus status) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
         home: ModelSettingsPage(
           engineBridge: _FakeEngineBridge(),
           authBackend: _FakeAuthBackend(status),

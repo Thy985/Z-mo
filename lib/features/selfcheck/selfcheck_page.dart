@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/zmo_tokens.dart';
+
 import 'selfcheck_channel.dart';
 
 /// M0 真机门禁页：只负责触发原生自检并展示结果，门禁逻辑在 Android 侧。
@@ -117,7 +119,7 @@ class _SelfCheckPageState extends State<SelfCheckPage> {
                     Chip(
                       avatar: Icon(
                         _passed! ? Icons.check_circle : Icons.error,
-                        color: _passed! ? Colors.green : theme.colorScheme.error,
+                        color: _passed! ? ZmoTokens.of(context).success : theme.colorScheme.error,
                         size: 18,
                       ),
                       label: Text(_passed! ? '全部通过' : '有失败项'),
@@ -155,7 +157,7 @@ class _SelfCheckPageState extends State<SelfCheckPage> {
                               fontSize: 11,
                               height: 1.4,
                               color: switch (log.level) {
-                                'ok' => Colors.greenAccent.shade400,
+                                'ok' => ZmoTokens.of(context).success,
                                 'fail' => theme.colorScheme.error,
                                 _ => theme.colorScheme.onSurface,
                               },
@@ -197,7 +199,7 @@ class _GateCard extends StatelessWidget {
     final (Color color, String label) = switch (state.status) {
       GateStatus.idle => (theme.colorScheme.outline, '未运行'),
       GateStatus.running => (theme.colorScheme.primary, '运行中'),
-      GateStatus.pass => (Colors.green, '通过'),
+      GateStatus.pass => (ZmoTokens.of(context).success, '通过'),
       GateStatus.fail => (theme.colorScheme.error, '失败'),
     };
     return Card(

@@ -1,0 +1,120 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:zcode_mobile/engine/engine_bridge.dart';
+import 'package:zcode_mobile/engine/platform_engine_bridge.dart';
+import 'package:zcode_mobile/features/onboarding/device_check.dart';
+import 'package:zcode_mobile/features/onboarding/device_check_channel.dart';
+import 'package:zcode_mobile/features/session/session_summary.dart';
+import 'package:zcode_mobile/features/settings/appearance/appearance_store.dart';
+
+/// 测试替身：回放给定引擎状态，记录启动/刷新次数。
+class FakeEngineBridge implements EngineBridge {
+  FakeEngineBridge(this._status);
+
+  EngineStatus _status;
+  final StreamController<EngineStatus> _controller = StreamController<EngineStatus>.broadcast();
+  int starts = 0;
+  int refreshes = 0;
+  int stops = 0;
+
+  @override
+  EngineStatus get status => _status;
+
+  @override
+  Stream<EngineStatus> get statusStream => _controller.stream;
+
+  void emit(EngineStatus status) {
+    _status = status;
+    _controller.add(status);
+  }
+
+  @override
+  Future<EngineStatus> refresh() async {
+    refreshes += 1;
+    return _status;
+  }
+
+  @override
+  Future<void> start() async {
+    starts += 1;
+  }
+
+  @override
+  Future<void> stop() async {
+    stops += 1;
+  }
+}
+
+/// 设备通道替身：不触达平台，按构造值返回。
+class FakeDeviceChannel extends DeviceCheckChannel {
+  FakeDeviceChannel({this.onboarded = true, this.factsValue});
+
+  bool onboarded;
+  DeviceFacts? factsValue;
+  int marked = 0;
+
+  @override
+  Future<bool?> isOnboarded() async => onboarded;
+
+  @override
+  Future<DeviceFacts?> facts() async => factsValue;
+
+  @override
+  Future<void> markOnboarded() async {
+    marked++;
+    onboarded = true;
+  }
+}
+
+/// 外观存储替身：记录写入顺序，便于断言持久化。
+class MemoryAppearanceStore implements AppearanceStore {
+  MemoryAppearanceStore([Map<String, Object?>? initial]) : values = initial ?? <String, Object?>{};
+
+  Map<String, Object?> values;
+  final List<Map<String, Object?>> writes = <Map<String, Object?>>[];
+
+  @override
+  Future<Map<Object?, Object?>?> read() async => Map<Object?, Object?>.from(values);
+
+  @override
+  Future<void> write(Map<String, Object?> next) async {
+    writes.add(Map<String, Object?>.from(next));
+    values = Map<String, Object?>.from(next);
+  }
+}
+
+/// 工作区路径替身。
+class FakeWorkspaceClient extends EngineWorkspaceClient {
+  const FakeWorkspaceClient(this.path) : super(channel: _unused);
+
+  static const MethodChannel _unused = MethodChannel('zmo/test-unused');
+
+  final String? path;
+
+  @override
+  Future<String?> fetchPath() async => path;
+}
+
+/// 会话仓库替身：默认返回空，验证真空态；也可注入真实摘要。
+class FakeSessionRepository implements SessionRepository {
+  FakeSessionRepository([this.items = const <SessionSummary>[]]);
+
+  final List<SessionSummary> items;
+
+  @override
+  Future<List<SessionSummary>> recent({int limit = 3}) async => items.take(limit).toList();
+}
+
+DeviceFacts deviceFacts({
+  int sdkInt = 34,
+  int availableBytes = 4 * 1024 * 1024 * 1024,
+  int totalMemBytes = 8 * 1024 * 1024 * 1024,
+}) {
+  return DeviceFacts(
+    sdkInt: sdkInt,
+    abis: const <String>['arm64-v8a'],
+    availableBytes: availableBytes,
+    totalMemBytes: totalMemBytes,
+  );
+}

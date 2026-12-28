@@ -47,6 +47,11 @@ class MainActivity : FlutterActivity() {
         val deviceCheck = DeviceCheck(applicationContext)
         deviceChannel.setMethodCallHandler(deviceCheck::handle)
 
+        // 外观偏好：风格/明暗/玻璃/字号/减少动态存 SharedPreferences，启动首帧前读取。
+        val appearanceChannel = MethodChannel(messenger, AppearanceStore.CHANNEL)
+        val appearance = AppearanceStore(applicationContext)
+        appearanceChannel.setMethodCallHandler(appearance::handle)
+
         // 应用内模型配置：Key 走 Keystore 加密，配置文件写到 serverRoot 下。
         val byokChannel = MethodChannel(messenger, ByokStore.CHANNEL)
         val byok = ByokStore(applicationContext)

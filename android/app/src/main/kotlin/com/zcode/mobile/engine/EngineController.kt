@@ -148,6 +148,8 @@ class EngineController(private val context: Context) {
                     result.error("not_ready", e.message ?: "引擎未就绪", null)
                 }
             }
+            // 工作区读数不依赖引擎运行态：首页抬头即使引擎停止也要显示真实目录。
+            "workspace" -> result.success(mapOf("path" to EnginePaths.workspaceDir(context).absolutePath))
             "stop" -> {
                 EngineService.requestStop(context, EngineService.REASON_USER)
                 result.success(true)

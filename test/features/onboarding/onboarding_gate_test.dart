@@ -62,7 +62,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('引擎未准备'), findsOneWidget);
+    expect(find.byKey(const Key('home-hero')), findsOneWidget);
     expect(find.text('侧载安装'), findsNothing);
   });
 
@@ -120,7 +120,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(passing.marked, 1);
-    expect(find.text('引擎未准备'), findsOneWidget);
+    expect(find.byKey(const Key('home-hero')), findsOneWidget);
   });
 
   testWidgets('回看入口以只读方式展示检查结果', (WidgetTester tester) async {
@@ -130,7 +130,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('设备检查'), 200);
+    await tester.tap(find.byKey(const Key('topbar-settings')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('设备检查'));
     await tester.pumpAndSettle();
 

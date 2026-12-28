@@ -11,9 +11,17 @@ import '../../engine/platform_engine_bridge.dart';
 ///
 /// 这不是产品级聊天界面：输入框 + 消息流 + 协议日志，用来证明「真机创建会话并收到回帧」。
 class ConversationProbePage extends StatefulWidget {
-  const ConversationProbePage({super.key, required this.status, this.connectionClient});
+  const ConversationProbePage({
+    super.key,
+    required this.status,
+    this.connectionClient,
+    this.initialDraft,
+  });
 
   final EngineStatus status;
+
+  /// 首页主位带过来的草稿；只回填输入框，不自动发送。
+  final String? initialDraft;
 
   /// 测试注入点；缺省读原生 `connection` 方法。
   final EngineConnectionClient? connectionClient;
@@ -47,6 +55,11 @@ class _ConversationProbePageState extends State<ConversationProbePage> {
   @override
   void initState() {
     super.initState();
+    final String? draft = widget.initialDraft;
+    if (draft != null && draft.isNotEmpty) {
+      _input.text = draft;
+      _input.selection = TextSelection.collapsed(offset: draft.length);
+    }
     unawaited(_connect());
   }
 
