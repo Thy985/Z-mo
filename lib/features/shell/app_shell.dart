@@ -128,7 +128,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       authBackend: widget.authBackend,
       repository: _sessions,
     );
-    if (mounted) setState(() => _modelDisplay = model);
+    if (!mounted) return;
+    // 账号通道偶发读取失败时，不要用「非回退」结果覆盖已知的同模型回退态，
+    // 否则稳定态提示条会闪一下就消失。
+    final EffectiveModel next =
+        !model.fallback &&
+            _modelDisplay.fallback &&
+            (model.modelId ?? '') == (_modelDisplay.modelId ?? '')
+        ? _modelDisplay
+        : model;
+    setState(() => _modelDisplay = next);
   }
 
   Future<void> _loadWorkspace() async {

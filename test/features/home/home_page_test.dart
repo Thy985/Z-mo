@@ -136,6 +136,50 @@ void main() {
     expect(find.text('账号 · GLM-5.4'), findsOneWidget);
   });
 
+  testWidgets('账号已登录但实际跑 BYOK：稳定态首页持续显示回退提示', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+      },
+    );
+    // BYOK 状态读取失败/未配置时也必须凭实际回合判定回退，不能静默。
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{'configured': false},
+    );
+    final DateTime now = DateTime.now();
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(EngineStatus.initial),
+      storedSessions: <ChatSession>[
+        ChatSession(
+          id: 'sess_byok_turn',
+          createdAt: now,
+          updatedAt: now,
+          title: '真实回合',
+          blocks: <ChatBlock>[
+            ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '你好', createdAt: now),
+            ChatBlock(id: 'a', kind: ChatBlockKind.assistant, text: '你好', createdAt: now),
+          ],
+          actualProviderId: 'byok-developer-amd-com-cn',
+          actualModelId: 'Hy4.1-flash',
+        ),
+      ],
+    );
+
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    expect(find.textContaining('ZCode 账号当前不可用（无可用套餐/未授权）'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-switch')), findsOneWidget);
+    expect(find.byKey(const Key('home-model-relogin')), findsOneWidget);
+  });
+
   testWidgets('首页最近任务：中断会话显示已中断而不是已完成', (WidgetTester tester) async {
     await pumpHome(
       tester,

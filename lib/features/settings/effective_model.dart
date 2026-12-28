@@ -151,10 +151,12 @@ EffectiveModel resolveEffectiveModel({
     // 请求的是账号模型却跑在别处，或账号已登录却明确落在 BYOK：都算账号未生效。
     final bool accountMismatch =
         signedIn && requestedAccount && requestedModel != null && requestedModel != actualModel;
+    // 账号已登录但实际回合落在 BYOK：账号未生效。这里不依赖 BYOK 状态读取，
+    // 否则读不到配置时提示条会静默消失（真机稳定态缺提示条的根因）。
     final bool fallback =
         fallbackReported ||
         accountMismatch ||
-        (signedIn && byokReady && source == ModelSource.byok && !requestedByok);
+        (signedIn && source == ModelSource.byok && !requestedByok);
     return EffectiveModel(
       providerId: actualProvider ?? (source == ModelSource.byok ? byokProvider : null),
       modelId: actualModel,
@@ -227,18 +229,22 @@ EffectiveModel resolveEffectiveModel({
 EffectiveModel seedEffectiveModel(LastModelRecord? record) {
   if (record == null || !record.hasModel) return const EffectiveModel();
   final String provider = (record.providerId ?? '').trim();
+  final String requestedProvider = (record.requestedProviderId ?? '').trim();
   final ModelSource source = provider.startsWith('account')
       ? ModelSource.account
       : provider.startsWith('byok')
       ? ModelSource.byok
       : ModelSource.unknown;
+  // 引擎没给 registryFallback 时，用「请求账号、实际 BYOK」同样能判定账号未生效。
+  final bool fallback = record.registryFallback ||
+      (source == ModelSource.byok && requestedProvider.startsWith('account'));
   return EffectiveModel(
     providerId: provider.isEmpty ? null : provider,
     modelId: record.modelId,
     source: source,
     observed: true,
     byokConfigured: source == ModelSource.byok,
-    fallback: record.registryFallback,
+    fallback: fallback,
     accountDefaultModelId: record.requestedModelId,
   );
 }

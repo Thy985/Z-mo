@@ -129,7 +129,12 @@ class _ChatPageState extends State<ChatPage> {
           session.modelFallbackDetected || (widget.initialModel?.fallback ?? false),
     );
     if (!mounted) return;
-    setState(() => _model = model);
+    // 与首页同口径：同模型的已知回退态不被一次「非回退」读取结果抹掉。
+    final EffectiveModel next =
+        !model.fallback && _model.fallback && (model.modelId ?? '') == (_model.modelId ?? '')
+        ? _model
+        : model;
+    setState(() => _model = next);
   }
 
   void _onScroll() {

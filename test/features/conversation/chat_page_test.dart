@@ -26,6 +26,8 @@ _pumpChat(
   ByokChannel? byokChannel,
   AuthBackend? authBackend,
   EffectiveModel? initialModel,
+  VoidCallback? onOpenModel,
+  VoidCallback? onRelogin,
   String? initialText,
   bool initialMessagePersisted = false,
   bool settle = true,
@@ -58,6 +60,8 @@ _pumpChat(
         initialModel: initialModel,
         initialText: initialText,
         initialMessagePersisted: initialMessagePersisted,
+        onOpenModel: onOpenModel,
+        onRelogin: onRelogin,
       ),
     ),
   );
@@ -187,6 +191,67 @@ void main() {
     await tester.pumpAndSettle();
     expect(result.factory.transport.resolved, <String>['int-1:once-1']);
     expect(find.textContaining('已处理：允许一次'), findsOneWidget);
+  });
+
+  testWidgets('稳定态与中断会话：回退提示与两个入口持续显示', (WidgetTester tester) async {
+    const MethodChannel byok = MethodChannel('zmo/byok');
+    const MethodChannel auth = MethodChannel('zmo/auth');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{'configured': false},
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+      },
+    );
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        byok,
+        null,
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        auth,
+        null,
+      );
+    });
+
+    await _pumpChat(
+      tester,
+      byokChannel: ByokChannel(),
+      authBackend: AuthChannel(),
+      onOpenModel: () {},
+      onRelogin: () {},
+      initialModel: const EffectiveModel(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        source: ModelSource.byok,
+        observed: true,
+        byokConfigured: true,
+      ),
+      prepare: (ChatSession session) {
+        session
+          ..actualProviderId = 'byok-developer-amd-com-cn'
+          ..actualModelId = 'Hy4.1-flash'
+          ..runState = SessionRunState.interrupted;
+        session.blocks.add(
+          ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '继续修', createdAt: DateTime.now()),
+        );
+      },
+    );
+
+    // 连接完成/中断稳定态仍必须保留提示条与两个入口。
+    expect(find.byKey(const Key('chat-model-fallback')), findsOneWidget);
+    expect(find.textContaining('ZCode 账号当前不可用（无可用套餐/未授权）'), findsOneWidget);
+    expect(find.byKey(const Key('chat-model-switch')), findsOneWidget);
+    expect(find.byKey(const Key('chat-model-relogin')), findsOneWidget);
+    expect(find.byKey(const Key('chat-retry')), findsOneWidget);
   });
 
   testWidgets('发送即落盘的首条用户消息只显示一次，连接后发出', (WidgetTester tester) async {

@@ -833,6 +833,8 @@ class ChatController extends ChangeNotifier {
     if (session.actualProviderId == null && provider is String && provider.trim().isNotEmpty) {
       session.actualProviderId = provider.trim();
     }
+    // 行里也可能带实际模型：同步到全局最近模型，避免只靠 config 时提示条丢失。
+    if (session.hasObservedModel) _syncLastModel();
   }
 
   ChatBlock _upsertEngineBlock({
