@@ -4,10 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:zcode_mobile/app/app.dart';
 import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/core/theme/zmo_tokens.dart';
+import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/onboarding/device_check.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
-import 'package:zcode_mobile/features/session/session_repository.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
 import 'package:zcode_mobile/features/settings/appearance/appearance_controller.dart';
 import 'package:zcode_mobile/features/settings/appearance/appearance_settings.dart';
@@ -48,7 +48,7 @@ void main() {
     bool factsAvailable = true,
     String? workspacePath = '/data/user/0/com.zcode.mobile/zmo-app',
     Size size = const Size(390, 844),
-    LastModelRecord? lastModel,
+    ModelObservation? lastModel,
     bool settle = true,
   }) async {
     tester.view.physicalSize = size;
@@ -157,6 +157,13 @@ void main() {
     await pumpHome(
       tester,
       engine: FakeEngineBridge(EngineStatus.initial),
+      lastModel: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
       storedSessions: <ChatSession>[
         ChatSession(
           id: 'sess_byok_turn',
@@ -167,8 +174,11 @@ void main() {
             ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '你好', createdAt: now),
             ChatBlock(id: 'a', kind: ChatBlockKind.assistant, text: '你好', createdAt: now),
           ],
-          actualProviderId: 'byok-developer-amd-com-cn',
-          actualModelId: 'Hy4.1-flash',
+          turnModel: const TurnModel(
+            providerId: 'byok-developer-amd-com-cn',
+            modelId: 'Hy4.1-flash',
+            registryFallback: true,
+          ),
         ),
       ],
     );
@@ -202,7 +212,7 @@ void main() {
     await pumpHome(
       tester,
       engine: FakeEngineBridge(EngineStatus.initial),
-      lastModel: const LastModelRecord(
+      lastModel: const ModelObservation(
         providerId: 'byok-developer-amd-com-cn',
         modelId: 'Hy4.1-flash',
         requestedProviderId: 'account:zai-start-plan',
@@ -249,14 +259,23 @@ void main() {
         ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '你好', createdAt: now),
         ChatBlock(id: 'a', kind: ChatBlockKind.assistant, text: '你好', createdAt: now),
       ],
-      actualProviderId: 'byok-developer-amd-com-cn',
-      actualModelId: 'Hy4.1-flash',
-      requestedProviderId: 'account:zai-start-plan',
-      requestedModelId: 'GLM-5.4',
+      turnModel: const TurnModel(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+      ),
     );
     await pumpHome(
       tester,
       engine: FakeEngineBridge(EngineStatus.initial),
+      lastModel: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
       storedSessions: <ChatSession>[session],
     );
 

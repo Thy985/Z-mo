@@ -1,38 +1,39 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcode_mobile/features/settings/auth_channel.dart';
-import 'package:zcode_mobile/features/settings/byok_channel.dart';
-import 'package:zcode_mobile/features/settings/effective_model.dart';
+import 'package:zcode_mobile/core/model/effective_model.dart';
+import 'package:zcode_mobile/core/model/model_observation.dart';
 
-const AuthStatus _signedIn = AuthStatus(
-  state: AuthState.idle,
+const AccountFacts _signedIn = AccountFacts(
   signedIn: true,
-  accountLabel: '星辰远征客',
+  label: '星辰远征客',
   defaultModelId: 'GLM-5.4',
   providerId: 'account:zai-start-plan',
   accountActive: true,
 );
 
-const ByokStatus _byok = ByokStatus(
+const RegistryFacts _byok = RegistryFacts(
   configured: true,
-  hasKey: true,
-  externalImport: false,
   providerId: 'byok-developer-amd-com-cn',
-  providerName: 'developer.amd.com.cn',
   modelIds: <String>['Hy4.1-flash', 'Qwen3.8-Flash-Next'],
   defaultModelId: 'Hy4.1-flash',
+);
+
+const ModelObservation _byokTurn = ModelObservation(
+  providerId: 'byok-developer-amd-com-cn',
+  modelId: 'Hy4.1-flash',
+  requestedProviderId: 'account:zai-start-plan',
+  requestedModelId: 'GLM-5.4',
+  registryFallback: true,
 );
 
 void main() {
   test('真实回合跑在 BYOK：模型显示 BYOK，并给出账号不可用提示', () {
     final EffectiveModel model = resolveEffectiveModel(
       account: _signedIn,
-      byok: _byok,
-      actualModelId: 'Hy4.1-flash',
-      requestedProviderId: 'account:zai-start-plan',
-      requestedModelId: 'GLM-5.4',
+      registry: _byok,
+      observation: _byokTurn,
     );
 
-    expect(model.observed, isTrue);
+    expect(model.freshness, ModelFreshness.observed);
     expect(model.source, ModelSource.byok);
     expect(model.chipLabel, 'BYOK · Hy4.1-flash');
     expect(model.fallback, isTrue);
@@ -49,11 +50,13 @@ void main() {
   test('引擎明确 registryFallback：读不到 BYOK 配置时也提示回退', () {
     final EffectiveModel model = resolveEffectiveModel(
       account: _signedIn,
-      actualProviderId: 'byok-developer-amd-com-cn',
-      actualModelId: 'Hy4.1-flash',
-      requestedProviderId: 'account:zai-start-plan',
-      requestedModelId: 'GLM-5.4',
-      fallbackReported: true,
+      observation: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
     );
 
     expect(model.chipLabel, 'BYOK · Hy4.1-flash');
@@ -67,10 +70,13 @@ void main() {
   test('账号模型真的生效：账号优先，不给回退提示', () {
     final EffectiveModel model = resolveEffectiveModel(
       account: _signedIn,
-      byok: _byok,
-      actualModelId: 'GLM-5.4',
-      requestedProviderId: 'account:zai-start-plan',
-      requestedModelId: 'GLM-5.4',
+      registry: _byok,
+      observation: const ModelObservation(
+        providerId: 'account:zai-start-plan',
+        modelId: 'GLM-5.4',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+      ),
     );
 
     expect(model.source, ModelSource.account);
@@ -83,10 +89,13 @@ void main() {
   test('用户主动选择 BYOK：不当成账号不可用', () {
     final EffectiveModel model = resolveEffectiveModel(
       account: _signedIn,
-      byok: _byok,
-      actualModelId: 'Hy4.1-flash',
-      requestedProviderId: 'byok-developer-amd-com-cn',
-      requestedModelId: 'Hy4.1-flash',
+      registry: _byok,
+      observation: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'byok-developer-amd-com-cn',
+        requestedModelId: 'Hy4.1-flash',
+      ),
     );
 
     expect(model.source, ModelSource.byok);
@@ -95,45 +104,66 @@ void main() {
     expect(model.fallbackNotice, isNull);
   });
 
-  test('没有真实回合：账号默认指向账号时显示账号', () {
-    final EffectiveModel model = resolveEffectiveModel(account: _signedIn, byok: _byok);
+  test('没有观测：账号默认指向账号时显示账号（registryOnly）', () {
+    final EffectiveModel model = resolveEffectiveModel(account: _signedIn, registry: _byok);
 
-    expect(model.observed, isFalse);
+    expect(model.freshness, ModelFreshness.registryOnly);
     expect(model.chipLabel, '账号 · GLM-5.4');
     expect(model.fallbackNotice, isNull);
   });
 
-  test('没有真实回合且账号默认已切到 BYOK：显示 BYOK', () {
-    const AuthStatus switched = AuthStatus(
-      state: AuthState.idle,
+  test('没有观测但账号默认已切到 BYOK：已登录但未生效，必须表达回退', () {
+    const AccountFacts switched = AccountFacts(
       signedIn: true,
-      accountLabel: '星辰远征客',
+      label: '星辰远征客',
       defaultModelId: 'Hy4.1-flash',
       providerId: 'byok-developer-amd-com-cn',
       accountActive: false,
     );
-    final EffectiveModel model = resolveEffectiveModel(account: switched, byok: _byok);
+    final EffectiveModel model = resolveEffectiveModel(account: switched, registry: _byok);
 
+    expect(model.freshness, ModelFreshness.registryOnly);
     expect(model.source, ModelSource.byok);
     expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.fallback, isTrue);
+    expect(model.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
   });
 
   test('账号凭据读取失败：明确报错，不用 BYOK 冒充账号模型', () {
-    const AuthStatus broken = AuthStatus(
-      state: AuthState.idle,
-      accountError: '凭据解析失败：IllegalArgumentException',
+    const AccountFacts broken = AccountFacts(
+      readError: '凭据解析失败：IllegalArgumentException',
     );
-    final EffectiveModel model = resolveEffectiveModel(account: broken, byok: _byok);
+    final EffectiveModel model = resolveEffectiveModel(account: broken, registry: _byok);
 
     expect(model.chipLabel, '账号状态读取失败');
     expect(model.fallbackNotice, isNull);
   });
 
   test('只有 BYOK 配置、没有账号：显示 BYOK', () {
-    final EffectiveModel model = resolveEffectiveModel(byok: _byok);
+    final EffectiveModel model = resolveEffectiveModel(registry: _byok);
 
     expect(model.source, ModelSource.byok);
     expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.fallback, isFalse);
+  });
+
+  test('缺字段的 v1 观测（needsRefresh）：标记 stale，由账号/registry 重新裁决', () {
+    final EffectiveModel model = resolveEffectiveModel(
+      account: const AccountFacts(
+        signedIn: true,
+        label: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: false,
+      ),
+      registry: _byok,
+      observation: ModelObservation.unknown,
+    );
+
+    expect(model.freshness, ModelFreshness.stale);
+    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.chipLabel, isNot('账号 · GLM-5.4'), reason: '不许默认账号模型');
+    expect(model.fallback, isTrue, reason: '不许默认 fallback=false');
   });
 
   test('都没有配置：不伪造模型名', () {

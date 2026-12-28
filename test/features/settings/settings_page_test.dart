@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:zcode_mobile/core/model/effective_model_store.dart';
+import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/core/theme/app_theme.dart';
 import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
@@ -10,6 +12,7 @@ import 'package:zcode_mobile/features/settings/appearance/appearance_scope.dart'
 import 'package:zcode_mobile/features/settings/appearance/appearance_settings.dart';
 import 'package:zcode_mobile/features/settings/auth_channel.dart';
 import 'package:zcode_mobile/features/settings/byok_channel.dart';
+import 'package:zcode_mobile/features/settings/model_facts.dart';
 import 'package:zcode_mobile/features/settings/settings_page.dart';
 
 import '../../support/fakes.dart';
@@ -77,13 +80,30 @@ void main() {
         createdAt: now,
         updatedAt: now,
         title: '真实回合',
-        actualProviderId: 'byok-developer-amd-com-cn',
-        actualModelId: 'Hy4.1-flash',
-        requestedProviderId: 'account:zai-start-plan',
-        requestedModelId: 'GLM-5.4',
-        registryFallback: true,
+        turnModel: const TurnModel(
+          providerId: 'byok-developer-amd-com-cn',
+          modelId: 'Hy4.1-flash',
+          requestedProviderId: 'account:zai-start-plan',
+          requestedModelId: 'GLM-5.4',
+          registryFallback: true,
+        ),
       ),
     );
+    // 全局观测来自真实回合（不是页面自己注入的 fallback 假态）。
+    sessions.lastModelValue = const ModelObservation(
+      providerId: 'byok-developer-amd-com-cn',
+      modelId: 'Hy4.1-flash',
+      requestedProviderId: 'account:zai-start-plan',
+      requestedModelId: 'GLM-5.4',
+      registryFallback: true,
+      observedAt: null,
+    );
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: sessions,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+    );
+    addTearDown(store.dispose);
     final AppearanceController appearance = AppearanceController(
       initialSettings: AppearanceSettings.defaults,
       lowEndProbe: () async => false,
@@ -100,6 +120,7 @@ void main() {
             byokChannel: ByokChannel(),
             authBackend: AuthChannel(),
             sessionRepository: sessions,
+            modelStore: store,
             workspaceClient: FakeWorkspaceClient('/tmp/zmo-app'),
           ),
         ),

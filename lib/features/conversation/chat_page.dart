@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/model/effective_model.dart';
+import '../../core/model/effective_model_store.dart';
 import '../../core/theme/zmo_tokens.dart';
 import '../../core/theme/zmo_type.dart';
 import '../../engine/engine_bridge.dart';
@@ -11,9 +13,6 @@ import '../../ui/components/zmo_status_capsule.dart';
 import '../session/chat_models.dart';
 import '../session/session_repository.dart';
 import '../session/session_summary.dart';
-import '../settings/auth_channel.dart';
-import '../settings/byok_channel.dart';
-import '../settings/effective_model.dart';
 import '../shell/zmo_engine_sheet.dart';
 import 'chat_controller.dart';
 import 'chat_transport.dart';
@@ -28,9 +27,7 @@ class ChatPage extends StatefulWidget {
     this.initialText,
     this.initialMessagePersisted = false,
     this.transportFactory,
-    this.byokChannel,
-    this.authBackend,
-    this.initialModel,
+    required this.modelStore,
     this.onOpenModel,
     this.onRelogin,
   });
@@ -41,11 +38,9 @@ class ChatPage extends StatefulWidget {
   final String? initialText;
   final bool initialMessagePersisted;
   final ChatTransportFactory? transportFactory;
-  final ByokChannel? byokChannel;
-  final AuthBackend? authBackend;
 
-  /// 首页/全局已裁决的生效模型：首帧直接显示，不等会话连接后再补。
-  final EffectiveModel? initialModel;
+  /// app 级生效模型：页面只监听它，不再自己读账号/BYOK/会话做裁决。
+  final EffectiveModelStore modelStore;
 
   /// 「切换模型」出口；为空时提示条只说明状态。
   final VoidCallback? onOpenModel;
@@ -70,20 +65,20 @@ class _ChatPageState extends State<ChatPage> {
   final FocusNode _focus = FocusNode();
   final ScrollController _scroll = ScrollController();
   bool _atBottom = true;
-  late EffectiveModel _model;
-  String? _modelKey;
+  late final Listenable _repaint = Listenable.merge(<Listenable>[
+    _controller,
+    widget.modelStore,
+  ]);
+
+  EffectiveModel get _model => widget.modelStore.value;
 
   @override
   void initState() {
     super.initState();
-    // 首帧就用全局/会话已知的实际模型，绝不先显示账号默认 GLM。
-    _model = widget.initialModel ??
-        seedEffectiveModel(LastModelRecord.fromSession(widget.session));
     _controller.addListener(_onControllerChanged);
     _scroll.addListener(_onScroll);
     _input.addListener(_onInputChanged);
     unawaited(_controller.initialize());
-    unawaited(_loadModel());
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottomSoon());
   }
 
@@ -103,38 +98,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _onControllerChanged() {
-    // 真实回合元数据一变（含首帧模型）就重新裁决生效模型。
-    final String key =
-        '${_controller.session.actualProviderId}/${_controller.session.actualModelId}/'
-        '${_controller.session.requestedProviderId}/${_controller.session.requestedModelId}/'
-        '${_controller.session.registryFallback}';
-    if (key != _modelKey) {
-      _modelKey = key;
-      unawaited(_loadModel());
-    }
     if (_atBottom) _scrollToBottomSoon();
-  }
-
-  Future<void> _loadModel() async {
-    final ChatSession session = _controller.session;
-    final EffectiveModel model = await loadEffectiveModel(
-      byokChannel: widget.byokChannel,
-      authBackend: widget.authBackend,
-      repository: widget.repository,
-      actualProviderId: session.actualProviderId ?? widget.initialModel?.providerId,
-      actualModelId: session.actualModelId ?? widget.initialModel?.modelId,
-      requestedProviderId: session.requestedProviderId,
-      requestedModelId: session.requestedModelId ?? widget.initialModel?.accountDefaultModelId,
-      fallbackReported:
-          session.modelFallbackDetected || (widget.initialModel?.fallback ?? false),
-    );
-    if (!mounted) return;
-    // 与首页同口径：同模型的已知回退态不被一次「非回退」读取结果抹掉。
-    final EffectiveModel next =
-        !model.fallback && _model.fallback && (model.modelId ?? '') == (_model.modelId ?? '')
-        ? _model
-        : model;
-    setState(() => _model = next);
   }
 
   void _onScroll() {
@@ -165,7 +129,7 @@ class _ChatPageState extends State<ChatPage> {
   Widget build(BuildContext context) {
     final ZmoTokens tokens = ZmoTokens.of(context);
     return AnimatedBuilder(
-      animation: _controller,
+      animation: _repaint,
       builder: (BuildContext context, Widget? _) {
         final bool running = _controller.turnActive;
         return Scaffold(

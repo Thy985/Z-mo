@@ -3,12 +3,16 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:zcode_mobile/core/model/effective_model_store.dart';
+import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/core/theme/app_theme.dart';
 import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/settings/auth_channel.dart';
-import 'package:zcode_mobile/features/settings/effective_model.dart';
+import 'package:zcode_mobile/features/settings/model_facts.dart';
 import 'package:zcode_mobile/features/settings/model_settings_page.dart';
+
+import '../../support/fakes.dart';
 
 class _FakeEngineBridge implements EngineBridge {
   EngineStatus _status = const EngineStatus(state: EngineState.ready, detail: '127.0.0.1:1');
@@ -95,15 +99,24 @@ void main() {
   Future<void> pumpPage(
     WidgetTester tester,
     AuthStatus status, {
-    EffectiveModel? initialModel,
+    ModelObservation? observation,
   }) async {
+    final FakeSessionRepository sessions = FakeSessionRepository();
+    sessions.lastModelValue = observation;
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: sessions,
+      account: AuthAccountFactsSource(backend: _FakeAuthBackend(status)),
+      registry: ByokRegistryFactsSource(),
+      seed: observation,
+    );
+    addTearDown(store.dispose);
     await tester.pumpWidget(
       MaterialApp(
         theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
         home: ModelSettingsPage(
           engineBridge: _FakeEngineBridge(),
           authBackend: _FakeAuthBackend(status),
-          initialModel: initialModel,
+          modelStore: store,
         ),
       ),
     );
@@ -150,16 +163,12 @@ void main() {
         providerId: 'account:zai-start-plan',
         accountActive: true,
       ),
-      initialModel: const EffectiveModel(
+      observation: const ModelObservation(
         providerId: 'byok-developer-amd-com-cn',
         modelId: 'Hy4.1-flash',
-        source: ModelSource.byok,
-        observed: true,
-        accountLabel: '星辰远征客',
-        accountDefaultModelId: 'GLM-5.4',
-        accountSignedIn: true,
-        byokConfigured: true,
-        fallback: true,
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
       ),
     );
 

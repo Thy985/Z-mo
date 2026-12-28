@@ -1,0 +1,319 @@
+import 'package:flutter/foundation.dart';
+
+import 'model_observation.dart';
+
+/// 模型来源：真实回合落在账号 Provider、BYOK Provider，或暂时无法判定。
+enum ModelSource { account, byok, unknown }
+
+/// 生效模型的可信度。
+///
+/// - [observed]：有字段完整、未被标记待刷新的真实回合观测；
+/// - [registryOnly]：没有观测，只能按当前账号/registry 配置推断；
+/// - [stale]：有观测但缺字段/待刷新（典型是 v1 迁移记录），必须重新裁决。
+enum ModelFreshness { observed, registryOnly, stale }
+
+/// 账号事实：由 settings 的 `AuthStatus` 适配而来，core 不依赖 features。
+@immutable
+class AccountFacts {
+  const AccountFacts({
+    this.signedIn = false,
+    this.label,
+    this.readError = '',
+    this.defaultModelId,
+    this.providerId,
+    this.accountActive = false,
+  });
+
+  final bool signedIn;
+  final String? label;
+
+  /// 凭据存在但读取失败的原因；为空表示没有错误。
+  final String readError;
+
+  /// `provider_config.json` 的默认模型。
+  final String? defaultModelId;
+  final String? providerId;
+
+  /// 默认选择是否指向账号 Provider。
+  final bool accountActive;
+
+  bool get readFailed => readError.trim().isNotEmpty;
+}
+
+/// registry（BYOK）事实：由 settings 的 `ByokStatus` 适配而来。
+@immutable
+class RegistryFacts {
+  const RegistryFacts({
+    this.configured = false,
+    this.providerId,
+    this.modelIds = const <String>[],
+    this.defaultModelId,
+  });
+
+  final bool configured;
+  final String? providerId;
+  final List<String> modelIds;
+  final String? defaultModelId;
+}
+
+/// 账号事实读取端口（settings 层实现）。
+abstract interface class AccountFactsSource {
+  Future<AccountFacts> read();
+}
+
+/// registry 事实读取端口（settings 层实现）。
+abstract interface class RegistryFactsSource {
+  Future<RegistryFacts> read();
+}
+
+/// 生效模型口径：首页模型行、对话模型 chip、设置页与模型页共用的唯一裁决结果。
+@immutable
+class EffectiveModel {
+  const EffectiveModel({
+    this.providerId,
+    this.modelId,
+    this.source = ModelSource.unknown,
+    this.freshness = ModelFreshness.registryOnly,
+    this.accountLabel,
+    this.accountDefaultModelId,
+    this.accountSignedIn = false,
+    this.byokConfigured = false,
+    this.fallback = false,
+    this.note,
+  });
+
+  final String? providerId;
+  final String? modelId;
+  final ModelSource source;
+  final ModelFreshness freshness;
+  final String? accountLabel;
+
+  /// 账号默认模型（仅用于说明它未生效），绝不顶替实际模型展示。
+  final String? accountDefaultModelId;
+  final bool accountSignedIn;
+  final bool byokConfigured;
+
+  /// 账号已登录但实际没用上账号模型（静默回退）。
+  final bool fallback;
+
+  /// 无法给出模型时的明确状态（如账号凭据读取失败），优先于模型名展示。
+  final String? note;
+
+  /// 模型 chip / 设置页模型行文案。
+  String get chipLabel {
+    final String? status = note?.trim();
+    if (status != null && status.isNotEmpty) return status;
+    final String model = (modelId ?? '').trim();
+    if (model.isEmpty) return '未配置模型';
+    return switch (source) {
+      ModelSource.account => '账号 · $model',
+      ModelSource.byok => 'BYOK · $model',
+      ModelSource.unknown => model,
+    };
+  }
+
+  String get summary => chipLabel;
+
+  /// 账号不可用时的提示条；可用时为空，不打扰。
+  String? get fallbackNotice {
+    if (!fallback) return null;
+    final String model = (modelId ?? '').trim();
+    final String provider = (providerId ?? '').trim();
+    final String via = source == ModelSource.byok || provider.startsWith('byok')
+        ? 'BYOK'
+        : provider.isEmpty
+        ? '其他供应商'
+        : provider;
+    return 'ZCode 账号当前不可用（无可用套餐/未授权），已使用 $via'
+        '${model.isEmpty ? '' : ' · $model'}';
+  }
+
+  /// 设置页账号卡第二行：账号未生效要说清楚，不把账号模型当成生效模型。
+  String? get accountNote {
+    if (!fallback) return null;
+    final String who = (accountLabel ?? '').trim();
+    final String prefix = who.isEmpty ? '已登录' : '已登录：$who';
+    return '$prefix · 账号当前未生效（已回退 BYOK）';
+  }
+
+  /// 账号卡正文：未登录/已登录都要如实说明，且优先解释账号未生效。
+  String get accountCardMessage {
+    final String? note = accountNote;
+    if (note != null) return note;
+    if (accountSignedIn) {
+      final String who = (accountLabel ?? '').trim();
+      final String base = who.isEmpty ? '已登录（未读到账号身份）' : '已登录：$who';
+      final String model = (accountDefaultModelId ?? '').trim();
+      return model.isEmpty ? base : '$base · 默认 $model';
+    }
+    final String failure = (this.note ?? '').trim();
+    if (failure.isNotEmpty) return failure;
+    return '未登录（可登录 ZCode 账号，默认使用账号模型）';
+  }
+
+  /// 模型配置卡标题：明确当前是谁在生效。
+  String get configTitle => switch (source) {
+    ModelSource.account => '模型配置：ZCode 账号生效',
+    ModelSource.byok => '模型配置：BYOK 生效',
+    ModelSource.unknown => freshness == ModelFreshness.observed
+        ? '模型配置：已配置'
+        : '模型配置：未配置',
+  };
+
+  /// 模型配置卡「默认」行：回退时说明账号默认未生效，默认标记跟实际模型走。
+  String get defaultLine {
+    final String model = (modelId ?? '').trim();
+    final String accountDefault = (accountDefaultModelId ?? '').trim();
+    if (fallback && accountDefault.isNotEmpty && accountDefault != model) {
+      return '默认：$model（账号默认 $accountDefault 未生效）';
+    }
+    return '默认：$model';
+  }
+
+  /// 「当前使用」行。
+  String get currentLine => '当前使用：$chipLabel';
+}
+
+/// 由观测 + 账号 + registry 裁决生效模型（纯函数，唯一裁决入口）。
+///
+/// `fallback` 只看两件事：账号是否真正生效、引擎是否报告 registryFallback。
+/// 未观测态同样能表达「已登录但未生效」（账号默认不指向账号且 BYOK 实际在用）。
+EffectiveModel resolveEffectiveModel({
+  AccountFacts? account,
+  RegistryFacts? registry,
+  ModelObservation? observation,
+}) {
+  final bool signedIn = account?.signedIn ?? false;
+  final bool readFailed = account?.readFailed ?? false;
+  final String? accountLabel = _trim(account?.label);
+  final String? accountModel = _trim(account?.defaultModelId);
+  final bool accountActive = account?.accountActive ?? false;
+  final bool byokReady = registry?.configured == true;
+  final String? byokProvider = _trim(registry?.providerId);
+  final String? byokModel =
+      _trim(registry?.defaultModelId) ??
+      (registry != null && registry.modelIds.isNotEmpty ? _trim(registry.modelIds.first) : null);
+
+  final ModelObservation? trusted = observation != null && observation.trusted ? observation : null;
+  final ModelFreshness freshness = trusted != null
+      ? ModelFreshness.observed
+      : observation == null
+      ? ModelFreshness.registryOnly
+      : ModelFreshness.stale;
+
+  if (trusted != null) {
+    final String? actualProvider = _trim(trusted.providerId);
+    final String? actualModel = _trim(trusted.modelId);
+    final String? requestedProvider = _trim(trusted.requestedProviderId);
+    final String? requestedModel = _trim(trusted.requestedModelId);
+    final bool requestedByok = requestedProvider != null && requestedProvider.startsWith('byok');
+    final bool requestedAccount =
+        requestedProvider != null && requestedProvider.startsWith('account');
+    final bool accountTurn =
+        !requestedByok &&
+        ((actualProvider != null && actualProvider.startsWith('account')) ||
+            (requestedAccount && requestedModel == actualModel));
+    final bool byokTurn =
+        !accountTurn &&
+        (requestedByok ||
+            (actualProvider != null && actualProvider.startsWith('byok')) ||
+            (actualProvider != null && byokProvider != null && actualProvider == byokProvider) ||
+            (byokReady &&
+                (actualModel == byokModel || (registry?.modelIds.contains(actualModel) ?? false))));
+    final ModelSource source = accountTurn
+        ? ModelSource.account
+        : byokTurn
+        ? ModelSource.byok
+        : ModelSource.unknown;
+    final bool accountEffective = signedIn && source == ModelSource.account;
+    return EffectiveModel(
+      providerId: actualProvider ?? (source == ModelSource.byok ? byokProvider : null),
+      modelId: actualModel,
+      source: source,
+      freshness: freshness,
+      accountLabel: accountLabel,
+      accountDefaultModelId: accountModel,
+      accountSignedIn: signedIn,
+      byokConfigured: byokReady,
+      // 账号真正生效 = 观测落点就是账号；否则（含引擎报告的 registryFallback）都算回退。
+      fallback: signedIn && (trusted.registryFallback || (!requestedByok && !accountEffective)),
+    );
+  }
+
+  // 账号凭据存在却读不出来：明确报错，不以 BYOK 冒充当前账号模型。
+  if (readFailed && !signedIn) {
+    return EffectiveModel(
+      freshness: freshness,
+      accountLabel: accountLabel,
+      accountDefaultModelId: accountModel,
+      byokConfigured: byokReady,
+      note: '账号状态读取失败',
+    );
+  }
+
+  // 账号默认选择确实指向账号：账号优先，不给回退提示。
+  if (signedIn && accountModel != null && accountActive && !readFailed) {
+    return EffectiveModel(
+      providerId: _trim(account?.providerId),
+      modelId: accountModel,
+      source: ModelSource.account,
+      freshness: freshness,
+      accountLabel: accountLabel,
+      accountDefaultModelId: accountModel,
+      accountSignedIn: true,
+      byokConfigured: byokReady,
+    );
+  }
+  if (byokReady && byokModel != null) {
+    return EffectiveModel(
+      providerId: byokProvider,
+      modelId: byokModel,
+      source: ModelSource.byok,
+      freshness: freshness,
+      accountLabel: accountLabel,
+      accountDefaultModelId: accountModel,
+      accountSignedIn: signedIn,
+      byokConfigured: true,
+      // 已登录但账号默认没有生效、实际在用 BYOK：未观测态也必须能表达回退。
+      fallback: signedIn && !readFailed,
+    );
+  }
+  // 已登录、账号默认又不指向账号、也读不到 BYOK：不拿账号模型冒充实际模型。
+  return EffectiveModel(
+    freshness: freshness,
+    accountLabel: accountLabel,
+    accountDefaultModelId: accountModel,
+    accountSignedIn: signedIn,
+    byokConfigured: byokReady,
+  );
+}
+
+/// 冷启动首帧：用持久化的最近观测直接给出模型，不等账号/registry 通道就绪。
+///
+/// 只用于第一帧展示，随即被 [EffectiveModelStore.refresh] 的裁决覆盖。
+EffectiveModel seedEffectiveModel(ModelObservation? observation) {
+  if (observation == null) return const EffectiveModel();
+  if (!observation.trusted) {
+    return const EffectiveModel(freshness: ModelFreshness.stale);
+  }
+  final String provider = (observation.providerId ?? '').trim();
+  final ModelSource source = provider.startsWith('account')
+      ? ModelSource.account
+      : provider.startsWith('byok')
+      ? ModelSource.byok
+      : ModelSource.unknown;
+  return EffectiveModel(
+    providerId: provider.isEmpty ? null : provider,
+    modelId: observation.modelId,
+    source: source,
+    freshness: ModelFreshness.observed,
+    byokConfigured: source == ModelSource.byok,
+    fallback: observation.registryFallback,
+    accountDefaultModelId: observation.requestedModelId,
+  );
+}
+
+String? _trim(String? value) {
+  final String text = value?.trim() ?? '';
+  return text.isEmpty ? null : text;
+}

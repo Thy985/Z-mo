@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
 import 'package:zcode_mobile/features/session/session_repository.dart';
 import 'package:zcode_mobile/features/session/session_store.dart';
@@ -103,14 +106,16 @@ void main() {
     expect(summaries.single.state, SessionRunState.interrupted);
   });
 
-  test('真实回合的 provider/model 与回退标记随会话持久化', () async {
+  test('真实回合的 turnModel 随会话持久化（仅消息元数据）', () async {
     final MemorySessionStore store = MemorySessionStore();
     final LocalSessionRepository repository = LocalSessionRepository(store: store);
     final ChatSession session = repository.create()
-      ..actualProviderId = 'byok-developer-amd-com-cn'
-      ..actualModelId = 'Hy4.1-flash'
-      ..requestedProviderId = 'account:zai-start-plan'
-      ..requestedModelId = 'GLM-5.4';
+      ..turnModel = const TurnModel(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+      );
     session.blocks.add(
       ChatBlock(id: 'u1', kind: ChatBlockKind.user, text: '你好', status: ChatBlockStatus.complete),
     );
@@ -158,26 +163,32 @@ void main() {
     expect(await reopened.recent(), isEmpty);
   });
 
-  test('全局最近实际模型持久化，冷启动直接可读', () async {
+  test('saveModelObservation 单写者：持久化并广播，冷启动直接可读', () async {
     final MemorySessionStore store = MemorySessionStore();
     final LocalSessionRepository repository = LocalSessionRepository(store: store);
-    const LastModelRecord record = LastModelRecord(
+    const ModelObservation record = ModelObservation(
       providerId: 'byok-developer-amd-com-cn',
       modelId: 'Hy4.1-flash',
       requestedProviderId: 'account:zai-start-plan',
       requestedModelId: 'GLM-5.4',
       registryFallback: true,
     );
-    await repository.saveLastModel(record);
+    final List<ModelObservation?> events = <ModelObservation?>[];
+    final StreamSubscription<ModelObservation?> sub = repository.observations.listen(events.add);
+    await repository.saveModelObservation(record);
+    await Future<void>.delayed(Duration.zero);
+    await sub.cancel();
 
+    expect(events.single, record, reason: '唯一写者写入后立即广播');
     final LocalSessionRepository reopened = LocalSessionRepository(store: store);
-    final LastModelRecord? loaded = await reopened.lastModel();
+    final ModelObservation? loaded = await reopened.lastModel();
     expect(loaded, record);
     expect(loaded!.modelId, 'Hy4.1-flash');
     expect(loaded.registryFallback, isTrue);
+    expect(loaded.needsRefresh, isFalse);
   });
 
-  test('旧数据迁移：BYOK 实际模型回填 registryFallback（会话与全局）', () async {
+  test('v1 迁移：旧 lastModel 标记 needsRefresh，不默认 false/账号模型', () async {
     final MemorySessionStore store = MemorySessionStore();
     final DateTime now = DateTime.now();
     await store.write(
@@ -210,11 +221,82 @@ void main() {
     );
 
     final LocalSessionRepository reopened = LocalSessionRepository(store: store);
-    final LastModelRecord? last = await reopened.lastModel();
-    expect(last!.registryFallback, isTrue, reason: '账号已登录且实际为 BYOK 视为回退');
+    final ModelObservation? last = await reopened.lastModel();
+    expect(last!.needsRefresh, isTrue, reason: 'v1 缺 registryFallback 字段，必须重新裁决');
+    expect(last.registryFallback, isFalse);
     final ChatSession session = (await reopened.list()).single;
-    expect(session.registryFallback, isTrue);
-    expect(session.modelFallbackDetected, isTrue);
+    expect(session.turnModel.modelId, 'Hy4.1-flash', reason: '只迁移成消息元数据');
+    final Map<String, Object?> persisted = jsonDecode(store.raw!) as Map<String, Object?>;
+    expect(persisted['version'], 2, reason: '迁移后写成 v2');
+    expect(persisted.containsKey('lastModel'), isFalse);
+  });
+
+  test('v1 迁移幂等：再次打开不再改写，结果一致', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final DateTime now = DateTime.now();
+    await store.write(
+      jsonEncode(<String, Object?>{
+        'version': 1,
+        'sessions': <Object?>[
+          <String, Object?>{
+            'id': 'legacy-empty-model',
+            'title': '旧会话',
+            'createdAt': now.millisecondsSinceEpoch,
+            'updatedAt': now.millisecondsSinceEpoch,
+            'blocks': <Object?>[
+              <String, Object?>{
+                'id': 'u1',
+                'kind': 'user',
+                'text': '你好',
+                'status': 'complete',
+                'createdAt': now.millisecondsSinceEpoch,
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    final LocalSessionRepository first = LocalSessionRepository(store: store);
+    final ChatSession loaded = (await first.list()).single;
+    expect(loaded.turnModel.needsRefresh, isTrue, reason: '缺模型字段标记 unknown/needsRefresh');
+    expect(loaded.turnModel.hasModel, isFalse);
+    final String migrated = store.raw!;
+    final int writes = store.writes;
+
+    final LocalSessionRepository second = LocalSessionRepository(store: store);
+    final ChatSession again = (await second.list()).single;
+    expect(again.turnModel.needsRefresh, isTrue);
+    expect(store.raw, migrated);
+    expect(store.writes, writes, reason: 'v2 已迁移，不再重复写');
+  });
+
+  test('打开/保存旧会话不得改变全局模型', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    const ModelObservation current = ModelObservation(
+      providerId: 'byok-developer-amd-com-cn',
+      modelId: 'Hy4.1-flash',
+      requestedProviderId: 'account:zai-start-plan',
+      requestedModelId: 'GLM-5.4',
+      registryFallback: true,
+    );
+    await repository.saveModelObservation(current);
+    final ChatSession session = repository.create()
+      ..turnModel = const TurnModel(
+        providerId: 'account:zai-start-plan',
+        modelId: 'GLM-5.4',
+      )
+      ..blocks.add(
+        ChatBlock(id: 'u1', kind: ChatBlockKind.user, text: '你好'),
+      );
+    await repository.save(session);
+    expect(await repository.lastModel(), current, reason: '保存会话不得顺带写全局模型');
+
+    final ChatSession? opened = await repository.load(session.id);
+    expect(opened, isNotNull);
+    expect(await repository.lastModel(), current, reason: '打开旧会话不得改变全局模型');
+    expect((await repository.recent()).single.updatedAt, session.updatedAt);
   });
 
   test('损坏 JSON 不崩溃，按无会话处理', () async {
@@ -229,7 +311,7 @@ void main() {
     final LocalSessionRepository repository = LocalSessionRepository(store: store);
     await repository.save(repository.create());
     final Map<String, Object?> decoded = jsonDecode(store.raw!) as Map<String, Object?>;
-    expect(decoded['version'], 1);
+    expect(decoded['version'], 2);
     expect(decoded['sessions'], isA<List<Object?>>());
 
     final Map<String, Object?> minimal = <String, Object?>{

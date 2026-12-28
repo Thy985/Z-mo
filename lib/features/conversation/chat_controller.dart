@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart' show ChangeNotifier;
 
+import '../../core/model/model_observation.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../engine/l2_rpc_client.dart';
@@ -145,11 +146,8 @@ class ChatController extends ChangeNotifier {
           }
           _retryRowId = null;
           _retryEntityId = null;
-          // 旧引擎会话的模型元数据不再代表当前生效模型。
-          session.actualProviderId = null;
-          session.actualModelId = null;
-          session.requestedProviderId = null;
-          session.requestedModelId = null;
+          // 旧引擎会话的模型元数据只属于那个回合，不再代表任何全局事实。
+          session.turnModel = const TurnModel();
         }
         session.engineSessionId = transport.engineSessionId;
         _scheduleSave();
@@ -503,7 +501,12 @@ class ChatController extends ChangeNotifier {
         final Object? control = snapshot['control'];
         if (control is Map) _applyControl(Map<String, Object?>.from(control));
         final Object? config = snapshot['config'];
-        if (config is Map) _applyConfig(Map<String, Object?>.from(config));
+        if (config is Map) {
+          _applyConfig(
+            Map<String, Object?>.from(config),
+            fromTurn: activeRow || _enginePhase == 'running',
+          );
+        }
         if (snapshot.containsKey('modelTransition')) {
           _applyModelTransition(snapshot['modelTransition']);
         }
@@ -596,7 +599,11 @@ class ChatController extends ChangeNotifier {
           final Object? control = map['control'];
           if (control is Map) _applyControl(Map<String, Object?>.from(control));
           final Object? config = map['config'];
-          if (config is Map) _applyConfig(Map<String, Object?>.from(config));
+          if (config is Map) {
+            final bool fromTurn =
+                _enginePhase == 'running' || session.runState == SessionRunState.running;
+            _applyConfig(Map<String, Object?>.from(config), fromTurn: fromTurn);
+          }
           if (map.containsKey('modelTransition')) {
             _applyModelTransition(map['modelTransition']);
           }
@@ -749,35 +756,37 @@ class ChatController extends ChangeNotifier {
   }
 
   /// 全局「最近实际模型」随真实回合更新，供首页/设置/模型页冷启动首帧读取。
-  LastModelRecord? _lastModelSynced;
+  ///
+  /// 仓库是唯一写者：只有真实回合观测才写，打开旧会话/重连快照都不写。
+  ModelObservation? _observationSynced;
 
-  void _syncLastModel() {
-    final LastModelRecord record = LastModelRecord.fromSession(session);
-    if (!record.hasModel || record == _lastModelSynced) return;
-    _lastModelSynced = record;
-    unawaited(repository.saveLastModel(record));
+  void _syncModelObservation() {
+    final ModelObservation record = session.turnModel.toObservation();
+    if (!record.hasModel || record == _observationSynced) return;
+    _observationSynced = record;
+    unawaited(repository.saveModelObservation(record));
   }
 
   /// 引擎把真实回合生效的 provider/model 放在 snapshot.config。
-  /// 这是唯一权威来源：assistant 行的 model 只作旧协议兜底。
-  void _applyConfig(Map<String, Object?> config) {
+  /// 只有回合真的在跑（[fromTurn]）才算一次观测，避免打开旧会话改全局模型。
+  void _applyConfig(Map<String, Object?> config, {required bool fromTurn}) {
     final Object? provider = config['provider'];
     final Object? model = config['model'];
     if (provider is String && provider.trim().isNotEmpty) {
-      session.actualProviderId = provider.trim();
+      session.turnModel = session.turnModel.copyWith(providerId: provider.trim());
     }
     if (model is String && model.trim().isNotEmpty) {
-      session.actualModelId = model.trim();
+      session.turnModel = session.turnModel.copyWith(modelId: model.trim());
     }
     final Object? selection = config['modelSelection'];
     if (selection is Map) _observeRequestedModel(<String, Object?>{'modelSelection': selection});
-    _syncLastModel();
+    if (fromTurn) _syncModelObservation();
   }
 
   /// registryFallback 是引擎明确报告的静默回退：from=请求的账号模型，to=实际生效模型。
   void _applyModelTransition(Object? raw) {
     if (raw is! Map) {
-      session.registryFallback = false;
+      session.turnModel = session.turnModel.copyWith(registryFallback: false);
       return;
     }
     final Map<String, Object?> transition = Map<String, Object?>.from(raw);
@@ -786,10 +795,10 @@ class ChatController extends ChangeNotifier {
       final Object? provider = to['provider'];
       final Object? model = to['model'];
       if (provider is String && provider.trim().isNotEmpty) {
-        session.actualProviderId = provider.trim();
+        session.turnModel = session.turnModel.copyWith(providerId: provider.trim());
       }
       if (model is String && model.trim().isNotEmpty) {
-        session.actualModelId = model.trim();
+        session.turnModel = session.turnModel.copyWith(modelId: model.trim());
       }
     }
     final Object? from = transition['from'];
@@ -797,14 +806,16 @@ class ChatController extends ChangeNotifier {
       final Object? provider = from['provider'];
       final Object? model = from['model'];
       if (provider is String && provider.trim().isNotEmpty) {
-        session.requestedProviderId = provider.trim();
+        session.turnModel = session.turnModel.copyWith(requestedProviderId: provider.trim());
       }
       if (model is String && model.trim().isNotEmpty) {
-        session.requestedModelId = model.trim();
+        session.turnModel = session.turnModel.copyWith(requestedModelId: model.trim());
       }
     }
-    session.registryFallback = '${transition['origin'] ?? ''}' == 'registryFallback';
-    _syncLastModel();
+    session.turnModel = session.turnModel.copyWith(
+      registryFallback: '${transition['origin'] ?? ''}' == 'registryFallback',
+    );
+    _syncModelObservation();
   }
 
   /// userInput 行携带该回合提交时请求的 provider/model，用于识别静默回退。
@@ -813,28 +824,32 @@ class ChatController extends ChangeNotifier {
     if (selection is! Map) return;
     final Object? provider = selection['providerId'];
     final Object? model = selection['modelId'];
-    if (session.requestedProviderId == null &&
+    if (session.turnModel.requestedProviderId == null &&
         provider is String &&
         provider.trim().isNotEmpty) {
-      session.requestedProviderId = provider.trim();
+      session.turnModel = session.turnModel.copyWith(requestedProviderId: provider.trim());
     }
-    if (session.requestedModelId == null && model is String && model.trim().isNotEmpty) {
-      session.requestedModelId = model.trim();
+    if (session.turnModel.requestedModelId == null &&
+        model is String &&
+        model.trim().isNotEmpty) {
+      session.turnModel = session.turnModel.copyWith(requestedModelId: model.trim());
     }
   }
 
   /// assistantText 行是旧协议的模型兜底；config/modelTransition 到达后不再覆盖权威值。
   void _observeActualModel(Map<String, Object?> row) {
     final Object? model = row['model'];
-    if (session.actualModelId == null && model is String && model.trim().isNotEmpty) {
-      session.actualModelId = model.trim();
+    if (session.turnModel.modelId == null && model is String && model.trim().isNotEmpty) {
+      session.turnModel = session.turnModel.copyWith(modelId: model.trim());
     }
     final Object? provider = row['providerId'];
-    if (session.actualProviderId == null && provider is String && provider.trim().isNotEmpty) {
-      session.actualProviderId = provider.trim();
+    if (session.turnModel.providerId == null &&
+        provider is String &&
+        provider.trim().isNotEmpty) {
+      session.turnModel = session.turnModel.copyWith(providerId: provider.trim());
     }
-    // 行里也可能带实际模型：同步到全局最近模型，避免只靠 config 时提示条丢失。
-    if (session.hasObservedModel) _syncLastModel();
+    // 行里也可能带实际模型：同步到全局观测，避免只靠 config 时提示条丢失。
+    if (session.turnModel.hasModel) _syncModelObservation();
   }
 
   ChatBlock _upsertEngineBlock({

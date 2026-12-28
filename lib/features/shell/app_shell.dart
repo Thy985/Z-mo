@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/model/model_observation.dart';
+import '../../core/model/effective_model_store.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../engine/platform_engine_bridge.dart';
@@ -14,7 +16,7 @@ import '../session/session_repository.dart';
 import '../session/session_summary.dart';
 import '../settings/auth_channel.dart';
 import '../settings/byok_channel.dart';
-import '../settings/effective_model.dart';
+import '../settings/model_facts.dart';
 import '../settings/model_settings_page.dart';
 import '../settings/settings_page.dart';
 import 'zmo_engine_sheet.dart';
@@ -44,7 +46,7 @@ class AppShell extends StatefulWidget {
   final SessionRepository? sessionRepository;
 
   /// main() 冷启动预读的最近实际模型，保证首帧模型行就是 BYOK。
-  final LastModelRecord? initialLastModel;
+  final ModelObservation? initialLastModel;
   final EngineWorkspaceClient? workspaceClient;
 
   @override
@@ -64,8 +66,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   late EngineStatus _status = _engine.status;
   StreamSubscription<EngineStatus>? _subscription;
-  late EffectiveModel _modelDisplay;
-  Timer? _modelRefreshTimer;
+  late final EffectiveModelStore _models = EffectiveModelStore(
+    observations: _sessions,
+    account: AuthAccountFactsSource(backend: widget.authBackend),
+    registry: ByokRegistryFactsSource(channel: widget.byokChannel),
+    engine: _engine,
+    seed: widget.initialLastModel,
+  );
   String? _workspacePath;
   int? _availableBytes;
   List<SessionSummary> _recentSessions = const <SessionSummary>[];
@@ -73,18 +80,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
-    _modelDisplay = seedEffectiveModel(widget.initialLastModel);
     WidgetsBinding.instance.addObserver(this);
-    // 账号/BYOK 通道可能比首帧晚就绪：周期性刷新全局模型与回退提示，避免稳定态永远缺失。
-    _modelRefreshTimer = Timer.periodic(const Duration(seconds: 3), (_) {
-      if (mounted) unawaited(_loadModelSummary());
-    });
+    // 全局模型只有一个来源：账号事实、engine 状态与持久化观测都汇到 store.refresh()。
+    _models.addListener(_onModelChanged);
+    _models.start();
     _draft.addListener(_onDraftChanged);
     _subscription = _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _status = status);
     });
     unawaited(_bootstrapEngine());
-    unawaited(_loadModelSummary());
     unawaited(_loadWorkspace());
     unawaited(_loadDeviceFacts());
     unawaited(_loadSessions());
@@ -93,12 +97,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _modelRefreshTimer?.cancel();
     _subscription?.cancel();
+    _models.removeListener(_onModelChanged);
+    _models.dispose();
     _draft.removeListener(_onDraftChanged);
     _draft.dispose();
     _composerFocus.dispose();
     super.dispose();
+  }
+
+  void _onModelChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onDraftChanged() {
@@ -126,24 +135,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         current.state == EngineState.prepared ||
         (current.state == EngineState.stopped && current.autoStartAllowed);
     if (canAutoStart) await _engine.start();
-  }
-
-  Future<void> _loadModelSummary() async {
-    final EffectiveModel model = await loadEffectiveModel(
-      byokChannel: widget.byokChannel,
-      authBackend: widget.authBackend,
-      repository: _sessions,
-    );
-    if (!mounted) return;
-    // 账号通道偶发读取失败时，不要用「非回退」结果覆盖已知的同模型回退态，
-    // 否则稳定态提示条会闪一下就消失。
-    final EffectiveModel next =
-        !model.fallback &&
-            _modelDisplay.fallback &&
-            (model.modelId ?? '') == (_modelDisplay.modelId ?? '')
-        ? _modelDisplay
-        : model;
-    setState(() => _modelDisplay = next);
   }
 
   Future<void> _loadWorkspace() async {
@@ -174,7 +165,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       }
       final List<SessionSummary> sessions = await _sessions.recent(limit: 50);
       if (mounted) setState(() => _recentSessions = sessions);
-      unawaited(_loadModelSummary());
     } on Object {
       if (mounted) setState(() => _recentSessions = const <SessionSummary>[]);
     }
@@ -213,9 +203,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           engine: _engine,
           initialText: text,
           initialMessagePersisted: true,
-          initialModel: _modelDisplay,
-          byokChannel: widget.byokChannel,
-          authBackend: widget.authBackend,
+          modelStore: _models,
           onOpenModel: _openModel,
           onRelogin: _openModel,
         ),
@@ -242,9 +230,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           session: session,
           repository: _sessions,
           engine: _engine,
-          initialModel: _modelDisplay,
-          byokChannel: widget.byokChannel,
-          authBackend: widget.authBackend,
+          modelStore: _models,
           onOpenModel: _openModel,
           onRelogin: _openModel,
         ),
@@ -266,12 +252,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
           sessionRepository: _sessions,
-          initialModel: _modelDisplay,
+          modelStore: _models,
           workspaceClient: widget.workspaceClient,
         ),
       ),
     );
-    unawaited(_loadModelSummary());
     unawaited(_loadWorkspace());
     unawaited(_loadSessions());
   }
@@ -284,11 +269,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
           sessionRepository: _sessions,
-          initialModel: _modelDisplay,
+          modelStore: _models,
         ),
       ),
     );
-    unawaited(_loadModelSummary());
   }
 
   @override
@@ -312,8 +296,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       ),
       body: HomePage(
         status: _status,
-        modelSummary: _modelDisplay.chipLabel,
-        modelFallbackNotice: _modelDisplay.fallbackNotice,
+        modelSummary: _models.value.chipLabel,
+        modelFallbackNotice: _models.value.fallbackNotice,
         workspacePath: _workspacePath,
         availableBytes: _availableBytes,
         sessions: recent,

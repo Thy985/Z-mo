@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+
+import '../../core/model/model_observation.dart';
 import 'session_summary.dart';
 
 /// 对话块类型：用户、助手正文、思考、工具行、完成摘要、错误。
@@ -93,6 +96,169 @@ class ChatBlock {
   }
 }
 
+/// 单个回合的模型元数据：只作消息元数据，不参与全局模型裁决与顶部提示。
+@immutable
+class TurnModel {
+  const TurnModel({
+    this.providerId,
+    this.modelId,
+    this.requestedProviderId,
+    this.requestedModelId,
+    this.registryFallback = false,
+    this.needsRefresh = false,
+  });
+
+  /// 旧记录缺模型字段：标记 unknown/needsRefresh，不默认 false、不默认账号模型。
+  static const TurnModel unknown = TurnModel(needsRefresh: true);
+
+  final String? providerId;
+  final String? modelId;
+
+  /// 该回合提交时请求的 Provider/模型；与 [modelId] 不一致即说明发生了回退。
+  final String? requestedProviderId;
+  final String? requestedModelId;
+
+  /// 引擎在 snapshot/modelTransition 里明确报告的 registryFallback。
+  final bool registryFallback;
+
+  /// 缺字段/旧 schema，需要按当前账号与 registry 重新裁决。
+  final bool needsRefresh;
+
+  bool get hasModel => (modelId ?? '').trim().isNotEmpty;
+
+  bool get fallbackDetected {
+    if (registryFallback) return true;
+    final String? actual = modelId?.trim();
+    final String? requested = requestedProviderId?.trim();
+    final String? requestedModel = requestedModelId?.trim();
+    if (actual == null || actual.isEmpty) return false;
+    if (requested == null || requested.isEmpty) return false;
+    if (!requested.startsWith('account')) return false;
+    return requestedModel != null && requestedModel.isNotEmpty && requestedModel != actual;
+  }
+
+  TurnModel copyWith({
+    String? providerId,
+    String? modelId,
+    String? requestedProviderId,
+    String? requestedModelId,
+    bool? registryFallback,
+    bool? needsRefresh,
+  }) => TurnModel(
+    providerId: providerId ?? this.providerId,
+    modelId: modelId ?? this.modelId,
+    requestedProviderId: requestedProviderId ?? this.requestedProviderId,
+    requestedModelId: requestedModelId ?? this.requestedModelId,
+    registryFallback: registryFallback ?? this.registryFallback,
+    needsRefresh: needsRefresh ?? this.needsRefresh,
+  );
+
+  /// 转成全局观测；只有真实回合才能写，仓库是唯一写者。
+  ModelObservation toObservation({DateTime? observedAt}) => ModelObservation(
+    providerId: providerId,
+    modelId: modelId,
+    requestedProviderId: requestedProviderId,
+    requestedModelId: requestedModelId,
+    registryFallback: registryFallback,
+    observedAt: observedAt ?? DateTime.now(),
+    needsRefresh: needsRefresh || !hasModel,
+  );
+
+  Map<String, Object?> toMap() => <String, Object?>{
+    if (providerId != null) 'providerId': providerId,
+    if (modelId != null) 'modelId': modelId,
+    if (requestedProviderId != null) 'requestedProviderId': requestedProviderId,
+    if (requestedModelId != null) 'requestedModelId': requestedModelId,
+    if (registryFallback) 'registryFallback': true,
+    if (needsRefresh) 'needsRefresh': true,
+  };
+
+  static TurnModel? fromMap(Map<Object?, Object?> map) {
+    final TurnModel model = TurnModel(
+      providerId: _text(map['providerId']),
+      modelId: _text(map['modelId']),
+      requestedProviderId: _text(map['requestedProviderId']),
+      requestedModelId: _text(map['requestedModelId']),
+      registryFallback: map['registryFallback'] == true,
+      needsRefresh: map['needsRefresh'] == true,
+    );
+    return model.toMap().isEmpty ? null : model;
+  }
+
+  static String? _text(Object? value) {
+    final String text = value?.toString().trim() ?? '';
+    return text.isEmpty ? null : text;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is TurnModel &&
+      other.providerId == providerId &&
+      other.modelId == modelId &&
+      other.requestedProviderId == requestedProviderId &&
+      other.requestedModelId == requestedModelId &&
+      other.registryFallback == registryFallback &&
+      other.needsRefresh == needsRefresh;
+
+  @override
+  int get hashCode => Object.hash(
+    providerId,
+    modelId,
+    requestedProviderId,
+    requestedModelId,
+    registryFallback,
+    needsRefresh,
+  );
+}
+
+/// 首条消息的发送意图：只有「从未发出」的同一 [attemptId] 才允许自动重发一次。
+@immutable
+class TurnIntent {
+  const TurnIntent({
+    required this.attemptId,
+    required this.text,
+    this.dispatched = false,
+  });
+
+  final String attemptId;
+  final String text;
+
+  /// 是否已真正发往引擎；已发出后重连/重启都不得再自动发送。
+  final bool dispatched;
+
+  bool get neverSent => !dispatched;
+
+  TurnIntent markDispatched() =>
+      TurnIntent(attemptId: attemptId, text: text, dispatched: true);
+
+  Map<String, Object?> toMap() => <String, Object?>{
+    'attemptId': attemptId,
+    'text': text,
+    if (dispatched) 'dispatched': true,
+  };
+
+  static TurnIntent? fromMap(Map<Object?, Object?> map) {
+    final String attemptId = '${map['attemptId'] ?? ''}'.trim();
+    final String text = '${map['text'] ?? ''}';
+    if (attemptId.isEmpty || text.trim().isEmpty) return null;
+    return TurnIntent(
+      attemptId: attemptId,
+      text: text,
+      dispatched: map['dispatched'] == true,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is TurnIntent &&
+      other.attemptId == attemptId &&
+      other.text == text &&
+      other.dispatched == dispatched;
+
+  @override
+  int get hashCode => Object.hash(attemptId, text, dispatched);
+}
+
 /// 一条本地会话：标题、消息块、草稿、回合状态、未读与最后预览。
 class ChatSession {
   ChatSession({
@@ -108,11 +274,8 @@ class ChatSession {
     this.lastPreview = '',
     this.lastError,
     this.pendingApprovals = 0,
-    this.actualProviderId,
-    this.actualModelId,
-    this.requestedProviderId,
-    this.requestedModelId,
-    this.registryFallback = false,
+    this.turnModel = const TurnModel(),
+    this.pendingInitialSend,
   }) : blocks = blocks ?? <ChatBlock>[];
 
   final String id;
@@ -132,31 +295,24 @@ class ChatSession {
   /// 待审批数（由 ChatController 写入，供列表状态使用；审批本身不持久化）。
   int pendingApprovals;
 
-  /// 真实回合实际使用的 Provider/模型（来自引擎行元数据），用于展示生效模型。
-  String? actualProviderId;
-  String? actualModelId;
+  /// 单回合模型元数据：只用于消息元数据，不再用于顶部提示与首页模型行。
+  TurnModel turnModel;
 
-  /// 该回合提交时请求的 Provider/模型；与 [actualModelId] 不一致即说明发生了回退。
-  String? requestedProviderId;
-  String? requestedModelId;
+  /// 首条消息的发送意图（持久化）；只有从未发出的同一 attempt 才自动重发一次。
+  TurnIntent? pendingInitialSend;
 
-  /// 引擎在 snapshot/modelTransition 里明确报告的 registryFallback（账号选择失效后回退）。
-  bool registryFallback;
+  /// 真实回合实际使用的 Provider/模型（来自 [turnModel]，只读视图）。
+  String? get actualProviderId => turnModel.providerId;
+  String? get actualModelId => turnModel.modelId;
+  String? get requestedProviderId => turnModel.requestedProviderId;
+  String? get requestedModelId => turnModel.requestedModelId;
+  bool get registryFallback => turnModel.registryFallback;
 
-  /// 有真实回合元数据时才谈「生效模型」，否则界面不得冒充。
-  bool get hasObservedModel => (actualModelId ?? '').trim().isNotEmpty;
+  /// 有真实回合元数据时才谈「本回合模型」，否则界面不得冒充。
+  bool get hasObservedModel => turnModel.hasModel;
 
-  /// 请求的是账号模型却实际跑在别的 Provider 上：账号未生效，需要明示回退。
-  bool get modelFallbackDetected {
-    final String? actual = actualModelId?.trim();
-    final String? requested = requestedProviderId?.trim();
-    if (registryFallback) return true;
-    if (actual == null || actual.isEmpty) return false;
-    if (requested == null || requested.isEmpty) return false;
-    if (!requested.startsWith('account')) return false;
-    final String? requestedModel = requestedModelId?.trim();
-    return requestedModel != null && requestedModel.isNotEmpty && requestedModel != actual;
-  }
+  /// 请求的是账号模型却实际跑在别的 Provider 上：本回合发生了回退。
+  bool get modelFallbackDetected => turnModel.fallbackDetected;
 
   ChatSession copy({bool deep = true}) => ChatSession(
     id: id,
@@ -173,11 +329,8 @@ class ChatSession {
     lastPreview: lastPreview,
     lastError: lastError,
     pendingApprovals: pendingApprovals,
-    actualProviderId: actualProviderId,
-    actualModelId: actualModelId,
-    requestedProviderId: requestedProviderId,
-    requestedModelId: requestedModelId,
-    registryFallback: registryFallback,
+    turnModel: turnModel,
+    pendingInitialSend: pendingInitialSend,
   );
 
   /// 冷启动时进程已离开：running/pending 以及仍标流式/运行中的块统一回落
@@ -272,11 +425,8 @@ class ChatSession {
     'lastPreview': lastPreview,
     if (lastError != null) 'lastError': lastError,
     'pendingApprovals': pendingApprovals,
-    if (actualProviderId != null) 'actualProviderId': actualProviderId,
-    if (actualModelId != null) 'actualModelId': actualModelId,
-    if (requestedProviderId != null) 'requestedProviderId': requestedProviderId,
-    if (requestedModelId != null) 'requestedModelId': requestedModelId,
-    if (registryFallback) 'registryFallback': true,
+    if (turnModel.toMap().isNotEmpty) 'turnModel': turnModel.toMap(),
+    if (pendingInitialSend != null) 'pendingInitialSend': pendingInitialSend!.toMap(),
   };
 
   static ChatSession? fromMap(Map<Object?, Object?> map) {
@@ -296,6 +446,18 @@ class ChatSession {
       (SessionRunState value) => value.name == '${map['runState']}',
       orElse: () => SessionRunState.idle,
     );
+    final Object? rawTurnModel = map['turnModel'];
+    final TurnModel turnModel = rawTurnModel is Map
+        ? TurnModel.fromMap(Map<Object?, Object?>.from(rawTurnModel)) ?? const TurnModel()
+        // v1 旧记录把模型字段平铺在会话上，只迁移成消息元数据，不写全局观测。
+        : TurnModel.fromMap(<String, Object?>{
+            'providerId': map['actualProviderId'] ?? map['providerId'],
+            'modelId': map['actualModelId'] ?? map['modelId'],
+            'requestedProviderId': map['requestedProviderId'],
+            'requestedModelId': map['requestedModelId'],
+            'registryFallback': map['registryFallback'],
+          }) ?? const TurnModel();
+    final Object? rawIntent = map['pendingInitialSend'];
     final ChatSession session = ChatSession(
       id: id,
       engineSessionId: '${map['engineSessionId'] ?? ''}',
@@ -311,17 +473,10 @@ class ChatSession {
       pendingApprovals: map['pendingApprovals'] is num
           ? (map['pendingApprovals']! as num).toInt()
           : 0,
-      actualProviderId: map['actualProviderId'] is String
-          ? map['actualProviderId']! as String
+      turnModel: turnModel,
+      pendingInitialSend: rawIntent is Map
+          ? TurnIntent.fromMap(Map<Object?, Object?>.from(rawIntent))
           : null,
-      actualModelId: map['actualModelId'] is String ? map['actualModelId']! as String : null,
-      requestedProviderId: map['requestedProviderId'] is String
-          ? map['requestedProviderId']! as String
-          : null,
-      requestedModelId: map['requestedModelId'] is String
-          ? map['requestedModelId']! as String
-          : null,
-      registryFallback: map['registryFallback'] == true,
     );
     session.normalizeAfterLoad();
     return session;

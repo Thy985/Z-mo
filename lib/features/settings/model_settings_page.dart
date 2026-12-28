@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/model/effective_model.dart';
+import '../../core/model/effective_model_store.dart';
 import '../../core/theme/zmo_tokens.dart';
 import '../../ui/components/zmo_model_fallback.dart';
 
@@ -14,7 +16,6 @@ import 'account_login_controller.dart';
 import 'auth_channel.dart';
 import 'byok_channel.dart';
 import 'connection_tester.dart';
-import 'effective_model.dart';
 import 'provider_config.dart';
 import 'provider_config_backup.dart';
 
@@ -29,7 +30,7 @@ class ModelSettingsPage extends StatefulWidget {
     this.connectionTester,
     this.authBackend,
     this.sessionRepository,
-    this.initialModel,
+    required this.modelStore,
   });
 
   final EngineBridge? engineBridge;
@@ -42,8 +43,8 @@ class ModelSettingsPage extends StatefulWidget {
   /// 全局最近实际模型的读取来源。
   final SessionRepository? sessionRepository;
 
-  /// 首页已裁决的生效模型，首帧同源展示。
-  final EffectiveModel? initialModel;
+  /// app 级生效模型：模型页只监听它，不再自己读账号/BYOK 做裁决。
+  final EffectiveModelStore modelStore;
 
   @override
   State<ModelSettingsPage> createState() => _ModelSettingsPageState();
@@ -74,7 +75,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   AccountLoginController? _account;
   AccountSnapshot _accountSnapshot = const AccountSnapshot();
   AuthStatus _authStatus = AuthStatus.idle;
-  EffectiveModel _effective = const EffectiveModel();
+  EffectiveModel get _effective => widget.modelStore.value;
   final GlobalKey _modelsKey = GlobalKey();
 
   @override
@@ -82,12 +83,29 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _engineStatus = EngineViewStatus.of(_engine.status);
-    _effective = widget.initialModel ?? const EffectiveModel();
     _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _engineStatus = EngineViewStatus.of(status));
     });
+    widget.modelStore.addListener(_onModelChanged);
+    unawaited(widget.modelStore.refresh());
     unawaited(_loadStatus());
     unawaited(_initAccount());
+  }
+
+  void _onModelChanged() {
+    if (!mounted) return;
+    final EffectiveModel model = widget.modelStore.value;
+    setState(() {
+      if (model.fallback &&
+          _accountSnapshot.phase == AccountPhase.success &&
+          model.accountNote != null) {
+        _accountSnapshot = AccountSnapshot(
+          phase: AccountPhase.success,
+          message: model.accountNote!,
+          accountLabel: _accountSnapshot.accountLabel,
+        );
+      }
+    });
   }
 
   /// 回到前台时补做「登录成功但当时在后台」欠下的引擎重启。
@@ -238,6 +256,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.modelStore.removeListener(_onModelChanged);
     _account?.dispose();
     _baseUrl.dispose();
     _apiKey.dispose();
@@ -260,16 +279,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   Future<void> _loadStatus() async {
     try {
       final ByokStatus status = await _byok.status();
-      final EffectiveModel effective = await loadEffectiveModel(
-        byokChannel: _byok,
-        authBackend: _authBackend,
-        repository: widget.sessionRepository,
-        actualProviderId: widget.initialModel?.providerId,
-        actualModelId: widget.initialModel?.modelId,
-        requestedModelId: widget.initialModel?.accountDefaultModelId,
-        fallbackReported: widget.initialModel?.fallback ?? false,
-      );
+      await widget.modelStore.refresh();
       if (!mounted) return;
+      final EffectiveModel effective = widget.modelStore.value;
       final ProviderPrefill prefill = prefillFromSaved(
         baseUrl: status.baseUrl,
         providerName: status.providerName,
@@ -279,7 +291,6 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
       );
       setState(() {
         _status = status;
-        _effective = effective;
         if (!_prefilled && status.configured) {
           _prefilled = true;
           if (_baseUrl.text.isEmpty) _baseUrl.text = prefill.baseUrl;

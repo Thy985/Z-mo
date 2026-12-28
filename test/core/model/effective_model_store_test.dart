@@ -1,0 +1,199 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zcode_mobile/core/model/effective_model.dart';
+import 'package:zcode_mobile/core/model/effective_model_store.dart';
+import 'package:zcode_mobile/core/model/model_observation.dart';
+import 'package:zcode_mobile/engine/engine_bridge.dart';
+import 'package:zcode_mobile/features/session/session_repository.dart';
+import 'package:zcode_mobile/features/session/session_store.dart';
+import 'package:zcode_mobile/features/settings/model_facts.dart';
+
+import '../../support/fakes.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const MethodChannel auth = MethodChannel('zmo/auth');
+  const MethodChannel byok = MethodChannel('zmo/byok');
+
+  Map<String, Object?> signedIn() => <String, Object?>{
+    'state': 'idle',
+    'signedIn': true,
+    'accountLabel': '星辰远征客',
+    'defaultModelId': 'GLM-5.4',
+    'providerId': 'account:zai-start-plan',
+    'accountActive': true,
+  };
+
+  Map<String, Object?> byokConfigured() => <String, Object?>{
+    'configured': true,
+    'hasKey': true,
+    'externalImport': false,
+    'providerId': 'byok-developer-amd-com-cn',
+    'providerName': 'developer.amd.com.cn',
+    'defaultModelId': 'Hy4.1-flash',
+    'modelIds': <String>['Hy4.1-flash'],
+  };
+
+  void mockChannels({
+    Map<String, Object?>? account,
+    Object? byokValue,
+    bool byokThrows = false,
+  }) {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => account ?? <String, Object?>{'state': 'idle'},
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async {
+        if (byokThrows) throw PlatformException(code: 'byok_failed');
+        return byokValue ?? <String, Object?>{'configured': false};
+      },
+    );
+  }
+
+  tearDown(() {
+    for (final MethodChannel channel in <MethodChannel>[auth, byok]) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+    }
+  });
+
+  test('真实观测变化自动驱动同一 store：已登录 + BYOK 实际生效 = 回退', () async {
+    mockChannels(account: signedIn(), byokValue: byokConfigured());
+    final LocalSessionRepository repository = LocalSessionRepository(
+      store: MemorySessionStore(),
+    );
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: repository,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+    );
+    addTearDown(store.dispose);
+    store.start();
+    await store.refresh();
+    expect(store.value.freshness, ModelFreshness.registryOnly);
+    expect(store.value.chipLabel, '账号 · GLM-5.4');
+
+    // 真实回合观测经仓库单写者落盘，store 只靠订阅刷新，不需要页面自己裁决。
+    await repository.saveModelObservation(
+      const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
+    );
+    await store.refresh();
+    expect(store.value.freshness, ModelFreshness.observed);
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.fallback, isTrue);
+    expect(store.value.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
+  });
+
+  test('engine 就绪触发 refresh：账号通道后到也能补上回退态', () async {
+    mockChannels(account: <String, Object?>{'state': 'idle'}, byokThrows: true);
+    final LocalSessionRepository repository = LocalSessionRepository(
+      store: MemorySessionStore(),
+    );
+    await repository.saveModelObservation(
+      const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
+    );
+    final FakeEngineBridge engine = FakeEngineBridge(
+      const EngineStatus(state: EngineState.starting),
+    );
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: repository,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+      engine: engine,
+    );
+    addTearDown(store.dispose);
+    store.start();
+    await store.refresh();
+    expect(store.value.fallback, isFalse, reason: '账号未登录时没有「账号失效」可言');
+
+    mockChannels(account: signedIn(), byokThrows: true);
+    engine.emit(const EngineStatus(state: EngineState.ready));
+    await Future<void>.delayed(Duration.zero);
+    await store.refresh();
+    expect(store.value.fallback, isTrue);
+    expect(store.value.accountLabel, '星辰远征客');
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+  });
+
+  test('v1 旧记录：store 标 stale 并重新裁决，不默认账号模型', () async {
+    mockChannels(
+      account: <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'Hy4.1-flash',
+        'providerId': 'byok-developer-amd-com-cn',
+        'accountActive': false,
+      },
+      byokValue: byokConfigured(),
+    );
+    final MemorySessionStore raw = MemorySessionStore(
+      jsonEncode(<String, Object?>{
+        'version': 1,
+        'lastModel': <String, Object?>{
+          'providerId': 'byok-developer-amd-com-cn',
+          'modelId': 'Hy4.1-flash',
+        },
+        'sessions': <Object?>[],
+      }),
+    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: raw);
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: repository,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+    );
+    addTearDown(store.dispose);
+    store.start();
+    await store.refresh();
+
+    expect(store.value.freshness, ModelFreshness.stale);
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, isNot('账号 · Hy4.1-flash'));
+    expect(store.value.fallback, isTrue, reason: 'v1 缺字段不得默认 fallback=false');
+  });
+
+  test('seed 只服务首帧，refresh 覆盖为账号裁决结果', () async {
+    mockChannels(account: signedIn(), byokValue: byokConfigured());
+    final LocalSessionRepository repository = LocalSessionRepository(
+      store: MemorySessionStore(),
+    );
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: repository,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+      seed: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        registryFallback: true,
+      ),
+    );
+    addTearDown(store.dispose);
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.fallback, isTrue);
+
+    await store.refresh();
+    // 持久化观测为空：按当前账号/registry 重新裁决（账号默认仍指向账号）。
+    expect(store.value.freshness, ModelFreshness.registryOnly);
+    expect(store.value.chipLabel, '账号 · GLM-5.4');
+    expect(store.value.fallback, isFalse);
+  });
+}

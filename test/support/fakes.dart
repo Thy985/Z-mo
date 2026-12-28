@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/engine/platform_engine_bridge.dart';
 import 'package:zcode_mobile/features/onboarding/device_check.dart';
@@ -104,17 +105,24 @@ class FakeSessionRepository implements SessionRepository {
 
   final List<SessionSummary> items;
   final List<ChatSession> sessions = <ChatSession>[];
-  LastModelRecord? lastModelValue;
+  ModelObservation? lastModelValue;
+  final StreamController<ModelObservation?> _observationEvents =
+      StreamController<ModelObservation?>.broadcast();
 
   @override
   Future<List<SessionSummary>> recent({int limit = 3}) async => items.take(limit).toList();
 
   @override
-  Future<LastModelRecord?> lastModel() async => lastModelValue;
+  Future<ModelObservation?> lastModel() async => lastModelValue;
 
   @override
-  Future<void> saveLastModel(LastModelRecord record) async {
-    if (record.hasModel) lastModelValue = record;
+  Stream<ModelObservation?> get observations => _observationEvents.stream;
+
+  @override
+  Future<void> saveModelObservation(ModelObservation observation) async {
+    if (!observation.hasModel) return;
+    lastModelValue = observation;
+    _observationEvents.add(observation);
   }
 
   @override

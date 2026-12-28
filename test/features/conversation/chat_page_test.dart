@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:zcode_mobile/core/model/effective_model_store.dart';
+import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/core/theme/app_theme.dart';
 import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
@@ -11,7 +13,7 @@ import 'package:zcode_mobile/features/session/session_store.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
 import 'package:zcode_mobile/features/settings/auth_channel.dart';
 import 'package:zcode_mobile/features/settings/byok_channel.dart';
-import 'package:zcode_mobile/features/settings/effective_model.dart';
+import 'package:zcode_mobile/features/settings/model_facts.dart';
 
 import '../../support/chat_fakes.dart';
 import '../../support/fakes.dart';
@@ -25,7 +27,7 @@ _pumpChat(
   void Function(ChatSession session)? prepare,
   ByokChannel? byokChannel,
   AuthBackend? authBackend,
-  EffectiveModel? initialModel,
+  ModelObservation? observation,
   VoidCallback? onOpenModel,
   VoidCallback? onRelogin,
   String? initialText,
@@ -43,6 +45,16 @@ _pumpChat(
   session.blocks.addAll(blocks);
   prepare?.call(session);
   final FakeChatTransportFactory factory = FakeChatTransportFactory();
+  final EffectiveModelStore modelStore = EffectiveModelStore(
+    observations: repository,
+    account: AuthAccountFactsSource(backend: authBackend),
+    registry: ByokRegistryFactsSource(channel: byokChannel),
+    seed: observation,
+  );
+  if (observation != null) await repository.saveModelObservation(observation);
+  addTearDown(modelStore.dispose);
+  modelStore.start();
+  await modelStore.refresh();
   await tester.pumpWidget(
     MaterialApp(
       theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
@@ -55,9 +67,7 @@ _pumpChat(
         repository: repository,
         engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
         transportFactory: factory,
-        byokChannel: byokChannel,
-        authBackend: authBackend,
-        initialModel: initialModel,
+        modelStore: modelStore,
         initialText: initialText,
         initialMessagePersisted: initialMessagePersisted,
         onOpenModel: onOpenModel,
@@ -70,6 +80,29 @@ _pumpChat(
 }
 
 void main() {
+  const MethodChannel defaultAuth = MethodChannel('zmo/auth');
+  const MethodChannel defaultByok = MethodChannel('zmo/byok');
+
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      defaultAuth,
+      (MethodCall call) async => <String, Object?>{'state': 'idle'},
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      defaultByok,
+      (MethodCall call) async => <String, Object?>{'configured': false},
+    );
+  });
+
+  tearDown(() {
+    for (final MethodChannel channel in <MethodChannel>[defaultAuth, defaultByok]) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+    }
+  });
+
   testWidgets('审批卡三键：只点本会话允许，回执与所点一致', (WidgetTester tester) async {
     final result = await _pumpChat(tester);
     result.factory.emitSnapshot(
@@ -228,17 +261,18 @@ void main() {
       authBackend: AuthChannel(),
       onOpenModel: () {},
       onRelogin: () {},
-      initialModel: const EffectiveModel(
+      observation: const ModelObservation(
         providerId: 'byok-developer-amd-com-cn',
         modelId: 'Hy4.1-flash',
-        source: ModelSource.byok,
-        observed: true,
-        byokConfigured: true,
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
       ),
       prepare: (ChatSession session) {
         session
-          ..actualProviderId = 'byok-developer-amd-com-cn'
-          ..actualModelId = 'Hy4.1-flash'
+          ..turnModel = const TurnModel(
+            providerId: 'byok-developer-amd-com-cn',
+            modelId: 'Hy4.1-flash',
+          )
           ..runState = SessionRunState.interrupted;
         session.blocks.add(
           ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '继续修', createdAt: DateTime.now()),
@@ -283,13 +317,9 @@ void main() {
   testWidgets('新会话首帧就显示全局 BYOK，不闪账号默认模型', (WidgetTester tester) async {
     await _pumpChat(
       tester,
-      initialModel: const EffectiveModel(
+      observation: const ModelObservation(
         providerId: 'byok-developer-amd-com-cn',
         modelId: 'Hy4.1-flash',
-        source: ModelSource.byok,
-        observed: true,
-        byokConfigured: true,
-        fallback: true,
       ),
       settle: false,
     );
@@ -363,12 +393,19 @@ void main() {
       tester,
       byokChannel: ByokChannel(),
       authBackend: AuthChannel(),
+      observation: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+      ),
       prepare: (ChatSession session) {
-        session
-          ..actualProviderId = 'byok-developer-amd-com-cn'
-          ..actualModelId = 'Hy4.1-flash'
-          ..requestedProviderId = 'account:zai-start-plan'
-          ..requestedModelId = 'GLM-5.4';
+        session.turnModel = const TurnModel(
+          providerId: 'byok-developer-amd-com-cn',
+          modelId: 'Hy4.1-flash',
+          requestedProviderId: 'account:zai-start-plan',
+          requestedModelId: 'GLM-5.4',
+        );
       },
     );
 

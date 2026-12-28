@@ -1,15 +1,15 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zcode_mobile/core/model/effective_model.dart';
+import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/conversation/chat_controller.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
 import 'package:zcode_mobile/features/session/session_repository.dart';
 import 'package:zcode_mobile/features/session/session_store.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
-import 'package:zcode_mobile/features/settings/auth_channel.dart';
-import 'package:zcode_mobile/features/settings/byok_channel.dart';
-import 'package:zcode_mobile/features/settings/effective_model.dart';
+
 
 import '../../support/chat_fakes.dart';
 import '../../support/fakes.dart';
@@ -392,37 +392,42 @@ void main() {
     expect(controller.session.registryFallback, isTrue);
 
     final EffectiveModel model = resolveEffectiveModel(
-      account: const AuthStatus(
-        state: AuthState.idle,
+      account: const AccountFacts(
         signedIn: true,
-        accountLabel: '星辰远征客',
+        label: '星辰远征客',
         defaultModelId: 'GLM-5.4',
         providerId: 'account:zai-start-plan',
         accountActive: true,
       ),
-      byok: const ByokStatus(
+      registry: const RegistryFacts(
         configured: true,
-        hasKey: true,
-        externalImport: false,
         providerId: 'byok-developer-amd-com-cn',
         defaultModelId: 'Hy4.1-flash',
         modelIds: <String>['Hy4.1-flash'],
       ),
-      actualProviderId: controller.session.actualProviderId,
-      actualModelId: controller.session.actualModelId,
-      requestedProviderId: controller.session.requestedProviderId,
-      requestedModelId: controller.session.requestedModelId,
-      fallbackReported: controller.session.modelFallbackDetected,
+      observation: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
     );
     expect(model.chipLabel, 'BYOK · Hy4.1-flash');
     expect(model.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
 
+    // 真实回合观测由仓库单写者落盘（模型页/首页冷启动读同一份）。
+    final ModelObservation? observation = await result.repository.lastModel();
+    expect(observation!.providerId, 'byok-developer-amd-com-cn');
+    expect(observation.modelId, 'Hy4.1-flash');
+    expect(observation.registryFallback, isTrue);
+
     await controller.flushSaves();
     final LocalSessionRepository reopened = LocalSessionRepository(store: result.store);
     final ChatSession? persisted = await reopened.load(controller.session.id);
-    expect(persisted!.actualProviderId, 'byok-developer-amd-com-cn');
-    expect(persisted.actualModelId, 'Hy4.1-flash');
-    expect(persisted.registryFallback, isTrue);
+    expect(persisted!.turnModel.providerId, 'byok-developer-amd-com-cn');
+    expect(persisted.turnModel.modelId, 'Hy4.1-flash');
+    expect(persisted.turnModel.registryFallback, isTrue);
     controller.dispose();
   });
 

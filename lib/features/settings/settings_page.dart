@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/model/effective_model.dart';
+import '../../core/model/effective_model_store.dart';
 import '../../core/theme/zmo_tokens.dart';
 import '../../core/theme/zmo_type.dart';
 import '../../engine/engine_bridge.dart';
@@ -16,13 +18,11 @@ import '../onboarding/device_check_page.dart';
 import '../selfcheck/selfcheck_page.dart';
 import '../session/session_repository.dart';
 import '../shell/zmo_engine_sheet.dart';
-import 'account_display.dart';
 import 'appearance/appearance_controller.dart';
 import 'appearance/appearance_page.dart';
 import 'appearance/appearance_scope.dart';
 import 'auth_channel.dart';
 import 'byok_channel.dart';
-import 'effective_model.dart';
 import 'model_settings_page.dart';
 
 /// 设置：外观入口 + 账号、模型、设备与自检；会话统一走 B1 对话页。
@@ -34,7 +34,7 @@ class SettingsPage extends StatefulWidget {
     this.byokChannel,
     this.authBackend,
     this.sessionRepository,
-    this.initialModel,
+    required this.modelStore,
     this.workspaceClient,
   });
 
@@ -44,8 +44,8 @@ class SettingsPage extends StatefulWidget {
   final AuthBackend? authBackend;
   final SessionRepository? sessionRepository;
 
-  /// 首页已裁决的生效模型：首帧直接同源展示，避免先闪账号默认模型。
-  final EffectiveModel? initialModel;
+  /// app 级生效模型：设置页只监听它，不再自己读账号/BYOK 做裁决。
+  final EffectiveModelStore modelStore;
   final EngineWorkspaceClient? workspaceClient;
 
   @override
@@ -58,61 +58,28 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.workspaceClient ?? const EngineWorkspaceClient();
   late EngineStatus _status = _engine.status;
   StreamSubscription<EngineStatus>? _subscription;
-  late String _modelSummary;
-  String _accountMessage = '读取中…';
-  late String? _modelFallbackNotice;
-  EffectiveModel _effective = const EffectiveModel();
+  EffectiveModel get _effective => widget.modelStore.value;
   String? _workspacePath;
   @override
   void initState() {
     super.initState();
-    _modelSummary = widget.initialModel?.chipLabel ?? '读取中…';
-    _modelFallbackNotice = widget.initialModel?.fallbackNotice;
-    _effective = widget.initialModel ?? const EffectiveModel();
     _subscription = _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _status = status);
     });
-    unawaited(_loadAccount());
+    widget.modelStore.addListener(_onModelChanged);
+    unawaited(widget.modelStore.refresh());
     unawaited(_loadWorkspace());
   }
 
   @override
   void dispose() {
+    widget.modelStore.removeListener(_onModelChanged);
     _subscription?.cancel();
     super.dispose();
   }
 
-  Future<void> _loadAccount() async {
-    EffectiveModel model;
-    try {
-      model = await loadEffectiveModel(
-        byokChannel: widget.byokChannel,
-        authBackend: widget.authBackend,
-        repository: widget.sessionRepository ?? LocalSessionRepository(),
-        actualProviderId: widget.initialModel?.providerId,
-        actualModelId: widget.initialModel?.modelId,
-        requestedModelId: widget.initialModel?.accountDefaultModelId,
-        fallbackReported: widget.initialModel?.fallback ?? false,
-      );
-    } on Object {
-      model = const EffectiveModel();
-    }
-    String account;
-    try {
-      final AuthStatus status = await (widget.authBackend ?? AuthChannel()).status();
-      final AccountDisplay display = AccountDisplay.from(status);
-      // 账号未生效时优先说明回退事实，不把账号模型冒充成当前使用。
-      account = model.accountNote ?? display.cardMessage;
-    } on Object {
-      account = '账号状态读取失败';
-    }
-    if (!mounted) return;
-    setState(() {
-      _effective = model;
-      _modelSummary = model.summary;
-      _accountMessage = account;
-      _modelFallbackNotice = model.fallbackNotice;
-    });
+  void _onModelChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadWorkspace() async {
@@ -138,11 +105,11 @@ class _SettingsPageState extends State<SettingsPage> {
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
           sessionRepository: widget.sessionRepository ?? LocalSessionRepository(),
-          initialModel: _effective,
+          modelStore: widget.modelStore,
         ),
       ),
     );
-    unawaited(_loadAccount());
+    unawaited(widget.modelStore.refresh());
   }
 
   void _openAppearance(AppearanceController controller) {
@@ -213,7 +180,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       Text('账号与模型', style: ZmoType.title.copyWith(color: tokens.text)),
                       const SizedBox(height: 2),
                       Text(
-                        _accountMessage,
+                        _effective.accountCardMessage,
                         style: ZmoType.caption.copyWith(color: tokens.textTertiary),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -233,11 +200,11 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          if (_modelFallbackNotice != null) ...<Widget>[
+          if (_effective.fallbackNotice != null) ...<Widget>[
             const SizedBox(height: 8),
             ZmoModelFallbackNotice(
               key: const Key('settings-model-fallback'),
-              text: _modelFallbackNotice!,
+              text: _effective.fallbackNotice!,
               onSwitch: _openModels,
               onRelogin: _openModels,
               switchKey: const Key('settings-model-switch'),
@@ -250,7 +217,7 @@ class _SettingsPageState extends State<SettingsPage> {
             children: <Widget>[
               ZmoListRow(
                 title: '账号与模型',
-                subtitle: _modelSummary,
+                subtitle: _effective.summary,
                 icon: Icons.tune,
                 chevron: true,
                 onTap: _openModels,
