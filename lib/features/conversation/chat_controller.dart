@@ -232,12 +232,15 @@ class ChatController extends ChangeNotifier {
     session.draft = '';
     session.updatedAt = now;
     session.refreshPreview();
+    // 发送即建立可恢复回合：冷启动（含 1s 内强杀）能识别为未完成而不是已完成。
+    session.runState = SessionRunState.running;
     sending = true;
     error = null;
     // 新回合开始，上一次的失败/中断提示不再挂在输入区。
     session.lastError = null;
     _notify();
     _scheduleSave();
+    unawaited(_saveNow());
     try {
       await _transport!.sendText(text);
       sending = false;
@@ -733,6 +736,16 @@ class ChatController extends ChangeNotifier {
     }
   }
 
+  /// 全局「最近实际模型」随真实回合更新，供首页/设置/模型页冷启动首帧读取。
+  LastModelRecord? _lastModelSynced;
+
+  void _syncLastModel() {
+    final LastModelRecord record = LastModelRecord.fromSession(session);
+    if (!record.hasModel || record == _lastModelSynced) return;
+    _lastModelSynced = record;
+    unawaited(repository.saveLastModel(record));
+  }
+
   /// 引擎把真实回合生效的 provider/model 放在 snapshot.config。
   /// 这是唯一权威来源：assistant 行的 model 只作旧协议兜底。
   void _applyConfig(Map<String, Object?> config) {
@@ -746,6 +759,7 @@ class ChatController extends ChangeNotifier {
     }
     final Object? selection = config['modelSelection'];
     if (selection is Map) _observeRequestedModel(<String, Object?>{'modelSelection': selection});
+    _syncLastModel();
   }
 
   /// registryFallback 是引擎明确报告的静默回退：from=请求的账号模型，to=实际生效模型。
@@ -778,6 +792,7 @@ class ChatController extends ChangeNotifier {
       }
     }
     session.registryFallback = '${transition['origin'] ?? ''}' == 'registryFallback';
+    _syncLastModel();
   }
 
   /// userInput 行携带该回合提交时请求的 provider/model，用于识别静默回退。

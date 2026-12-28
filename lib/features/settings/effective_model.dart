@@ -20,6 +20,7 @@ class EffectiveModel {
     this.source = ModelSource.unknown,
     this.observed = false,
     this.accountLabel,
+    this.accountDefaultModelId,
     this.accountSignedIn = false,
     this.byokConfigured = false,
     this.fallback = false,
@@ -33,6 +34,9 @@ class EffectiveModel {
   /// 是否来自真实回合（而不是配置推测）。
   final bool observed;
   final String? accountLabel;
+
+  /// 账号默认模型（仅用于说明它未生效），绝不顶替实际模型展示。
+  final String? accountDefaultModelId;
   final bool accountSignedIn;
   final bool byokConfigured;
 
@@ -75,9 +79,29 @@ class EffectiveModel {
   String? get accountNote {
     if (!fallback) return null;
     final String who = (accountLabel ?? '').trim();
-    final String prefix = who.isEmpty ? 'ZCode 账号' : '账号：$who';
-    return '$prefix · 当前未生效（已回退 BYOK）';
+    final String prefix = who.isEmpty ? '已登录' : '已登录：$who';
+    return '$prefix · 账号当前未生效（已回退 BYOK）';
   }
+
+  /// 模型配置卡标题：明确当前是谁在生效。
+  String get configTitle => switch (source) {
+    ModelSource.account => '模型配置：ZCode 账号生效',
+    ModelSource.byok => '模型配置：BYOK 生效',
+    ModelSource.unknown => observed ? '模型配置：已配置' : '模型配置：未配置',
+  };
+
+  /// 模型配置卡「默认」行：回退时说明账号默认未生效，默认标记跟实际模型走。
+  String get defaultLine {
+    final String model = (modelId ?? '').trim();
+    final String accountDefault = (accountDefaultModelId ?? '').trim();
+    if (fallback && accountDefault.isNotEmpty && accountDefault != model) {
+      return '默认：$model（账号默认 $accountDefault 未生效）';
+    }
+    return '默认：$model';
+  }
+
+  /// 「当前使用」行。
+  String get currentLine => '当前使用：$chipLabel';
 }
 
 /// 根据账号状态、BYOK 状态与真实回合元数据裁决当前生效模型。
@@ -137,6 +161,7 @@ EffectiveModel resolveEffectiveModel({
       source: source,
       observed: true,
       accountLabel: accountLabel,
+      accountDefaultModelId: accountModel,
       accountSignedIn: signedIn,
       byokConfigured: byokReady,
       fallback: fallback,
@@ -147,6 +172,7 @@ EffectiveModel resolveEffectiveModel({
   if (readFailed && !signedIn && actualModel == null) {
     return EffectiveModel(
       accountLabel: accountLabel,
+      accountDefaultModelId: accountModel,
       byokConfigured: byokReady,
       note: '账号状态读取失败',
     );
@@ -163,6 +189,7 @@ EffectiveModel resolveEffectiveModel({
       modelId: accountModel,
       source: ModelSource.account,
       accountLabel: accountLabel,
+      accountDefaultModelId: accountModel,
       accountSignedIn: true,
       byokConfigured: byokReady,
     );
@@ -173,6 +200,7 @@ EffectiveModel resolveEffectiveModel({
       modelId: byokModel,
       source: ModelSource.byok,
       accountLabel: accountLabel,
+      accountDefaultModelId: accountModel,
       accountSignedIn: signedIn,
       byokConfigured: true,
     );
@@ -183,10 +211,36 @@ EffectiveModel resolveEffectiveModel({
       modelId: accountModel,
       source: ModelSource.account,
       accountLabel: accountLabel,
+      accountDefaultModelId: accountModel,
       accountSignedIn: true,
     );
   }
-  return EffectiveModel(accountLabel: accountLabel, accountSignedIn: signedIn, byokConfigured: byokReady);
+  return EffectiveModel(
+    accountLabel: accountLabel,
+    accountDefaultModelId: accountModel,
+    accountSignedIn: signedIn,
+    byokConfigured: byokReady,
+  );
+}
+
+/// 冷启动首帧：用持久化的最近实际模型直接给出 BYOK 展示，不等重连/通道读取。
+EffectiveModel seedEffectiveModel(LastModelRecord? record) {
+  if (record == null || !record.hasModel) return const EffectiveModel();
+  final String provider = (record.providerId ?? '').trim();
+  final ModelSource source = provider.startsWith('account')
+      ? ModelSource.account
+      : provider.startsWith('byok')
+      ? ModelSource.byok
+      : ModelSource.unknown;
+  return EffectiveModel(
+    providerId: provider.isEmpty ? null : provider,
+    modelId: record.modelId,
+    source: source,
+    observed: true,
+    byokConfigured: source == ModelSource.byok,
+    fallback: record.registryFallback,
+    accountDefaultModelId: record.requestedModelId,
+  );
 }
 
 String? _trim(String? value) {
@@ -225,6 +279,17 @@ Future<EffectiveModel> loadEffectiveModel({
   String? requestedProvider = requestedProviderId;
   String? requestedModel = requestedModelId;
   bool reportedFallback = fallbackReported;
+  if ((model ?? '').trim().isEmpty && repository != null) {
+    // 全局最近实际模型优先：冷启动首帧即可显示真实 BYOK，不先闪账号模型。
+    final LastModelRecord? record = await repository.lastModel();
+    if (record != null) {
+      provider = record.providerId;
+      model = record.modelId;
+      requestedProvider ??= record.requestedProviderId;
+      requestedModel ??= record.requestedModelId;
+      reportedFallback = reportedFallback || record.registryFallback;
+    }
+  }
   if ((model ?? '').trim().isEmpty && repository != null) {
     final ChatSession? latest = await _latestObservedSession(repository);
     provider = latest?.actualProviderId;

@@ -33,6 +33,7 @@ class AppShell extends StatefulWidget {
     this.byokChannel,
     this.authBackend,
     this.sessionRepository,
+    this.initialLastModel,
     this.workspaceClient,
   });
 
@@ -41,6 +42,9 @@ class AppShell extends StatefulWidget {
   final ByokChannel? byokChannel;
   final AuthBackend? authBackend;
   final SessionRepository? sessionRepository;
+
+  /// main() 冷启动预读的最近实际模型，保证首帧模型行就是 BYOK。
+  final LastModelRecord? initialLastModel;
   final EngineWorkspaceClient? workspaceClient;
 
   @override
@@ -60,7 +64,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   late EngineStatus _status = _engine.status;
   StreamSubscription<EngineStatus>? _subscription;
-  EffectiveModel _modelDisplay = const EffectiveModel();
+  late EffectiveModel _modelDisplay;
   String? _workspacePath;
   int? _availableBytes;
   List<SessionSummary> _recentSessions = const <SessionSummary>[];
@@ -68,6 +72,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _modelDisplay = seedEffectiveModel(widget.initialLastModel);
     WidgetsBinding.instance.addObserver(this);
     _draft.addListener(_onDraftChanged);
     _subscription = _engine.statusStream.listen((EngineStatus status) {
@@ -144,6 +149,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   Future<void> _loadSessions() async {
     try {
+      final List<ChatSession> all = await _sessions.list();
+      // 没有用户消息、没有内容的空会话（极早期强杀遗留）直接清掉，不算历史任务。
+      for (final ChatSession session in all) {
+        if (session.firstUserText == null &&
+            session.blocks.isEmpty &&
+            !session.hasObservedModel) {
+          await _sessions.delete(session.id);
+        }
+      }
       final List<SessionSummary> sessions = await _sessions.recent(limit: 50);
       if (mounted) setState(() => _recentSessions = sessions);
     } on Object {
@@ -218,6 +232,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
           sessionRepository: _sessions,
+          initialModel: _modelDisplay,
           workspaceClient: widget.workspaceClient,
         ),
       ),
@@ -234,6 +249,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           engineBridge: widget.engineBridge,
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
+          sessionRepository: _sessions,
+          initialModel: _modelDisplay,
         ),
       ),
     );

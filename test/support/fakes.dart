@@ -104,9 +104,18 @@ class FakeSessionRepository implements SessionRepository {
 
   final List<SessionSummary> items;
   final List<ChatSession> sessions = <ChatSession>[];
+  LastModelRecord? lastModelValue;
 
   @override
   Future<List<SessionSummary>> recent({int limit = 3}) async => items.take(limit).toList();
+
+  @override
+  Future<LastModelRecord?> lastModel() async => lastModelValue;
+
+  @override
+  Future<void> saveLastModel(LastModelRecord record) async {
+    if (record.hasModel) lastModelValue = record;
+  }
 
   @override
   Future<List<ChatSession>> list() async => sessions;

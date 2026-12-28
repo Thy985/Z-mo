@@ -33,6 +33,7 @@ class SettingsPage extends StatefulWidget {
     this.byokChannel,
     this.authBackend,
     this.sessionRepository,
+    this.initialModel,
     this.workspaceClient,
   });
 
@@ -41,6 +42,9 @@ class SettingsPage extends StatefulWidget {
   final ByokChannel? byokChannel;
   final AuthBackend? authBackend;
   final SessionRepository? sessionRepository;
+
+  /// 首页已裁决的生效模型：首帧直接同源展示，避免先闪账号默认模型。
+  final EffectiveModel? initialModel;
   final EngineWorkspaceClient? workspaceClient;
 
   @override
@@ -53,14 +57,15 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.workspaceClient ?? const EngineWorkspaceClient();
   late EngineStatus _status = _engine.status;
   StreamSubscription<EngineStatus>? _subscription;
-  String _modelSummary = '读取中…';
+  late String _modelSummary;
   String _accountMessage = '读取中…';
-  String? _modelFallbackNotice;
+  late String? _modelFallbackNotice;
   String? _workspacePath;
-
   @override
   void initState() {
     super.initState();
+    _modelSummary = widget.initialModel?.chipLabel ?? '读取中…';
+    _modelFallbackNotice = widget.initialModel?.fallbackNotice;
     _subscription = _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _status = status);
     });
@@ -81,6 +86,10 @@ class _SettingsPageState extends State<SettingsPage> {
         byokChannel: widget.byokChannel,
         authBackend: widget.authBackend,
         repository: widget.sessionRepository ?? LocalSessionRepository(),
+        actualProviderId: widget.initialModel?.providerId,
+        actualModelId: widget.initialModel?.modelId,
+        requestedModelId: widget.initialModel?.accountDefaultModelId,
+        fallbackReported: widget.initialModel?.fallback ?? false,
       );
     } on Object {
       model = const EffectiveModel();

@@ -195,9 +195,23 @@ class ChatSession {
             : ChatBlockStatus.cancelled;
       }
     }
-    if (runState == SessionRunState.running ||
-        runState == SessionRunState.pending ||
-        (runState == SessionRunState.idle && streamingText)) {
+    final bool hasUser = firstUserText != null;
+    final bool hasAssistantContent = blocks.any(
+      (ChatBlock block) =>
+          (block.kind == ChatBlockKind.assistant || block.kind == ChatBlockKind.reasoning) &&
+          block.text.trim().isNotEmpty,
+    );
+    // 极早期强杀：只有用户消息、没有任何助手内容 = 发送未完成，可继续。
+    final String unfinished = '上次发送未完成，可继续';
+    if (runState == SessionRunState.running || runState == SessionRunState.pending) {
+      runState = SessionRunState.interrupted;
+      lastError = hasAssistantContent
+          ? (lastError ?? '上次运行中断，已保留内容')
+          : unfinished;
+    } else if (runState == SessionRunState.idle && hasUser && !hasAssistantContent) {
+      runState = SessionRunState.interrupted;
+      lastError ??= unfinished;
+    } else if (runState == SessionRunState.idle && streamingText) {
       runState = SessionRunState.interrupted;
       lastError ??= '上次运行中断，已保留内容';
     }

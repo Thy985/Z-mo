@@ -7,6 +7,7 @@ import 'package:zcode_mobile/core/theme/app_theme.dart';
 import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/settings/auth_channel.dart';
+import 'package:zcode_mobile/features/settings/effective_model.dart';
 import 'package:zcode_mobile/features/settings/model_settings_page.dart';
 
 class _FakeEngineBridge implements EngineBridge {
@@ -91,13 +92,18 @@ void main() {
     );
   });
 
-  Future<void> pumpPage(WidgetTester tester, AuthStatus status) async {
+  Future<void> pumpPage(
+    WidgetTester tester,
+    AuthStatus status, {
+    EffectiveModel? initialModel,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
         home: ModelSettingsPage(
           engineBridge: _FakeEngineBridge(),
           authBackend: _FakeAuthBackend(status),
+          initialModel: initialModel,
         ),
       ),
     );
@@ -123,7 +129,7 @@ void main() {
     expect(find.text('登录'), findsNothing);
     expect(find.text('模型配置：ZCode 账号生效'), findsOneWidget);
     // 只展示账号身份，不暴露内部 provider id。
-    expect(find.text('当前使用：ZCode 账号（星辰远征客）'), findsOneWidget);
+    expect(find.text('当前使用：账号 · GLM-5.4'), findsOneWidget);
     expect(find.textContaining('account:zai-start-plan'), findsNothing);
     expect(find.text('BYOK 模型：Hy4.1-flash、Qwen3.8-Flash-Next'), findsOneWidget);
     expect(find.text('默认：GLM-5.4'), findsOneWidget);
@@ -131,6 +137,45 @@ void main() {
     expect(find.text('默认模型'), findsNothing);
     // 供应商行不能再显示成 BYOK 的 developer.amd.com.cn。
     expect(find.text('供应商：developer.amd.com.cn'), findsNothing);
+  });
+
+  testWidgets('账号未生效：模型配置卡与默认标记都指向 BYOK 实际模型', (WidgetTester tester) async {
+    await pumpPage(
+      tester,
+      const AuthStatus(
+        state: AuthState.idle,
+        signedIn: true,
+        accountLabel: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+      ),
+      initialModel: const EffectiveModel(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        source: ModelSource.byok,
+        observed: true,
+        accountLabel: '星辰远征客',
+        accountDefaultModelId: 'GLM-5.4',
+        accountSignedIn: true,
+        byokConfigured: true,
+        fallback: true,
+      ),
+    );
+
+    expect(find.text('模型配置：BYOK 生效'), findsOneWidget);
+    expect(find.text('当前使用：BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('默认：Hy4.1-flash（账号默认 GLM-5.4 未生效）'), findsOneWidget);
+    expect(find.byKey(const Key('model-fallback')), findsOneWidget);
+    expect(find.textContaining('ZCode 账号当前不可用（无可用套餐/未授权）'), findsOneWidget);
+    expect(find.byKey(const Key('model-switch')), findsOneWidget);
+    expect(find.byKey(const Key('model-relogin')), findsOneWidget);
+    expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）'), findsOneWidget);
+    // BYOK 列表的默认标记跟实际模型走，不再挂账号的 GLM。
+    await tester.drag(find.byType(ListView), const Offset(0, -700));
+    await tester.pumpAndSettle();
+    expect(find.text('默认模型'), findsOneWidget);
+    expect(find.text('当前使用：账号 · GLM-5.4'), findsNothing);
   });
 
   testWidgets('无凭据：显示未登录', (WidgetTester tester) async {

@@ -483,6 +483,64 @@ void main() {
     controller.dispose();
   });
 
+  test('发送后 0.9s 强杀：持久化为未完成回合，冷启动可继续且用户消息 1 条', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    await controller.sendText('修个 bug');
+    // 0.9s 内被杀：只有用户消息，引擎还没吐助手内容。
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    await controller.flushSaves();
+
+    final LocalSessionRepository reopened = LocalSessionRepository(store: result.store);
+    final ChatSession? loaded = await reopened.load(controller.session.id);
+    expect(loaded!.runState, SessionRunState.interrupted);
+    expect(loaded.lastError, contains('上次发送未完成，可继续'));
+    expect(loaded.firstUserText, '修个 bug');
+    expect(
+      loaded.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.user).length,
+      1,
+    );
+
+    // 冷启动后继续：重发原消息，不再新增用户气泡。
+    final FakeChatTransportFactory factory = FakeChatTransportFactory();
+    final ChatController resumed = ChatController(
+      engine: result.engine,
+      repository: reopened,
+      session: loaded,
+      transportFactory: factory,
+    );
+    await resumed.initialize();
+    expect(resumed.canRetry, isTrue);
+    await resumed.retry();
+    expect(factory.transport.sent, <String>['修个 bug']);
+    resumed.dispose();
+    controller.dispose();
+  });
+
+  test('发送后 1.9s 强杀：保留已生成内容，回落中断而不是已完成', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    await controller.sendText('写个函数');
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[
+        userRow(0, '写个函数'),
+        assistantRow(1, '正在生成一半'),
+      ],
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 1900));
+    await controller.flushSaves();
+
+    final LocalSessionRepository reopened = LocalSessionRepository(store: result.store);
+    final ChatSession? loaded = await reopened.load(controller.session.id);
+    expect(loaded!.runState, SessionRunState.interrupted);
+    expect(loaded.lastError, contains('上次运行中断'));
+    expect(
+      loaded.blocks.firstWhere((ChatBlock block) => block.kind == ChatBlockKind.assistant).text,
+      '正在生成一半',
+    );
+    controller.dispose();
+  });
+
   test('引擎重启并重连成功后清掉「引擎已停止」残留提示', () async {
     final result = await _pumpController();
     final ChatController controller = result.controller;

@@ -7,11 +7,13 @@ import '../../core/theme/zmo_tokens.dart';
 
 import '../../engine/engine_bridge.dart';
 import '../../engine/platform_engine_bridge.dart';
+import '../session/session_repository.dart';
 import 'account_display.dart';
 import 'account_login_controller.dart';
 import 'auth_channel.dart';
 import 'byok_channel.dart';
 import 'connection_tester.dart';
+import 'effective_model.dart';
 import 'provider_config.dart';
 import 'provider_config_backup.dart';
 
@@ -25,6 +27,8 @@ class ModelSettingsPage extends StatefulWidget {
     this.byokChannel,
     this.connectionTester,
     this.authBackend,
+    this.sessionRepository,
+    this.initialModel,
   });
 
   final EngineBridge? engineBridge;
@@ -33,6 +37,12 @@ class ModelSettingsPage extends StatefulWidget {
 
   /// 账号登录后端（测试注入点）；缺省用 `zmo/auth` 通道。
   final AuthBackend? authBackend;
+
+  /// 全局最近实际模型的读取来源。
+  final SessionRepository? sessionRepository;
+
+  /// 首页已裁决的生效模型，首帧同源展示。
+  final EffectiveModel? initialModel;
 
   @override
   State<ModelSettingsPage> createState() => _ModelSettingsPageState();
@@ -63,12 +73,15 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   AccountLoginController? _account;
   AccountSnapshot _accountSnapshot = const AccountSnapshot();
   AuthStatus _authStatus = AuthStatus.idle;
+  EffectiveModel _effective = const EffectiveModel();
+  final GlobalKey _modelsKey = GlobalKey();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _engineStatus = EngineViewStatus.of(_engine.status);
+    _effective = widget.initialModel ?? const EffectiveModel();
     _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _engineStatus = EngineViewStatus.of(status));
     });
@@ -142,7 +155,9 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
         if (display.signedIn) {
           _accountSnapshot = AccountSnapshot(
             phase: AccountPhase.success,
-            message: display.cardMessage,
+            message: _effective.fallback
+                ? (_effective.accountNote ?? display.cardMessage)
+                : display.cardMessage,
             accountLabel: display.label,
           );
         } else if (display.readFailed) {
@@ -230,9 +245,29 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
     super.dispose();
   }
 
+  /// 「切换模型」：滚动到 BYOK 模型列表，不另开页面（这里就是模型页）。
+  Future<void> _scrollToModels() async {
+    final BuildContext? target = _modelsKey.currentContext;
+    if (target == null) return;
+    await Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 250),
+      alignment: 0.15,
+    );
+  }
+
   Future<void> _loadStatus() async {
     try {
       final ByokStatus status = await _byok.status();
+      final EffectiveModel effective = await loadEffectiveModel(
+        byokChannel: _byok,
+        authBackend: _authBackend,
+        repository: widget.sessionRepository,
+        actualProviderId: widget.initialModel?.providerId,
+        actualModelId: widget.initialModel?.modelId,
+        requestedModelId: widget.initialModel?.accountDefaultModelId,
+        fallbackReported: widget.initialModel?.fallback ?? false,
+      );
       if (!mounted) return;
       final ProviderPrefill prefill = prefillFromSaved(
         baseUrl: status.baseUrl,
@@ -243,6 +278,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
       );
       setState(() {
         _status = status;
+        _effective = effective;
         if (!_prefilled && status.configured) {
           _prefilled = true;
           if (_baseUrl.text.isEmpty) _baseUrl.text = prefill.baseUrl;
@@ -253,6 +289,22 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
           _protocol = prefill.protocol;
           // 账号生效时不能把 BYOK 的第一个模型标成默认（默认以 provider_config 为准）。
           _defaultModel = _authStatus.accountActive ? null : prefill.defaultModelId;
+        }
+        // 账号未生效、实际跑在 BYOK：默认标记必须跟实际模型走，不能挂账号的 GLM。
+        final String? actual = effective.modelId;
+        if (effective.source == ModelSource.byok &&
+            actual != null &&
+            _models.contains(actual)) {
+          _defaultModel = actual;
+        }
+        if (effective.fallback &&
+            _accountSnapshot.phase == AccountPhase.success &&
+            effective.accountNote != null) {
+          _accountSnapshot = AccountSnapshot(
+            phase: AccountPhase.success,
+            message: effective.accountNote!,
+            accountLabel: _accountSnapshot.accountLabel,
+          );
         }
       });
     } on Object catch (error) {
@@ -402,10 +454,6 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final AccountDisplay account = AccountDisplay.from(
-      _authStatus,
-      fallbackModelId: _status.defaultModelId,
-    );
     return Scaffold(
       appBar: AppBar(title: const Text('模型设置')),
       body: SafeArea(
@@ -421,7 +469,15 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
               onCancel: _accountSnapshot.canCancel ? _account?.cancel : null,
             ),
             const SizedBox(height: 16),
-            _StatusCard(status: _status, engine: _engineStatus, account: account),
+            _StatusCard(status: _status, engine: _engineStatus, effective: _effective),
+            if (_effective.fallbackNotice != null) ...<Widget>[
+              const SizedBox(height: 12),
+              _ModelFallbackCard(
+                text: _effective.fallbackNotice!,
+                onSwitch: _scrollToModels,
+                onRelogin: _account?.login,
+              ),
+            ],
             const SizedBox(height: 20),
             TextField(
               controller: _baseUrl,
@@ -468,7 +524,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
               },
             ),
             const SizedBox(height: 16),
-            Text('模型 ID', style: theme.textTheme.titleSmall),
+            Text('模型 ID', key: _modelsKey, style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),
             Row(
               children: <Widget>[
@@ -695,26 +751,17 @@ class _AccountCard extends StatelessWidget {
 }
 
 class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.status, required this.engine, required this.account});
+  const _StatusCard({required this.status, required this.engine, required this.effective});
 
   final ByokStatus status;
   final EngineViewStatus engine;
-  final AccountDisplay account;
+  final EffectiveModel effective;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    // 账号生效时以账号 Provider 与 provider_config 的默认模型为准，BYOK 只作备选列表。
-    final bool accountActive = account.accountActive;
+    final bool configured = (effective.modelId ?? '').trim().isNotEmpty;
     final String models = status.modelIds.isEmpty ? '—' : status.modelIds.join('、');
-    final String? effectiveModel = accountActive ? account.defaultModelId : status.defaultModelId;
-    final String provider = accountActive
-        ? '当前使用：ZCode 账号${account.label == null ? '' : '（${account.label}）'}'
-        : '供应商：${status.providerName ?? '—'}';
-    final String title = accountActive
-        ? '模型配置：ZCode 账号生效'
-        : (status.configured ? '模型配置：已配置' : '模型配置：未配置');
-    final bool configured = accountActive || status.configured;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -729,14 +776,17 @@ class _StatusCard extends StatelessWidget {
                   color: configured ? ZmoTokens.of(context).success : theme.hintColor,
                 ),
                 const SizedBox(width: 8),
-                Text(title, style: theme.textTheme.titleSmall),
+                Text(effective.configTitle, style: theme.textTheme.titleSmall),
               ],
             ),
             const SizedBox(height: 6),
-            Text(provider, style: theme.textTheme.bodySmall),
-            Text('${accountActive ? 'BYOK 模型' : '模型'}：$models', style: theme.textTheme.bodySmall),
-            if (effectiveModel != null)
-              Text('默认：$effectiveModel', style: theme.textTheme.bodySmall),
+            Text(effective.currentLine, style: theme.textTheme.bodySmall),
+            Text(
+              '${effective.source == ModelSource.account ? 'BYOK 模型' : '模型'}：$models',
+              style: theme.textTheme.bodySmall,
+            ),
+            if (effective.modelId != null)
+              Text(effective.defaultLine, style: theme.textTheme.bodySmall),
             const SizedBox(height: 6),
             Text(
               engine.busy ? '${engine.label}…' : engine.label,
@@ -756,6 +806,54 @@ class _StatusCard extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 账号未生效（回退 BYOK）提示：本页给出切换模型与重新登录入口。
+class _ModelFallbackCard extends StatelessWidget {
+  const _ModelFallbackCard({
+    required this.text,
+    required this.onSwitch,
+    this.onRelogin,
+  });
+
+  final String text;
+  final VoidCallback onSwitch;
+  final VoidCallback? onRelogin;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Container(
+      key: const Key('model-fallback'),
+      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
+      decoration: BoxDecoration(
+        color: ZmoTokens.of(context).warningSoft,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(text, style: theme.textTheme.bodySmall),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: <Widget>[
+              TextButton(
+                key: const Key('model-switch'),
+                onPressed: onSwitch,
+                child: const Text('切换模型'),
+              ),
+              if (onRelogin != null)
+                TextButton(
+                  key: const Key('model-relogin'),
+                  onPressed: onRelogin,
+                  child: const Text('重新登录'),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

@@ -40,7 +40,10 @@ void main() {
       model.fallbackNotice,
       'ZCode 账号当前不可用（无可用套餐/未授权），已使用 BYOK · Hy4.1-flash',
     );
-    expect(model.accountNote, '账号：星辰远征客 · 当前未生效（已回退 BYOK）');
+    expect(model.accountNote, '已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）');
+    expect(model.configTitle, '模型配置：BYOK 生效');
+    expect(model.currentLine, '当前使用：BYOK · Hy4.1-flash');
+    expect(model.defaultLine, '默认：Hy4.1-flash（账号默认 GLM-5.4 未生效）');
   });
 
   test('引擎明确 registryFallback：读不到 BYOK 配置时也提示回退', () {
@@ -73,6 +76,8 @@ void main() {
     expect(model.source, ModelSource.account);
     expect(model.chipLabel, '账号 · GLM-5.4');
     expect(model.fallbackNotice, isNull);
+    expect(model.configTitle, '模型配置：ZCode 账号生效');
+    expect(model.defaultLine, '默认：GLM-5.4');
   });
 
   test('用户主动选择 BYOK：不当成账号不可用', () {

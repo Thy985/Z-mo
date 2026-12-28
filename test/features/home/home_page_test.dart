@@ -7,6 +7,7 @@ import 'package:zcode_mobile/core/theme/zmo_tokens.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/onboarding/device_check.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
+import 'package:zcode_mobile/features/session/session_repository.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
 import 'package:zcode_mobile/features/settings/appearance/appearance_controller.dart';
 import 'package:zcode_mobile/features/settings/appearance/appearance_settings.dart';
@@ -47,6 +48,8 @@ void main() {
     bool factsAvailable = true,
     String? workspacePath = '/data/user/0/com.zcode.mobile/zmo-app',
     Size size = const Size(390, 844),
+    LastModelRecord? lastModel,
+    bool settle = true,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -58,6 +61,7 @@ void main() {
     );
     final FakeSessionRepository sessionRepository = FakeSessionRepository(sessions);
     sessionRepository.sessions.addAll(storedSessions);
+    sessionRepository.lastModelValue = lastModel;
     await tester.pumpWidget(
       ZCodeApp(
         key: UniqueKey(),
@@ -67,10 +71,11 @@ void main() {
         ),
         workspaceClient: FakeWorkspaceClient(workspacePath),
         sessionRepository: sessionRepository,
+        initialLastModel: lastModel,
         appearanceController: appearanceController,
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) await tester.pumpAndSettle();
     return appearanceController;
   }
 
@@ -129,6 +134,23 @@ void main() {
     await pumpHome(tester, engine: FakeEngineBridge(EngineStatus.initial));
 
     expect(find.text('账号 · GLM-5.4'), findsOneWidget);
+  });
+
+  testWidgets('冷启动直接显示最近实际 BYOK 模型，不等重连', (WidgetTester tester) async {
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(EngineStatus.initial),
+      lastModel: const LastModelRecord(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
+    );
+
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('账号 · GLM-5.4'), findsNothing);
   });
 
   testWidgets('真实回合跑在 BYOK：首页模型行显示 BYOK 并提示账号不可用', (WidgetTester tester) async {

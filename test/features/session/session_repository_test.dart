@@ -121,6 +121,36 @@ void main() {
     expect(loaded.modelFallbackDetected, isTrue);
   });
 
+  test('没有用户消息的空会话冷启动被清掉，不显示成已完成', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    final ChatSession empty = repository.create();
+    await repository.save(empty);
+
+    final LocalSessionRepository reopened = LocalSessionRepository(store: store);
+    expect(await reopened.list(), isEmpty);
+    expect(await reopened.recent(), isEmpty);
+  });
+
+  test('全局最近实际模型持久化，冷启动直接可读', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    const LastModelRecord record = LastModelRecord(
+      providerId: 'byok-developer-amd-com-cn',
+      modelId: 'Hy4.1-flash',
+      requestedProviderId: 'account:zai-start-plan',
+      requestedModelId: 'GLM-5.4',
+      registryFallback: true,
+    );
+    await repository.saveLastModel(record);
+
+    final LocalSessionRepository reopened = LocalSessionRepository(store: store);
+    final LastModelRecord? loaded = await reopened.lastModel();
+    expect(loaded, record);
+    expect(loaded!.modelId, 'Hy4.1-flash');
+    expect(loaded.registryFallback, isTrue);
+  });
+
   test('损坏 JSON 不崩溃，按无会话处理', () async {
     final MemorySessionStore store = MemorySessionStore('{not-json');
     final LocalSessionRepository repository = LocalSessionRepository(store: store);

@@ -5,6 +5,74 @@ import 'chat_models.dart';
 import 'session_store.dart';
 import 'session_summary.dart';
 
+/// 全局最近一次真实回合的模型元数据：冷启动首帧即可展示，不必等重连。
+class LastModelRecord {
+  const LastModelRecord({
+    this.providerId,
+    this.modelId,
+    this.requestedProviderId,
+    this.requestedModelId,
+    this.registryFallback = false,
+  });
+
+  factory LastModelRecord.fromSession(ChatSession session) => LastModelRecord(
+    providerId: session.actualProviderId,
+    modelId: session.actualModelId,
+    requestedProviderId: session.requestedProviderId,
+    requestedModelId: session.requestedModelId,
+    registryFallback: session.registryFallback,
+  );
+
+  final String? providerId;
+  final String? modelId;
+  final String? requestedProviderId;
+  final String? requestedModelId;
+  final bool registryFallback;
+
+  bool get hasModel => (modelId ?? '').trim().isNotEmpty;
+
+  Map<String, Object?> toMap() => <String, Object?>{
+    if (providerId != null) 'providerId': providerId,
+    if (modelId != null) 'modelId': modelId,
+    if (requestedProviderId != null) 'requestedProviderId': requestedProviderId,
+    if (requestedModelId != null) 'requestedModelId': requestedModelId,
+    if (registryFallback) 'registryFallback': true,
+  };
+
+  static LastModelRecord? fromMap(Map<Object?, Object?> map) {
+    final LastModelRecord record = LastModelRecord(
+      providerId: map['providerId'] is String ? map['providerId']! as String : null,
+      modelId: map['modelId'] is String ? map['modelId']! as String : null,
+      requestedProviderId: map['requestedProviderId'] is String
+          ? map['requestedProviderId']! as String
+          : null,
+      requestedModelId: map['requestedModelId'] is String
+          ? map['requestedModelId']! as String
+          : null,
+      registryFallback: map['registryFallback'] == true,
+    );
+    return record.hasModel ? record : null;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is LastModelRecord &&
+      other.providerId == providerId &&
+      other.modelId == modelId &&
+      other.requestedProviderId == requestedProviderId &&
+      other.requestedModelId == requestedModelId &&
+      other.registryFallback == registryFallback;
+
+  @override
+  int get hashCode => Object.hash(
+    providerId,
+    modelId,
+    requestedProviderId,
+    requestedModelId,
+    registryFallback,
+  );
+}
+
 /// 会话列表来源；A 的首页/抽屉只读 [recent]，B1 对话页通过 [load]/[save] 读写全文。
 abstract interface class SessionRepository {
   Future<List<SessionSummary>> recent({int limit = 3});
@@ -18,6 +86,11 @@ abstract interface class SessionRepository {
   Future<void> delete(String id);
 
   ChatSession create();
+
+  /// 全局最近实际模型（冷启动首帧模型展示的唯一来源）。
+  Future<LastModelRecord?> lastModel();
+
+  Future<void> saveLastModel(LastModelRecord record);
 }
 
 /// 无持久化实现：测试/平台缺失时保持 A 的真空态，绝不放假会话。
@@ -40,6 +113,12 @@ class EmptySessionRepository implements SessionRepository {
   Future<void> delete(String id) async {}
 
   @override
+  Future<LastModelRecord?> lastModel() async => null;
+
+  @override
+  Future<void> saveLastModel(LastModelRecord record) async {}
+
+  @override
   ChatSession create() => _newSession();
 }
 
@@ -51,9 +130,24 @@ class LocalSessionRepository implements SessionRepository {
 
   final SessionStore _store;
   final List<ChatSession> _sessions = <ChatSession>[];
+  LastModelRecord? _lastModel;
   Future<void>? _loading;
   Future<void> _writeChain = Future<void>.value();
   bool _loaded = false;
+
+  @override
+  Future<LastModelRecord?> lastModel() async {
+    await _ensureLoaded();
+    return _lastModel;
+  }
+
+  @override
+  Future<void> saveLastModel(LastModelRecord record) async {
+    await _ensureLoaded();
+    if (!record.hasModel || _lastModel == record) return;
+    _lastModel = record;
+    await _persist();
+  }
 
   @override
   Future<List<SessionSummary>> recent({int limit = 3}) async {
@@ -95,6 +189,9 @@ class LocalSessionRepository implements SessionRepository {
     } else {
       _sessions.add(session.copy());
     }
+    if (session.hasObservedModel) {
+      _lastModel = LastModelRecord.fromSession(session);
+    }
     _sort();
     await _persist();
   }
@@ -127,7 +224,16 @@ class LocalSessionRepository implements SessionRepository {
             if (session != null) _sessions.add(session);
           }
         }
+        final Object? rawLast = decoded is Map ? decoded['lastModel'] : null;
+        if (rawLast is Map) {
+          _lastModel = LastModelRecord.fromMap(Map<Object?, Object?>.from(rawLast));
+        }
       }
+      // 没有用户消息、没有任何内容的空会话不留在首页/抽屉里。
+      _sessions.removeWhere(
+        (ChatSession session) =>
+            session.firstUserText == null && session.blocks.isEmpty && !session.hasObservedModel,
+      );
     } on Object {
       // 损坏/旧格式不阻塞启动，按无会话处理，下一轮保存覆盖为新格式。
       _sessions.clear();
@@ -140,6 +246,7 @@ class LocalSessionRepository implements SessionRepository {
     final String json = jsonEncode(<String, Object?>{
       'version': _schemaVersion,
       'sessions': _sessions.map((ChatSession session) => session.toMap()).toList(),
+      if (_lastModel != null) 'lastModel': _lastModel!.toMap(),
     });
     _writeChain = _writeChain.then((_) => _store.write(json));
     return _writeChain;
