@@ -13,6 +13,9 @@ class AuthAccountFactsSource implements AccountFactsSource {
   AuthStatus? _lastKnown;
 
   @override
+  Stream<AccountFacts> get changes => _backend.states.map(_facts);
+
+  @override
   Future<AccountFacts> read() async {
     final AuthStatus status;
     try {

@@ -24,8 +24,6 @@ class ChatPage extends StatefulWidget {
     required this.session,
     required this.repository,
     required this.engine,
-    this.initialText,
-    this.initialMessagePersisted = false,
     this.transportFactory,
     required this.modelStore,
     this.onOpenModel,
@@ -35,8 +33,6 @@ class ChatPage extends StatefulWidget {
   final ChatSession session;
   final SessionRepository repository;
   final EngineBridge engine;
-  final String? initialText;
-  final bool initialMessagePersisted;
   final ChatTransportFactory? transportFactory;
 
   /// app 级生效模型：页面只监听它，不再自己读账号/BYOK/会话做裁决。
@@ -57,8 +53,6 @@ class _ChatPageState extends State<ChatPage> {
     engine: widget.engine,
     repository: widget.repository,
     session: widget.session,
-    initialText: widget.initialText,
-    initialMessagePersisted: widget.initialMessagePersisted,
     transportFactory: widget.transportFactory,
   );
   late final TextEditingController _input = TextEditingController(text: widget.session.draft);

@@ -5,6 +5,7 @@ import 'package:zcode_mobile/core/model/effective_model.dart';
 import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/conversation/chat_controller.dart';
+import 'package:zcode_mobile/features/conversation/chat_transport.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
 import 'package:zcode_mobile/features/session/session_repository.dart';
 import 'package:zcode_mobile/features/session/session_store.dart';
@@ -143,7 +144,8 @@ void main() {
         .where((ChatBlock block) => block.kind == ChatBlockKind.user)
         .length;
     await controller.retry();
-    expect(result.factory.transport.retried, <String>['1:entity-1']);
+    // transport 用自己维护的 TurnCursor（rowId/entityId + 快照 revision）发 CAS 重试。
+    expect(result.factory.transport.retried, <String>['1:entity-1@3']);
     expect(controller.turnActive, isTrue, reason: '继续后回到执行中');
     expect(controller.session.blocks.length, blocks, reason: '继续不新增本地消息');
     expect(
@@ -466,7 +468,35 @@ void main() {
     controller.dispose();
   });
 
-  test('retryTurn 被 CAS 拒绝时退回重发，不报错卡死', () async {
+  test('停止→继续：staleRevision 刷新一次后成功，不退回重发', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    await controller.sendText('改个 bug');
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '改个 bug'), assistantRow(1, '半截')],
+    );
+    await controller.stop();
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedInterrupted')},
+    ]);
+    expect(controller.canRetry, isTrue);
+
+    result.factory.transport.staleOnce = true;
+    await controller.retry();
+
+    expect(result.factory.transport.resyncs, 1, reason: 'staleRevision 先刷新 snapshot');
+    expect(result.factory.transport.retryAttempts, 2, reason: '刷新后只重试一次');
+    expect(
+      result.factory.transport.retried,
+      <String>['1:entity-1@3', '1:entity-1@4'],
+      reason: '第二次必须用刷新后的 revision',
+    );
+    expect(result.factory.transport.sent, <String>['改个 bug'], reason: '成功时不退回重发');
+    expect(controller.turnActive, isTrue);
+    controller.dispose();
+  });
+
+  test('继续失败为类型化错误时按类型退回重发，不匹配字符串', () async {
     final result = await _pumpController();
     final ChatController controller = result.controller;
     result.factory.emitSnapshot(
@@ -477,12 +507,11 @@ void main() {
 
     result.factory.transport
       ..failRetry = true
-      ..retryFailure =
-          '重试被拒绝：{"status":"rejected","reasonCode":"proto.invalidPayload",'
-              '"message":"CAS commands require baseRevision and baseLogEpoch"}';
+      ..retryErrorKind = ChatTransportErrorKind.staleRevision
+      ..retryFailure = '刷新后仍然过期';
     await controller.retry();
 
-    expect(result.factory.transport.sent, <String>['改个 bug'], reason: 'CAS 失败退回重发');
+    expect(result.factory.transport.sent, <String>['改个 bug'], reason: 'stale 失败退回重发');
     expect(controller.error, isNull);
     expect(controller.turnActive, isTrue);
     controller.dispose();
@@ -583,6 +612,80 @@ void main() {
       isEmpty,
       reason: '重连不得自动重发用户消息（自动续跑只能来自服务端回放）',
     );
+    controller.dispose();
+  });
+
+  test('引擎重启重连未点继续：发送次数为 0，只恢复订阅与快照', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    await controller.sendText('写个函数');
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '写个函数'), assistantRow(1, '一半')],
+      phase: 'running',
+    );
+    expect(result.factory.transport.sent, <String>['写个函数']);
+    result.factory.transport.sent.clear();
+
+    result.engine.emit(const EngineStatus(state: EngineState.stopped));
+    await Future<void>.delayed(Duration.zero);
+    result.engine.emit(const EngineStatus(state: EngineState.ready));
+    await controller.reconnect();
+    await Future<void>.delayed(Duration.zero);
+    expect(result.factory.connects, greaterThanOrEqualTo(1));
+    expect(
+      result.factory.transport.sent,
+      isEmpty,
+      reason: '已发出的意图不得在引擎重启/重连时自动续跑',
+    );
+    expect(controller.session.runState, SessionRunState.interrupted);
+    expect(controller.canRetry, isTrue, reason: '回合中断后必须由用户点「继续」');
+    controller.dispose();
+  });
+
+  test('0.9s 强杀：冷启动只重发同一 attempt 一次，重连后不再发', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    final FakeEngineBridge engine = FakeEngineBridge(const EngineStatus(state: EngineState.ready));
+    // 首页发送后 0.9s 内被杀：用户消息 + 「从未发出」的意图都已落盘。
+    final ChatSession created = repository.create()
+      ..blocks.add(
+        ChatBlock(
+          id: 'local-user-1',
+          kind: ChatBlockKind.user,
+          text: '修个 bug',
+          status: ChatBlockStatus.complete,
+        ),
+      )
+      ..runState = SessionRunState.running
+      ..pendingInitialSend = const TurnIntent(attemptId: 'att_1', text: '修个 bug');
+    await repository.save(created);
+
+    // 冷启动重新解析同一份快照：running 必须回落为 interrupted。
+    final ChatSession loaded = (await LocalSessionRepository(store: store).load(created.id))!;
+    expect(loaded.runState, SessionRunState.interrupted);
+    expect(loaded.pendingInitialSend!.neverSent, isTrue);
+
+    final FakeChatTransportFactory factory = FakeChatTransportFactory();
+    final ChatController controller = ChatController(
+      engine: engine,
+      repository: repository,
+      session: loaded,
+      transportFactory: factory,
+    );
+    await controller.initialize();
+    expect(factory.transport.sent, <String>['修个 bug'], reason: '从未发出的同一 attempt 重发一次');
+    await controller.flushSaves();
+
+    final ChatSession persisted = (await LocalSessionRepository(store: store).load(created.id))!;
+    expect(persisted.pendingInitialSend!.dispatched, isTrue, reason: '发出后必须落盘 dispatched');
+
+    factory.transport.sent.clear();
+    engine.emit(const EngineStatus(state: EngineState.stopped));
+    await Future<void>.delayed(Duration.zero);
+    engine.emit(const EngineStatus(state: EngineState.ready));
+    await controller.reconnect();
+    await Future<void>.delayed(Duration.zero);
+    expect(factory.transport.sent, isEmpty, reason: '同一 attempt 只重发一次');
     controller.dispose();
   });
 

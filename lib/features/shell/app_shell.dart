@@ -130,6 +130,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _autoStartOnResume() async {
+    // 回到前台补齐账号/BYOK 通道：仍只触发同一个 refresh。
+    unawaited(_models.refresh());
     final EngineStatus current = await _engine.refresh();
     final bool canAutoStart =
         current.state == EngineState.prepared ||
@@ -190,6 +192,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     session.updateTitleFromFirstUser();
     session.draft = '';
     session.runState = SessionRunState.running;
+    session.pendingInitialSend = TurnIntent(
+      attemptId: 'att_${now.microsecondsSinceEpoch}',
+      text: text,
+    );
     session.updatedAt = now;
     session.refreshPreview();
     await _sessions.save(session);
@@ -201,8 +207,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           session: session,
           repository: _sessions,
           engine: _engine,
-          initialText: text,
-          initialMessagePersisted: true,
           modelStore: _models,
           onOpenModel: _openModel,
           onRelogin: _openModel,

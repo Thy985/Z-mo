@@ -38,9 +38,10 @@ class EffectiveModelStore extends ChangeNotifier {
   AccountFacts? _accountFacts;
   RegistryFacts? _registryFacts;
   StreamSubscription<EngineStatus>? _engineSub;
+  StreamSubscription<AccountFacts>? _accountSub;
   StreamSubscription<ModelObservation?>? _observationSub;
   Future<void>? _inflight;
-  bool _queued = false;
+  int _generation = 0;
   bool _started = false;
   bool _disposed = false;
 
@@ -53,27 +54,35 @@ class EffectiveModelStore extends ChangeNotifier {
     _engineSub = engine?.statusStream.listen((EngineStatus status) {
       if (status.state == EngineState.ready) unawaited(refresh());
     });
+    // 登录/登出事件同样只走 refresh，页面不需要自己读账号通道。
+    _accountSub = account?.changes.listen((AccountFacts facts) {
+      _accountFacts = facts;
+      unawaited(refresh());
+    });
     _observationSub = observations.observations.listen((_) => unawaited(refresh()));
     unawaited(refresh());
   }
 
   /// 唯一刷新入口：读取账号事实、registry 事实与持久化观测后重新裁决。
+  ///
+  /// 刷新期间又有订阅事件到达时，会丢弃过期一轮的结果并继续重跑，
+  /// 保证 await 返回时一定是最新事实的裁决值（避免旧读取覆盖新登录态）。
   Future<void> refresh() {
     if (_disposed) return Future<void>.value();
-    final Future<void>? inflight = _inflight;
-    if (inflight != null) {
-      _queued = true;
-      return inflight;
-    }
-    final Future<void> run = _refresh();
-    _inflight = run;
-    return run.whenComplete(() {
-      _inflight = null;
-      if (_queued && !_disposed) {
-        _queued = false;
-        unawaited(refresh());
+    _generation += 1;
+    return _inflight ??= _drain();
+  }
+
+  Future<void> _drain() async {
+    try {
+      while (!_disposed) {
+        final int generation = _generation;
+        await _refresh();
+        if (generation == _generation) break;
       }
-    });
+    } finally {
+      _inflight = null;
+    }
   }
 
   Future<void> _refresh() async {
@@ -134,6 +143,7 @@ class EffectiveModelStore extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     unawaited(_engineSub?.cancel());
+    unawaited(_accountSub?.cancel());
     unawaited(_observationSub?.cancel());
     super.dispose();
   }

@@ -28,6 +28,8 @@ class FakeChatTransportFactory implements ChatTransportFactory {
   }
 
   void emit(Map<String, Object?> payload) {
+    // 与真实传输同一解析链：帧先喂给 TurnCursor，再交给 controller。
+    transport.cursor.observe(payload);
     _onFrame(
       ConversationFrame(
         topic: 'conversation/$engineSessionId',
@@ -72,13 +74,21 @@ class FakeChatTransport implements ChatTransport {
   @override
   String engineSessionId = 'sess_engine_test';
 
+  /// 与真实传输同源的游标：snapshot/deltas 解析后供 retry 使用。
+  final TurnCursor cursor = TurnCursor();
   final List<String> sent = <String>[];
   final List<String> resolved = <String>[];
+
+  /// 每次 retry 实际发出的 `rowId:entityId@revision`。
   final List<String> retried = <String>[];
   int stops = 0;
+  int retryAttempts = 0;
+  int resyncs = 0;
   bool failSend = false;
   bool failRetry = false;
-  String retryFailure = '重试被拒绝：proto.invalidPayload';
+  bool staleOnce = false;
+  ChatTransportErrorKind retryErrorKind = ChatTransportErrorKind.staleRevision;
+  String retryFailure = '重试被拒绝：proto.staleRevision';
   Completer<void>? resolveGate;
 
   @override
@@ -93,9 +103,31 @@ class FakeChatTransport implements ChatTransport {
   }
 
   @override
-  Future<void> retry({required int rowId, required String entityId}) async {
-    if (failRetry) throw ChatTransportException(retryFailure);
-    retried.add('$rowId:$entityId');
+  Future<void> retry() async {
+    if (failRetry) throw ChatTransportException(retryFailure, kind: retryErrorKind);
+    await sendRetryWithCursor(
+      cursor: cursor,
+      resync: () async {
+        resyncs += 1;
+        // 重新订阅后的新快照：revision/logEpoch 前移，目标行保持。
+        final int revision = (cursor.revision ?? 0) + 1;
+        cursor.observe(<String, Object?>{
+          'kind': 'snapshot',
+          'snapshot': <String, Object?>{
+            'revision': revision,
+            'logEpoch': 'epoch-$revision',
+          },
+        });
+      },
+      send: (int revision, String epoch) async {
+        retryAttempts += 1;
+        retried.add('${cursor.rowId}:${cursor.entityId}@$revision');
+        if (staleOnce && retryAttempts == 1) {
+          return <String, Object?>{'status': 'rejected', 'reasonCode': 'proto.staleRevision'};
+        }
+        return <String, Object?>{'status': 'accepted'};
+      },
+    );
   }
 
   @override

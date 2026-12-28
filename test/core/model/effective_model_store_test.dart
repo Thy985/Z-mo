@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -11,6 +12,27 @@ import 'package:zcode_mobile/features/session/session_store.dart';
 import 'package:zcode_mobile/features/settings/model_facts.dart';
 
 import '../../support/fakes.dart';
+
+/// 账号事实端口替身：用事件流验证「订阅账号状态 → 只触发 refresh」。
+class _AccountSource implements AccountFactsSource {
+  AccountFacts facts = const AccountFacts();
+  final StreamController<AccountFacts> _events = StreamController<AccountFacts>.broadcast();
+  int reads = 0;
+
+  @override
+  Stream<AccountFacts> get changes => _events.stream;
+
+  @override
+  Future<AccountFacts> read() async {
+    reads += 1;
+    return facts;
+  }
+
+  void emit(AccountFacts next) {
+    facts = next;
+    _events.add(next);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -169,6 +191,48 @@ void main() {
     expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
     expect(store.value.chipLabel, isNot('账号 · Hy4.1-flash'));
     expect(store.value.fallback, isTrue, reason: 'v1 缺字段不得默认 fallback=false');
+  });
+
+  test('账号状态事件只触发 refresh：登录后无需页面重读也补上回退提示', () async {
+    final _AccountSource account = _AccountSource();
+    final LocalSessionRepository repository = LocalSessionRepository(
+      store: MemorySessionStore(),
+    );
+    await repository.saveModelObservation(
+      const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
+    );
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: repository,
+      account: account,
+      registry: ByokRegistryFactsSource(),
+    );
+    addTearDown(store.dispose);
+    store.start();
+    await store.refresh();
+    expect(store.value.fallback, isFalse, reason: '未登录时不提示账号失效');
+
+    // 登录成功事件到达：store 自行 refresh 成「已登录但账号未生效」。
+    account.emit(
+      const AccountFacts(
+        signedIn: true,
+        label: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    await store.refresh();
+    expect(store.value.fallback, isTrue);
+    expect(store.value.accountSignedIn, isTrue);
+    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(account.reads, greaterThanOrEqualTo(2));
   });
 
   test('seed 只服务首帧，refresh 覆盖为账号裁决结果', () async {

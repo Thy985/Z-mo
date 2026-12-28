@@ -23,8 +23,6 @@ class ChatController extends ChangeNotifier {
     required this.repository,
     required this.session,
     ChatTransportFactory? transportFactory,
-    this.initialText,
-    this.initialMessagePersisted = false,
     this.stopTimeout = const Duration(seconds: 3),
   }) : _factory = transportFactory ?? const L2ChatTransportFactory();
 
@@ -32,10 +30,6 @@ class ChatController extends ChangeNotifier {
   final SessionRepository repository;
   final ChatSession session;
   final ChatTransportFactory _factory;
-  final String? initialText;
-
-  /// 首条用户消息已由调用方先行落盘（发送即创建可恢复回合），这里只发不重复加气泡。
-  final bool initialMessagePersisted;
 
   /// 手动停止后等引擎终态帧的上限；超时立即回落中断，避免「正在停止」永久卡住。
   final Duration stopTimeout;
@@ -56,8 +50,6 @@ class ChatController extends ChangeNotifier {
   bool _connectWhenReady = false;
   String? _optimisticUserId;
   bool _awaitingTurn = false;
-  int? _retryRowId;
-  String? _retryEntityId;
 
   /// 引擎 control.phase 的最近一次权威值；未知时按「可能活跃」处理。
   String? _enginePhase;
@@ -144,8 +136,6 @@ class ChatController extends ChangeNotifier {
             block.rowId = null;
             block.entityId = null;
           }
-          _retryRowId = null;
-          _retryEntityId = null;
           // 旧引擎会话的模型元数据只属于那个回合，不再代表任何全局事实。
           session.turnModel = const TurnModel();
         }
@@ -158,19 +148,41 @@ class ChatController extends ChangeNotifier {
       // 引擎已经回来：清掉上一轮停止/断连留下的运输层提示，按真实快照展示。
       _clearTransportNotice();
       _notify();
-      final String? text = initialText?.trim();
-      if (text != null && text.isNotEmpty && !sending && !_awaitingTurn) {
-        if (initialMessagePersisted) {
-          await _submit(text, addOptimistic: false, restartPersisted: true);
-        } else if (session.blocks.isEmpty) {
-          await sendText(text);
-        }
-      }
+      // 连接本身永不发送消息：只恢复订阅与快照；唯一例外是持久化里「从未发出」的
+      // 同一 attempt（0.9s 强杀场景），重发一次后即标记 dispatched，后续重连不再发。
+      await _resumePendingSend();
     } on Object catch (failure) {
       connection = ChatConnectionState.failed;
       error = '连接引擎失败：$failure';
       _notify();
     }
+  }
+
+  /// 只对「从未发出」的同一 attempt 重发一次；已发出的意图绝不自动重放。
+  Future<void> _resumePendingSend() async {
+    final TurnIntent? intent = session.pendingInitialSend;
+    if (intent == null || !intent.neverSent) return;
+    if (sending || _awaitingTurn) return;
+    final ChatTransport? transport = _transport;
+    if (transport == null) return;
+    sending = true;
+    _notify();
+    try {
+      await transport.sendText(intent.text);
+      sending = false;
+      _awaitingTurn = true;
+      session.pendingInitialSend = intent.markDispatched();
+      _scheduleSave();
+      unawaited(_saveNow());
+    } on Object catch (failure) {
+      sending = false;
+      _awaitingTurn = false;
+      session.runState = SessionRunState.failed;
+      session.lastError = '发送失败：$failure';
+      error = session.lastError;
+      unawaited(_saveNow());
+    }
+    _notify();
   }
 
   Future<void> reconnect() async {
@@ -203,11 +215,7 @@ class ChatController extends ChangeNotifier {
 
   Future<void> sendText(String raw) => _submit(raw.trim(), addOptimistic: true);
 
-  Future<void> _submit(
-    String text, {
-    required bool addOptimistic,
-    bool restartPersisted = false,
-  }) async {
+  Future<void> _submit(String text, {required bool addOptimistic}) async {
     if (text.isEmpty) return;
     if (engine.status.state != EngineState.ready) {
       error = '引擎未就绪，无法发送';
@@ -219,7 +227,7 @@ class ChatController extends ChangeNotifier {
       _notify();
       return;
     }
-    if (sending || _awaitingTurn || (!restartPersisted && session.runState == SessionRunState.running)) {
+    if (sending || _awaitingTurn || session.runState == SessionRunState.running) {
       return;
     }
     final DateTime now = DateTime.now();
@@ -248,6 +256,12 @@ class ChatController extends ChangeNotifier {
     error = null;
     // 新回合开始，上一次的失败/中断提示不再挂在输入区。
     session.lastError = null;
+    // 发送前先持久化「从未发出」的意图：0.9s 强杀后只允许同一 attempt 重发一次。
+    final TurnIntent intent = TurnIntent(
+      attemptId: 'att_${now.microsecondsSinceEpoch}',
+      text: text,
+    );
+    session.pendingInitialSend = intent;
     _notify();
     _scheduleSave();
     unawaited(_saveNow());
@@ -256,6 +270,8 @@ class ChatController extends ChangeNotifier {
       sending = false;
       _awaitingTurn = true;
       error = null;
+      session.pendingInitialSend = intent.markDispatched();
+      _scheduleSave();
     } on Object catch (failure) {
       sending = false;
       _awaitingTurn = false;
@@ -308,30 +324,24 @@ class ChatController extends ChangeNotifier {
       return;
     }
     final String? text = _lastUserText();
-    final int? rowId = _retryRowId;
-    final String? entityId = _retryEntityId;
     retrying = true;
     error = null;
     session.lastError = null;
     _notify();
     try {
-      if (rowId != null && entityId != null) {
-        try {
-          await _transport!.retry(rowId: rowId, entityId: entityId);
-          _awaitingTurn = true;
-          return;
-        } on Object catch (failure) {
-          // CAS 信封不合法（旧会话/快照未对齐）时不能死磕：退回重发上一条用户消息。
-          if (text == null || !_isCasRejection('$failure')) rethrow;
-          _retryRowId = null;
-          _retryEntityId = null;
-        }
-      }
-      if (text == null) {
-        error = '没有可继续的回合';
+      try {
+        // transport 自己持有 TurnCursor；staleRevision 已在传输层刷新后重试一次。
+        await _transport!.retry();
+        _awaitingTurn = true;
         return;
+      } on ChatTransportException catch (failure) {
+        // 只按类型降级：没有游标或快照已过期，退回重发上一条用户消息。
+        final bool fallback =
+            failure.kind == ChatTransportErrorKind.cursorUnavailable ||
+            failure.kind == ChatTransportErrorKind.staleRevision;
+        if (text == null || !fallback) rethrow;
       }
-      // 没有可重试的行，或 retryTurn 被 CAS 拒绝：重发该用户消息，不新增气泡。
+      // 没有可重试的行，或 CAS 已失效：重发该用户消息，不新增气泡。
       retrying = false;
       _notify();
       await _submit(text, addOptimistic: false);
@@ -341,14 +351,6 @@ class ChatController extends ChangeNotifier {
       retrying = false;
       _notify();
     }
-  }
-
-  static bool _isCasRejection(String message) {
-    final String lower = message.toLowerCase();
-    return lower.contains('invalidpayload') ||
-        lower.contains('baserevision') ||
-        lower.contains('baselogepoch') ||
-        lower.contains('cas ');
   }
 
   String? _lastUserText() {
@@ -589,8 +591,6 @@ class ChatController extends ChangeNotifier {
             (ChatBlock block) =>
                 block.rowId != null && block.rowId! >= from && block.kind != ChatBlockKind.summary,
           );
-          _retryRowId = null;
-          _retryEntityId = null;
         }
       case 'state.updated':
         final Object? patch = delta['patch'];
@@ -660,7 +660,6 @@ class ChatController extends ChangeNotifier {
             ..turnId = turnId
             ..text = text;
         }
-        _observeRetryTarget(row);
         _observeRequestedModel(row);
         session.updateTitleFromFirstUser();
       case 'assistantText':
@@ -683,7 +682,6 @@ class ChatController extends ChangeNotifier {
             }
           }
         }
-        _observeRetryTarget(row);
       case 'reasoning':
         final String state = '${row['state'] ?? 'complete'}';
         final ChatBlock block = _upsertEngineBlock(
@@ -720,7 +718,6 @@ class ChatController extends ChangeNotifier {
           session.pendingApprovals = pendingApprovalCount;
         }
         _awaitingTurn = false;
-        _observeRetryTarget(row);
       case 'turnHeader':
         final String state = '${row['state'] ?? ''}';
         final String? finishedTurnId = turnId;
@@ -873,24 +870,6 @@ class ChatController extends ChangeNotifier {
       ..title = title ?? block.title;
     if (text.isNotEmpty || block.text.isEmpty) block.text = text;
     return block;
-  }
-
-  void _observeRetryTarget(Map<String, Object?> row) {
-    final Object? actions = row['actions'];
-    final bool canRetry = actions is Map && actions['canRetry'] == true;
-    final Object? entityId = row['entityId'];
-    final Object? rowId = row['rowId'];
-    if (canRetry && entityId is String && rowId is num) {
-      _retryEntityId = entityId;
-      _retryRowId = rowId.toInt();
-    } else if (_retryRowId == null &&
-        '${row['kind']}' == 'assistantText' &&
-        entityId is String &&
-        rowId is num) {
-      // 老版本行可能没有 actions；仍允许对最后一条助手消息发起重试。
-      _retryEntityId = entityId;
-      _retryRowId = rowId.toInt();
-    }
   }
 
   void _addSummary(String? turnId, Map<String, Object?> row) {

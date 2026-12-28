@@ -30,8 +30,6 @@ _pumpChat(
   ModelObservation? observation,
   VoidCallback? onOpenModel,
   VoidCallback? onRelogin,
-  String? initialText,
-  bool initialMessagePersisted = false,
   bool settle = true,
 }) async {
   tester.view.physicalSize = size;
@@ -68,8 +66,6 @@ _pumpChat(
         engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
         transportFactory: factory,
         modelStore: modelStore,
-        initialText: initialText,
-        initialMessagePersisted: initialMessagePersisted,
         onOpenModel: onOpenModel,
         onRelogin: onRelogin,
       ),
@@ -291,8 +287,6 @@ void main() {
   testWidgets('发送即落盘的首条用户消息只显示一次，连接后发出', (WidgetTester tester) async {
     final result = await _pumpChat(
       tester,
-      initialText: '修个 bug',
-      initialMessagePersisted: true,
       prepare: (ChatSession session) {
         session.blocks.add(
           ChatBlock(
@@ -304,6 +298,10 @@ void main() {
           ),
         );
         session.runState = SessionRunState.running;
+        session.pendingInitialSend = const TurnIntent(
+          attemptId: 'att_1',
+          text: '修个 bug',
+        );
       },
     );
 

@@ -13,7 +13,8 @@ abstract interface class ChatTransport {
 
   Future<void> stop();
 
-  Future<void> retry({required int rowId, required String entityId});
+  /// 用 transport 持有的 [TurnCursor] 继续上一回合（CAS 依据不再由页面拼）。
+  Future<void> retry();
 
   Future<void> resolveInteraction({required String interactionId, required String optionId});
 
@@ -28,10 +29,28 @@ abstract interface class ChatTransportFactory {
   });
 }
 
+/// 传输层错误类型：controller 只认类型，不再匹配错误字符串。
+enum ChatTransportErrorKind {
+  /// 快照还没同步（缺 revision/logEpoch 或 retry 目标）。
+  cursorUnavailable,
+
+  /// CAS 过期：刷新 snapshot 后重试一次仍失败。
+  staleRevision,
+
+  /// 引擎明确拒绝（非 CAS 过期）。
+  rejected,
+
+  /// 创建会话被拒绝。
+  createRejected,
+}
+
 class ChatTransportException implements Exception {
-  ChatTransportException(this.message);
+  ChatTransportException(this.message, {this.kind = ChatTransportErrorKind.rejected});
 
   final String message;
+  final ChatTransportErrorKind kind;
+
+  bool get isStale => kind == ChatTransportErrorKind.staleRevision;
 
   @override
   String toString() => message;
@@ -53,14 +72,14 @@ class L2ChatTransportFactory implements ChatTransportFactory {
   }) async {
     final EngineConnection connection = await (connectionClient ?? const EngineConnectionClient())
         .fetch();
-    final ConversationRevisionTracker tracker = ConversationRevisionTracker();
+    final TurnCursor cursor = TurnCursor();
     final L2RpcClient client = L2RpcClient(
       host: connection.host,
       port: connection.port,
       token: connection.token,
       onLog: onLog,
       onFrame: (ConversationFrame frame) {
-        tracker.observe(frame.payload);
+        cursor.observe(frame.payload);
         onFrame(frame);
       },
       onClosed: onClosed,
@@ -92,7 +111,10 @@ class L2ChatTransportFactory implements ChatTransportFactory {
           envelope: client.createSessionEnvelope(sessionId: fresh, workspace: workspace),
         );
         if (!_acceptedCreate(retryAck)) {
-          throw ChatTransportException('创建会话被引擎拒绝：${_ackReason(retryAck)}');
+          throw ChatTransportException(
+            '创建会话被引擎拒绝：${_ackReason(retryAck)}',
+            kind: ChatTransportErrorKind.createRejected,
+          );
         }
         sessionId = fresh;
       }
@@ -101,7 +123,7 @@ class L2ChatTransportFactory implements ChatTransportFactory {
         client: client,
         workspace: workspace,
         sessionId: sessionId,
-        tracker: tracker,
+        cursor: cursor,
         onLog: onLog,
         resync: () => client.subscribeConversation(
           workspace: workspace,
@@ -139,7 +161,7 @@ class _L2ChatTransport implements ChatTransport {
     required this.client,
     required this.workspace,
     required this.sessionId,
-    required this.tracker,
+    required this.cursor,
     this.onLog,
     this.resync,
   });
@@ -148,7 +170,9 @@ class _L2ChatTransport implements ChatTransport {
   final WorkspaceProject workspace;
   String sessionId;
   final void Function(String line)? onLog;
-  final ConversationRevisionTracker tracker;
+
+  /// transport 自己持有回合游标：rowId/entityId/revision/logEpoch 只在这里维护。
+  final TurnCursor cursor;
 
   /// 重新订阅会话以刷新 snapshot 的 revision/logEpoch（CAS 过期时使用）。
   final Future<void> Function()? resync;
@@ -173,9 +197,17 @@ class _L2ChatTransport implements ChatTransport {
   }
 
   @override
-  Future<void> retry({required int rowId, required String entityId}) async {
-    await sendRetryWithCasRefresh(
-      tracker: tracker,
+  Future<void> retry() async {
+    final int? rowId = cursor.rowId;
+    final String? entityId = cursor.entityId;
+    if (rowId == null || entityId == null) {
+      throw ChatTransportException(
+        '没有可继续的回合',
+        kind: ChatTransportErrorKind.cursorUnavailable,
+      );
+    }
+    await sendRetryWithCursor(
+      cursor: cursor,
       resync: resync,
       send: (int revision, String epoch) => client.sendCommand(
         workspace: workspace,
@@ -219,21 +251,60 @@ class _L2ChatTransport implements ChatTransport {
   Future<void> close() => client.close();
 }
 
-/// 从 snapshot 帧维护 revision/logEpoch，供 retryTurn 的 CAS 信封使用。
+/// 回合游标：从 snapshot / deltas 维护 retry 目标与 CAS 依据（revision + logEpoch）。
 ///
 /// 官方 schema：`baseRevision` 是 number，`baseLogEpoch` 是 **string**（log 代际），
 /// 两者必须同时携带，不能把 logEpoch 当数字读、也不能省略。
-class ConversationRevisionTracker {
+class TurnCursor {
+  int? rowId;
+  String? entityId;
   int? revision;
   String? logEpoch;
 
-  bool get ready => revision != null && logEpoch != null;
+  bool get hasTarget => rowId != null && entityId != null;
 
+  bool get ready => hasTarget && revision != null && logEpoch != null;
+
+  /// 统一入口：snapshot 与 deltas 都在这里解析，transport 之外不再拼 CAS 字段。
   void observe(Map<String, Object?> payload) {
     final String kind = '${payload['kind'] ?? ''}';
-    if (kind != 'snapshot') return;
-    final Object? snapshot = payload['snapshot'];
-    if (snapshot is! Map) return;
+    if (kind == 'snapshot') {
+      final Object? snapshot = payload['snapshot'];
+      if (snapshot is! Map) return;
+      _observeRevision(snapshot);
+      final Object? rows = snapshot['rows'];
+      final Object? window = rows is Map ? rows['window'] : null;
+      if (window is List) {
+        for (final Object? item in window) {
+          if (item is Map) _observeRow(Map<String, Object?>.from(item));
+        }
+      }
+      return;
+    }
+    if (kind == 'deltas') {
+      final Object? deltas = payload['deltas'];
+      if (deltas is! List) return;
+      for (final Object? item in deltas) {
+        if (item is! Map) continue;
+        final Map<String, Object?> delta = Map<String, Object?>.from(item);
+        final String op = '${delta['op'] ?? ''}';
+        if (op == 'row.appended' || op == 'row.upserted') {
+          final Object? row = delta['row'];
+          if (row is Map) _observeRow(Map<String, Object?>.from(row));
+        } else if (op == 'row.removed') {
+          final int? from = delta['fromRowId'] is num
+              ? (delta['fromRowId']! as num).toInt()
+              : null;
+          if (from != null && rowId != null && rowId! >= from) {
+            rowId = null;
+            entityId = null;
+          }
+        }
+      }
+    }
+  }
+
+  void _observeRevision(Map<Object?, Object?> snapshot) {
     final Object? nextRevision = snapshot['revision'];
     if (nextRevision is num) revision = nextRevision.toInt();
     final Object? nextLogEpoch = snapshot['logEpoch'];
@@ -242,6 +313,19 @@ class ConversationRevisionTracker {
     } else if (nextLogEpoch is num) {
       // 旧快照可能给数字；官方现网是字符串，统一转成字符串发送。
       logEpoch = '$nextLogEpoch';
+    }
+  }
+
+  void _observeRow(Map<String, Object?> row) {
+    final int? nextRowId = row['rowId'] is num ? (row['rowId']! as num).toInt() : null;
+    final Object? rawEntity = row['entityId'];
+    if (nextRowId == null || rawEntity is! String || rawEntity.trim().isEmpty) return;
+    final Object? actions = row['actions'];
+    final bool canRetry = actions is Map && actions['canRetry'] == true;
+    final String kind = '${row['kind'] ?? ''}';
+    if (canRetry || kind == 'assistantText') {
+      rowId = nextRowId;
+      entityId = rawEntity.trim();
     }
   }
 }
@@ -269,18 +353,28 @@ Map<String, Object?> buildRetryEnvelope({
 };
 
 /// 发送 CAS 重试；遇到 `proto.staleRevision` 时先刷新 snapshot 再自动重试一次。
-Future<void> sendRetryWithCasRefresh({
-  required ConversationRevisionTracker tracker,
+///
+/// 刷新后仍过期（或无法拿到新 revision/logEpoch）抛类型化
+/// [ChatTransportErrorKind.staleRevision]，由 controller 决定退回重发。
+Future<void> sendRetryWithCursor({
+  required TurnCursor cursor,
   required Future<Map<String, Object?>> Function(int revision, String logEpoch) send,
   Future<void> Function()? resync,
 }) async {
+  if (!cursor.ready) {
+    throw ChatTransportException(
+      '会话快照尚未同步，稍后再试',
+      kind: ChatTransportErrorKind.cursorUnavailable,
+    );
+  }
   for (int attempt = 0; attempt < 2; attempt++) {
-    final int? revision = tracker.revision;
-    final String? epoch = tracker.logEpoch;
-    // 官方 schema：retryTurn 属 ROW_TARGETING_COMMANDS，CAS 信封必须同时带
-    // baseRevision（number）与 baseLogEpoch（string），缺一即 proto.invalidPayload。
+    final int? revision = cursor.revision;
+    final String? epoch = cursor.logEpoch;
     if (revision == null || epoch == null) {
-      throw ChatTransportException('会话快照尚未同步，稍后再试');
+      throw ChatTransportException(
+        '会话快照尚未同步，稍后再试',
+        kind: ChatTransportErrorKind.cursorUnavailable,
+      );
     }
     final Map<String, Object?> ack = await send(revision, epoch);
     final String status = '${ack['status'] ?? ''}'.toLowerCase();
@@ -289,16 +383,31 @@ Future<void> sendRetryWithCasRefresh({
     if (accepted) return;
 
     final String reason = ackReason(ack);
-    final bool stale = reason.toLowerCase().contains('stalerevision');
+    final bool stale = _isStaleRevision(ack, reason);
     if (stale && attempt == 0 && resync != null) {
       await resync();
       // 只有拿到新的 revision/logEpoch 才允许重试一次；否则保持失败，避免死循环。
-      if (tracker.ready && (tracker.revision != revision || tracker.logEpoch != epoch)) {
+      if (cursor.ready && (cursor.revision != revision || cursor.logEpoch != epoch)) {
         continue;
       }
     }
-    throw ChatTransportException('重试被拒绝：$reason');
+    throw ChatTransportException(
+      '重试被拒绝：$reason',
+      kind: stale ? ChatTransportErrorKind.staleRevision : ChatTransportErrorKind.rejected,
+    );
   }
+}
+
+/// 只在协议层解析 reasonCode；UI/controller 不再匹配字符串。
+bool _isStaleRevision(Map<String, Object?> ack, String reason) {
+  final String code = '${ack['reasonCode'] ?? ''}'.toLowerCase();
+  if (code == 'proto.stalerevision' || code.endsWith('stalerevision')) return true;
+  final Object? error = ack['error'];
+  if (error is Map) {
+    final String errorCode = '${error['code'] ?? ''}'.toLowerCase();
+    if (errorCode == 'proto.stalerevision' || errorCode.endsWith('stalerevision')) return true;
+  }
+  return reason.toLowerCase().contains('stalerevision');
 }
 
 /// 从 ack 中提取 reasonCode/错误信息（供重试与错误提示复用）。

@@ -59,6 +59,9 @@ class RegistryFacts {
 /// 账号事实读取端口（settings 层实现）。
 abstract interface class AccountFactsSource {
   Future<AccountFacts> read();
+
+  /// 账号登录/登出等状态事件；store 只借它触发同一个 refresh。
+  Stream<AccountFacts> get changes;
 }
 
 /// registry 事实读取端口（settings 层实现）。
