@@ -3,79 +3,88 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Z-mo 设计基线 v1.6 · Tokens / 组件 / 页面稿</title>
+<title>Z-mo 设计基线 v2.0 · 石墨纸工作站</title>
 <style>
 :root{
-  --paper:#F6F5F1; --card:#FFFFFF; --ink:#15171B; --ink-2:#4E555F; --ink-3:#7B828C;
-  --rule:#DDDAD1; --rule-2:#C8C4B8; --accent:#2F55D4; --accent-soft:#EBEFFC;
-  --ok:#147F44; --ok-bg:#E6F4EC; --warn:#97600B; --warn-bg:#FBF0DA; --danger:#C02A2A; --danger-bg:#FBEAE9;
-  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --paper:#F1EEE7; --paper-2:#E6E2D7; --card:#FAF8F3; --card-2:#EFEBE1;
+  --ink:#191813; --ink-2:#4C473D; --ink-3:#6B6558;
+  --rule:#D7D1C3; --rule-2:#BCB5A3; --accent:#B4531A; --accent-2:#8F3F12; --accent-soft:#F2E2D3;
+  --ok:#1E6B45; --ok-bg:#E1EDE3; --warn:#7A5410; --warn-bg:#F3E9D1; --danger:#A32A21; --danger-bg:#F5E2DD;
+  --add:#1F6B5E; --del:#A34A32;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --r:8px;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.6 system-ui,-apple-system,"Noto Sans SC","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
-a{color:var(--accent);text-decoration:none}
+body{margin:0;background:var(--paper);color:var(--ink);font:14.5px/1.62 "HarmonyOS Sans SC","MiSans",system-ui,-apple-system,"Noto Sans SC","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--ink-2);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--rule-2)}
+a:hover{color:var(--ink)}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .wrap{max-width:1240px;margin:0 auto;padding:0 28px 80px}
-header.top{border-bottom:1px solid var(--rule);background:linear-gradient(180deg,rgba(47,85,212,.06),transparent)}
+header.top{border-bottom:1px solid var(--rule);background:var(--paper)}
 .top-in{max-width:1240px;margin:0 auto;padding:34px 28px 26px;display:flex;justify-content:space-between;gap:24px;align-items:flex-start;flex-wrap:wrap}
 .brand{display:flex;gap:12px;align-items:center}
-.mark{width:44px;height:44px;border-radius:14px;background:linear-gradient(150deg,#2F55D4,#203CA8);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;letter-spacing:-.04em}
-h1{font-size:26px;line-height:1.25;margin:0;letter-spacing:-.02em}
+.mark{width:44px;height:44px;border-radius:8px;border:1px solid var(--rule-2);background:var(--card);color:var(--ink);display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.mark svg{width:26px;height:26px;fill:currentColor}
+h1{font-size:27px;line-height:1.2;margin:0;letter-spacing:-.03em;font-weight:750}
+h1 .d{color:var(--accent)}
 .sub{color:var(--ink-2);font-size:13px;margin-top:4px}
-.meta{font:12px/1.7 var(--mono);color:var(--ink-3);text-align:right}
-nav.toc{position:sticky;top:0;z-index:10;background:rgba(246,245,241,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--rule)}
-.toc-in{max-width:1240px;margin:0 auto;padding:10px 28px;display:flex;gap:18px;flex-wrap:wrap;font-size:13px}
-.toc a{color:var(--ink-2)}
-.toc a:hover{color:var(--accent)}
+.meta{font:11.5px/1.8 var(--mono);color:var(--ink-3);text-align:right}
+nav.toc{position:sticky;top:0;z-index:10;background:var(--paper);border-bottom:1px solid var(--rule)}
+.toc-in{max-width:1240px;margin:0 auto;padding:10px 28px;display:flex;gap:18px;flex-wrap:wrap;font-size:12.5px}
+.toc a{color:var(--ink-2);text-decoration:none}
+.toc a:hover{color:var(--accent);text-decoration:underline}
 section{padding-top:44px}
-h2{font-size:20px;margin:0 0 6px;letter-spacing:-.01em}
-h2 .n{font:12px/1 var(--mono);color:var(--accent);margin-right:8px;vertical-align:2px}
-h3{font-size:15px;margin:22px 0 8px}
-.lead{color:var(--ink-2);font-size:14px;max-width:840px}
-.grid{display:grid;gap:16px}
+h2{font-size:20px;margin:0 0 6px;letter-spacing:-.02em;font-weight:650}
+h2 .n{font:11.5px/1 var(--mono);color:var(--accent);margin-right:8px;vertical-align:2px}
+h3{font-size:14.5px;margin:24px 0 8px;letter-spacing:-.01em}
+.lead{color:var(--ink-2);font-size:14px;max-width:860px}
+.grid{display:grid;gap:14px}
 .cols-2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
-.cols-3{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
-.card{background:var(--card);border:1px solid var(--rule);border-radius:14px;padding:16px 18px}
+.cols-3{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.card{background:transparent;border:1px solid var(--rule);border-radius:var(--r);padding:16px 18px}
 .card.tight{padding:12px 14px}
-.card h4{margin:0 0 6px;font-size:13px;letter-spacing:.01em}
+.card h4{margin:0 0 6px;font-size:13.5px;letter-spacing:-.01em}
 .card p{margin:0;color:var(--ink-2);font-size:13px}
-table{width:100%;border-collapse:collapse;font-size:13px;background:var(--card);border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+table{width:100%;border-collapse:collapse;font-size:12.5px;background:transparent;border:1px solid var(--rule);border-radius:var(--r);overflow:hidden}
 th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
 tr:last-child td{border-bottom:0}
-th{background:#EFEDE6;font-weight:600;font-size:12px;color:var(--ink-2);letter-spacing:.02em}
-td code,code{font-family:var(--mono);font-size:12px;background:#EFEEE8;padding:1px 5px;border-radius:5px}
-.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:999px;background:#EFEEE8;font-size:11.5px;color:var(--ink-2)}
-.chip.ok{background:var(--ok-bg);color:var(--ok)}
-.chip.warn{background:var(--warn-bg);color:var(--warn)}
-.chip.bad{background:var(--danger-bg);color:var(--danger)}
-.chip.acc{background:var(--accent-soft);color:var(--accent)}
+th{background:var(--card-2);font-weight:600;font-size:11.5px;color:var(--ink-2);letter-spacing:.04em}
+td code,code{font-family:var(--mono);font-size:11.5px;background:var(--card-2);padding:1px 5px;border-radius:4px}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:4px;border:1px solid var(--rule);background:var(--card);font-size:11.5px;color:var(--ink-2)}
+.chip.ok{border-color:color-mix(in srgb,var(--ok) 34%,transparent);color:var(--ok);background:transparent}
+.chip.warn{border-color:color-mix(in srgb,var(--warn) 34%,transparent);color:var(--warn);background:transparent}
+.chip.bad{border-color:color-mix(in srgb,var(--danger) 34%,transparent);color:var(--danger);background:transparent}
+.chip.acc{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 40%,transparent);color:var(--accent)}
+.chip .led{width:5px;height:5px;border-radius:1px;background:currentColor}
 .sw{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--rule)}
 .sw:last-child{border-bottom:0}
-.swatch{width:34px;height:34px;border-radius:9px;border:1px solid rgba(0,0,0,.08);flex:0 0 34px}
-.sw .nm{font:12px/1.3 var(--mono)}
-.sw .use{font-size:11.5px;color:var(--ink-3)}
-.sw .ct{margin-left:auto;font:11px/1.3 var(--mono);color:var(--ink-3);text-align:right}
-.devices{display:flex;flex-wrap:wrap;gap:22px;margin-top:14px}
-.device{flex:1 1 390px;max-width:460px;min-width:330px}
-.device .cap{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}
+.swatch{width:34px;height:34px;border-radius:4px;border:1px solid rgba(0,0,0,.10);flex:0 0 34px}
+.sw .nm{font:11.5px/1.35 var(--mono)}
+.sw .use{font-size:11px;color:var(--ink-3)}
+.sw .ct{margin-left:auto;font:10.5px/1.3 var(--mono);color:var(--ink-3);text-align:right}
+.devices{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:22px;margin-top:14px}
+.device{min-width:0}
+.device .cap{display:flex;align-items:baseline;gap:8px;margin-bottom:8px;flex-wrap:wrap}
 .device .cap b{font-size:13px}
-.device .cap span{font-size:11.5px;color:var(--ink-3)}
-.frame{border:9px solid #24262B;border-radius:26px;overflow:hidden;background:#24262B;box-shadow:0 10px 26px rgba(20,22,26,.16)}
-iframe{display:block;width:100%;height:820px;border:0;background:#fff}
-.note{display:flex;gap:8px;padding:10px 12px;border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 8px 8px 0;font-size:13px;color:var(--ink-2)}
-.note.warn{border-color:var(--warn);background:var(--warn-bg);color:#5C3B04}
+.device .cap span{font:10.5px/1.5 var(--mono);color:var(--ink-3)}
+.frame{border:1px solid var(--rule-2);border-radius:12px;overflow:hidden;background:var(--card);box-shadow:0 16px 40px rgba(32,27,18,.12)}
+iframe{display:block;width:100%;height:780px;border:0;background:var(--paper)}
+.note{display:flex;gap:8px;padding:10px 12px;border-left:2px solid var(--accent);background:var(--accent-soft);border-radius:0 4px 4px 0;font-size:12.5px;color:var(--ink-2)}
+.note.warn{border-color:var(--warn);background:var(--warn-bg);color:var(--ink-2)}
 ul.tight{margin:6px 0 0;padding-left:18px;font-size:13px;color:var(--ink-2)}
 ul.tight li{margin:3px 0}
-.kv{display:flex;gap:10px;font-size:13px;padding:5px 0;border-bottom:1px dashed var(--rule)}
+.kv{display:flex;gap:10px;font-size:12.5px;padding:5px 0;border-bottom:1px dashed var(--rule)}
 .kv:last-child{border:0}
-.kv b{width:92px;flex:0 0 92px;font-weight:600;color:var(--ink-2);font-size:12px}
-.check{list-style:none;padding:0;margin:6px 0 0;font-size:13px;color:var(--ink-2)}
+.kv b{width:92px;flex:0 0 92px;font-weight:600;color:var(--ink-2);font-size:11.5px}
+.check{list-style:none;padding:0;margin:6px 0 0;font-size:12.5px;color:var(--ink-2)}
 .check li{padding-left:22px;position:relative;margin:4px 0}
-.check li::before{content:"";position:absolute;left:2px;top:6px;width:10px;height:10px;border:1.5px solid var(--rule-2);border-radius:3px}
-footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px var(--mono);color:var(--ink-3);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.check li::before{content:"";position:absolute;left:2px;top:6px;width:10px;height:10px;border:1.5px solid var(--rule-2);border-radius:2px}
+footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5px var(--mono);color:var(--ink-3);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .tag{font:11px/1 var(--mono);color:var(--ink-3)}
 @media(max-width:640px){
   .wrap,.top-in,.toc-in{padding-left:16px;padding-right:16px}
-  iframe{height:760px}
+  iframe{height:720px}
+  h1{font-size:23px}
 }
 </style>
 </head>
@@ -84,17 +93,17 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
 <header class="top">
   <div class="top-in">
     <div>
-      <div class="brand"><div class="mark">Z</div><div>
-        <h1>Z-mo 设计基线 v1.6</h1>
-        <div class="sub">ZCode Android 本机版 · Tokens / 组件 / 页面稿 / 二次启动与工作区</div>
+      <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5H20V8L8.6 16H20V19H4V16L15.4 8H4Z"/></svg></div><div>
+        <h1>Z-mo 设计基线 <span class="d">v2.0</span></h1>
+        <div class="sub">石墨纸工作站 / 终端夜班 · Tokens / 组件 / 首页构图 / 页面稿</div>
       </div></div>
     </div>
-    <div class="meta">v1.6 · 2026-12-28<br>配套预览：内嵌 zmo-demo.html<br>口径：390dp 基准，360–460 自适应</div>
+    <div class="meta">v2.0 · 2026-12-28<br>配套预览：内嵌 zmo-demo.html（v7）<br>口径：390dp 基准，360–460 自适应<br>快照键：zmo.snapshot.demo.v6</div>
   </div>
 </header>
 
 <nav class="toc"><div class="toc-in">
-  <a href="#changes">v1.6 变更</a>
+  <a href="#changes">v2.0 变更</a>
   <a href="#position">设计定位</a>
   <a href="#tokens">Tokens</a>
   <a href="#components">组件</a>
@@ -107,35 +116,38 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
 <div class="wrap">
 
 <section id="changes">
-  <h2><span class="n">00</span>v1.6 变更摘要</h2>
-  <p class="lead">v1.6 收掉交付前的 1 个 P1 与 3 个 P2：流式朗读回到独立 live region（按句读/32 字追加，不重播整段）、抽屉与弹层退场动画真正生效、停止/继续的回答标注与 notice 分离、流式改为复用节点只改文本。逐条对照见 <code>zmo-design-baseline.md</code> §10 的 v1.6 表。</p>
-  <p class="lead">针对第一轮评审的 7 个 P0 与 P1 清单，本轮把“演示看起来对”改成“行为也对”。基线与 demo 同步修改，页面稿直接内嵌 demo 的真实状态。</p>
+  <h2><span class="n">00</span>v2.0 变更摘要</h2>
+  <p class="lead">用户否掉 v6 的「蓝白底色、AI 味太重」；视觉批判给出 2 个 P0 / 8 个 P1 / 6 个 P2。v2.0 不改功能、不改交互语义、不删流程，只重写视觉语言：浅色走 A「石墨纸工作站」+ C「工程蓝图」的网格与刻度，深色走 B「终端夜班」。逐条对照与自检结果见 <code>zmo-design-baseline.md</code> §10。</p>
   <div class="grid cols-3" style="margin-top:14px">
-    <div class="card"><h4>二次启动</h4><p>快照 schema v1 + 启动恢复流；首页三态（新会话 / 继续上次 / 引擎异常）；未决审批失效、自动批准回落。</p></div>
-    <div class="card"><h4>会话抽屉</h4><p>首页 / 对话 / 设置统一入口，左缘滑动，返回键关闭；搜索、过滤、新对话、置顶 / 归档 / 删除；首页最近 ≤2 条。</p></div>
-    <div class="card"><h4>新任务落会话</h4><p>发送即建会话，标题由首条消息生成，按当前会话 id 更新，返回不丢，不污染其他会话。</p></div>
-    <div class="card"><h4>审批失效</h4><p>引擎离开 ready 即全部 stale；卡片降级、三键禁用、计数同步、自动批准回落逐次确认。</p></div>
-    <div class="card"><h4>工作区与上下文</h4><p>常驻工作区胶囊、文件列表、单文件预览、全屏 diff（行号 / 增删 / 复制补丁）、发送前上下文清单、附件三入口。</p></div>
-    <div class="card"><h4>模型弹层</h4><p>状态驱动渲染，选中 ≤160ms 勾选移动并收起；三处同一弹层；账号 / BYOK 分组、深度说明、无模型与加载失败态。</p></div>
-    <div class="card"><h4>视觉</h4><p>品牌锚点（Logo / 字标 / 强调色）、三档卡片层级、克制的径向光与顶栏分隔、textTertiary 5.1:1、触控 44、1.3 字号不溢出。</p></div>
-    <div class="card"><h4>演示与产品分离</h4><p>产品页 0 个“模拟”按钮与运维指标，全部收进右侧控制台；标题、数字、计数由状态推导。</p></div>
-    <div class="card"><h4>保留项</h4><p>三态胶囊、审批三键布局（拒绝左 / 本会话允许中 / 允许一次右）、三种发送模式、引擎详情分组不回退。</p></div>
+    <div class="card"><h4>背景与材质</h4><p>删除 stage / phone / hero 全部蓝紫环境光与淡紫舞台；暖纸 <code>#F1EEE7</code>、深色暖黑 <code>#131110</code>；1280 改中性点阵工作台 + 顶部刻度。</p></div>
+    <div class="card"><h4>唯一信号色</h4><p>蓝色退出大面积与品牌位；只留琥珀 <code>#B4531A</code>（深色 <code>#E5A063</code>）做主操作 / 选中 / 焦点；链接与次要动作改石墨 + 下划线。</p></div>
+    <div class="card"><h4>层级</h4><p>「区块 + 1px 线」：卡片透明底 + 1px 描边，行间 1px；去掉白卡套白卡与常驻阴影；阴影只给浮层。</p></div>
+    <div class="card"><h4>形状</h4><p>圆角 4 / 8 / 12 三档；999 只留头像与单选。发送键改 46 方形，按钮 4，弹层 12。</p></div>
+    <div class="card"><h4>字阶与读数</h4><p>32/24/20/16/14.5/13/11.5/10.5；标题负字距、眉标正字距；数字 / 端口 / token / 行号 / 耗时统一等宽表格数字。</p></div>
+    <div class="card"><h4>首页构图</h4><p>工作台抬头（工作区 / 引擎 / 空间，一行）+ 主位输入（占屏 22–29%）+ 最近任务 3 条 + 全部会话入口；不再回到 51% 白卡。</p></div>
+    <div class="card"><h4>品牌与图标</h4><p>单色几何 Z（实心方端）+ <code>Z-mo</code> 字标（连字符琥珀）；去掉渐变 logo；图标统一线宽 1.6、端点 round。</p></div>
+    <div class="card"><h4>状态与动效</h4><p>状态灯改静态方形灯，去掉呼吸点；状态切换 120ms linear、浮层 260ms、折叠 220ms；只保留流式光标步进闪烁。</p></div>
+    <div class="card"><h4>空 / 错 / diff</h4><p>空态虚线块 + 唯一动作；错误态语义色整块 + 左 2px 条 + 唯一语义色填充按钮；diff 改青 / 砖红 + 左侧条 + 等宽行号。</p></div>
+  </div>
+  <div class="grid cols-2" style="margin-top:14px">
+    <div class="card tight"><h4>保留（不推翻）</h4><p>三态产品语义、审批三键层级与失效语义、diff 信息结构、44dp 热区、1.3 倍字号、抽屉 / 弹层分层与焦点归还、三态结构、136 项自检、全部 <code>data-act</code> 行为、快照键 <code>zmo.snapshot.demo.v6</code>。</p></div>
+    <div class="card tight"><h4>推翻</h4><p>蓝紫环境光与冷蓝底、蓝色万能强调、20/28/30/999 圆角、白卡套白卡与常驻阴影、毛玻璃顶栏、同屏多色、常驻黄色横幅、淡紫 1280 mockup、渐变 logo、全站同一软曲线与呼吸点。</p></div>
   </div>
 </section>
 
 <section id="position">
   <h2><span class="n">01</span>设计定位与品牌锚点</h2>
-  <p class="lead">克制的仪表盘：中性底 + 细描边 + 单点强调色；信息密度接近桌面端，触控按手指放大。品牌锚点固定为“圆角方块 Z 标 + Z-mo 字标 + 靛蓝强调色”，在首启、首页、关于页一致，不使用通用引擎图标充当品牌。</p>
+  <p class="lead">石墨纸工作站：暖中性纸底 + 石墨文字 + 单一琥珀信号 + 等宽读数。像一张摊在桌上的工程记录纸，而不是一张发光的 AI 卡片。信息密度接近桌面端，但每个可点区域都按手指放大。品牌锚点固定为“几何 Z 标 + Z-mo 字标 + 琥珀信号色”，在首启、首页、关于页一致；蓝色不参与任何大面积与品牌位。</p>
   <div class="grid cols-2" style="margin-top:14px">
     <div class="card"><h4>三条原则</h4>
       <ul class="tight">
-        <li><b>状态永远可见</b>：顶栏胶囊、权限标签、审批原位，不塞通知。</li>
+        <li><b>状态永远可见</b>：方形状态灯 + 文字 + 等宽读数；审批与提问在消息流原位。</li>
         <li><b>代价先说清</b>：300MB、token、影响范围、二次确认后果都写在动作前。</li>
-        <li><b>出错必有出口</b>：重试 / 重启 / 清理 / 救援，没有死路。</li>
+        <li><b>出错必有出口</b>：重试 / 重启 / 清理 / 救援，没有死路；错误屏只有一个填充按钮。</li>
       </ul>
     </div>
     <div class="card"><h4>明暗策略</h4>
-      <p>浅色冷中性 <code>#F4F6FA</code>，深色 <code>#0D0F13</code>；各一套语义色，不做纯反色。深色无阴影，靠表面提亮 1–2 级与 1px 描边；浅色仅浮层有阴影。背景至少一处克制的品牌处理：首启与首页的 4–13% 径向光、顶栏分隔线与空态构图。</p>
+      <p>浅色暖纸 <code>#F1EEE7</code>，深色暖近黑 <code>#131110</code>；各一套语义色，不做纯反色。浅色靠 1px 线与 8/16 间距分区，只有浮层有阴影；深色靠表面提亮 + 描边 + 一层深阴影。背景 = 纸底 + ≤2% 点阵（1280 加刻度），没有任何径向光。</p>
     </div>
   </div>
 </section>
@@ -147,73 +159,79 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
   <h3>2.1 颜色（浅 / 深）</h3>
   <div class="grid cols-2">
     <div class="card">
-      <h4>Light</h4>
-      <div class="sw"><div class="swatch" style="background:#F4F6FA"></div><div><div class="nm">bg #F4F6FA</div><div class="use">页面底、抽屉底</div></div></div>
-      <div class="sw"><div class="swatch" style="background:#EAEFF7"></div><div><div class="nm">bgSubtle #EAEFF7</div><div class="use">输入内衬、代码块、进度槽</div></div></div>
-      <div class="sw"><div class="swatch" style="background:#FFFFFF"></div><div><div class="nm">surface #FFFFFF</div><div class="use">卡片、列表、顶栏、输入条</div></div></div>
-      <div class="sw"><div class="swatch" style="background:#E3E8F0"></div><div><div class="nm">border #E3E8F0</div><div class="use">1px 分隔与描边</div></div></div>
-      <div class="sw"><div class="swatch" style="background:#0F1319"></div><div><div class="nm">text #0F1319</div><div class="use">正文与标题</div></div><div class="ct">18.6:1</div></div>
-      <div class="sw"><div class="swatch" style="background:#48505E"></div><div><div class="nm">textSecondary #48505E</div><div class="use">说明、副标题</div></div><div class="ct">8.0:1</div></div>
-      <div class="sw"><div class="swatch" style="background:#666E7C"></div><div><div class="nm">textTertiary #666E7C</div><div class="use">时间、模型名、预览句</div></div><div class="ct">5.1:1</div></div>
-      <div class="sw"><div class="swatch" style="background:#2B4FD8"></div><div><div class="nm">accent #2B4FD8</div><div class="use">主操作、链接、选中、焦点</div></div><div class="ct">6.5:1</div></div>
-      <div class="sw"><div class="swatch" style="background:#E9EEFD"></div><div><div class="nm">accentSoft #E9EEFD</div><div class="use">选中底、进行中底、用户气泡</div></div></div>
+      <h4>Light · 石墨纸</h4>
+      <div class="sw"><div class="swatch" style="background:#F1EEE7"></div><div><div class="nm">bg #F1EEE7</div><div class="use">页面底、顶栏、输入区</div></div></div>
+      <div class="sw"><div class="swatch" style="background:#E6E2D7"></div><div><div class="nm">stage #E6E2D7</div><div class="use">1280 工作台底（叠点阵）</div></div></div>
+      <div class="sw"><div class="swatch" style="background:#FAF8F3"></div><div><div class="nm">surface #FAF8F3</div><div class="use">纸面、输入、代码、浮层</div></div></div>
+      <div class="sw"><div class="swatch" style="background:#EFEBE1"></div><div><div class="nm">surfaceSubtle #EFEBE1</div><div class="use">内衬、命令块、工具图标底</div></div></div>
+      <div class="sw"><div class="swatch" style="background:#D7D1C3"></div><div><div class="nm">line #D7D1C3</div><div class="use">1px 分隔与区块描边</div></div></div>
+      <div class="sw"><div class="swatch" style="background:#191813"></div><div><div class="nm">text #191813</div><div class="use">正文与标题</div></div><div class="ct">16.7:1</div></div>
+      <div class="sw"><div class="swatch" style="background:#4C473D"></div><div><div class="nm">textSecondary #4C473D</div><div class="use">说明、副标题</div></div><div class="ct">8.6:1</div></div>
+      <div class="sw"><div class="swatch" style="background:#6B6558"></div><div><div class="nm">textTertiary #6B6558</div><div class="use">时间、模型名、预览句</div></div><div class="ct">5.4:1</div></div>
+      <div class="sw"><div class="swatch" style="background:#B4531A"></div><div><div class="nm">accent #B4531A</div><div class="use">主操作、选中、焦点、关键指示</div></div><div class="ct">4.8:1</div></div>
+      <div class="sw"><div class="swatch" style="background:#F2E2D3"></div><div><div class="nm">accentSoft #F2E2D3</div><div class="use">选中底、进行中底</div></div></div>
     </div>
     <div class="card">
-      <h4>Dark</h4>
-      <div class="sw"><div class="swatch" style="background:#0D0F13"></div><div><div class="nm">bg #0D0F13</div><div class="use">页面底</div></div></div>
-      <div class="sw"><div class="swatch" style="background:#1D222B"></div><div><div class="nm">bgSubtle #1D222B</div><div class="use">输入内衬、代码块</div></div></div>
-      <div class="sw"><div class="swatch" style="background:#161A21"></div><div><div class="nm">surface #161A21</div><div class="use">卡片、列表、顶栏</div></div></div>
-      <div class="sw"><div class="swatch" style="background:#28303B"></div><div><div class="nm">border #28303B</div><div class="use">1px 描边（深色无阴影）</div></div></div>
-      <div class="sw"><div class="swatch" style="background:#EAEEF5"></div><div><div class="nm">text #EAEEF5</div><div class="use">正文与标题</div></div><div class="ct">15.8:1</div></div>
-      <div class="sw"><div class="swatch" style="background:#B7C0CE"></div><div><div class="nm">textSecondary #B7C0CE</div><div class="use">说明、副标题</div></div><div class="ct">9.4:1</div></div>
-      <div class="sw"><div class="swatch" style="background:#98A2B3"></div><div><div class="nm">textTertiary #98A2B3</div><div class="use">时间、模型名、预览句</div></div><div class="ct">5.4:1</div></div>
-      <div class="sw"><div class="swatch" style="background:#93A9FF"></div><div><div class="nm">accent #93A9FF</div><div class="use">主操作文字与图标、链接、选中</div></div><div class="ct">8.0:1</div></div>
-      <div class="sw"><div class="swatch" style="background:#1A2236"></div><div><div class="nm">accentSoft #1A2236</div><div class="use">选中底、进行中底</div></div></div>
+      <h4>Dark · 终端夜班</h4>
+      <div class="sw"><div class="swatch" style="background:#131110"></div><div><div class="nm">bg #131110</div><div class="use">页面底、顶栏</div></div></div>
+      <div class="sw"><div class="swatch" style="background:#0B0A08"></div><div><div class="nm">stage #0B0A08</div><div class="use">1280 工作台底</div></div></div>
+      <div class="sw"><div class="swatch" style="background:#1C1A16"></div><div><div class="nm">surface #1C1A16</div><div class="use">纸面、浮层</div></div></div>
+      <div class="sw"><div class="swatch" style="background:#242119"></div><div><div class="nm">surfaceSubtle #242119</div><div class="use">内衬、命令块</div></div></div>
+      <div class="sw"><div class="swatch" style="background:#332F27"></div><div><div class="nm">line #332F27</div><div class="use">1px 描边（深色无投影）</div></div></div>
+      <div class="sw"><div class="swatch" style="background:#EEEAE0"></div><div><div class="nm">text #EEEAE0</div><div class="use">正文与标题</div></div><div class="ct">14.9:1</div></div>
+      <div class="sw"><div class="swatch" style="background:#C0B9AA"></div><div><div class="nm">textSecondary #C0B9AA</div><div class="use">说明、副标题</div></div><div class="ct">8.6:1</div></div>
+      <div class="sw"><div class="swatch" style="background:#948D7C"></div><div><div class="nm">textTertiary #948D7C</div><div class="use">时间、模型名、预览句</div></div><div class="ct">5.3:1</div></div>
+      <div class="sw"><div class="swatch" style="background:#E5A063"></div><div><div class="nm">accent #E5A063</div><div class="use">主操作、选中、焦点</div></div><div class="ct">8.0:1</div></div>
+      <div class="sw"><div class="swatch" style="background:#2F2418"></div><div><div class="nm">accentSoft #2F2418</div><div class="use">选中底、进行中底</div></div></div>
     </div>
   </div>
 
-  <h3>2.2 语义状态色</h3>
+  <h3>2.2 语义状态色与 diff</h3>
   <table>
     <tr><th>语义</th><th>浅色 / 底</th><th>深色 / 底</th><th>用途</th></tr>
-    <tr><td>成功 / 运行中</td><td><code>#0E7A42</code> / <code>#E3F3EA</code></td><td><code>#5ACB86</code> / <code>#12291C</code></td><td>引擎运行中、完成、允许</td></tr>
-    <tr><td>警告 / 降级</td><td><code>#855607</code> / <code>#FAF0D8</code></td><td><code>#E8B25C</code> / <code>#2A2113</code></td><td>空间不足、待确认、离线</td></tr>
-    <tr><td>危险 / 异常</td><td><code>#B3261E</code> / <code>#FBE9E7</code></td><td><code>#FF8A80</code> / <code>#2C1616</code></td><td>引擎异常、失败、删除、拒绝</td></tr>
-    <tr><td>中性 / 停止</td><td><code>#666E7C</code> / <code>#EAEFF7</code></td><td><code>#98A2B3</code> / <code>#1D222B</code></td><td>已停止、已失效、未配置</td></tr>
+    <tr><td>成功 / 运行中</td><td><code>#1E6B45</code> / <code>#E1EDE3</code></td><td><code>#83C79C</code> / <code>#16281D</code></td><td>引擎运行中、完成、允许</td></tr>
+    <tr><td>警告 / 降级</td><td><code>#7A5410</code> / <code>#F3E9D1</code></td><td><code>#DDB06A</code> / <code>#2B2316</code></td><td>空间不足、待确认、离线</td></tr>
+    <tr><td>危险 / 异常</td><td><code>#A32A21</code> / <code>#F5E2DD</code></td><td><code>#EF9084</code> / <code>#2E1A17</code></td><td>引擎异常、失败、删除、拒绝</td></tr>
+    <tr><td>diff 新增</td><td><code>#1F6B5E</code> / 8% 青底</td><td><code>#79C3B1</code> / 10% 青底</td><td>新增行、<code>+n</code>、左侧 2px 条</td></tr>
+    <tr><td>diff 删除</td><td><code>#A34A32</code> / 9% 砖底</td><td><code>#E59A80</code> / 10% 砖底</td><td>删除行、<code>−n</code>、左侧 2px 条</td></tr>
+    <tr><td>中性 / 停止</td><td><code>#6B6558</code> / <code>#EFEBE1</code></td><td><code>#948D7C</code> / <code>#242119</code></td><td>已停止、已失效、未配置</td></tr>
   </table>
 
   <h3>2.3 引擎 / 会话 / 审批状态映射</h3>
   <table>
-    <tr><th>产品态</th><th>胶囊</th><th>触发</th><th>详情副值</th></tr>
-    <tr><td>执行中</td><td><span class="chip acc">● 执行中</span>（启动中带 %）</td><td>前台流式、排队、待审批、后台回合任一为真；引擎启动 / 重启 / 停止</td><td>启动中 62% / 回合执行中</td></tr>
-    <tr><td>空闲</td><td><span class="chip">● 空闲</span></td><td>引擎就绪且无回合；或引擎已停止</td><td>运行中 · 无回合执行 / 已停止</td></tr>
-    <tr><td>异常</td><td><span class="chip bad">● 异常</span></td><td>启动失败、崩溃、连续失败 ≥2、运行时未准备</td><td>按原因（低内存 / 校验失败…）</td></tr>
+    <tr><th>产品态</th><th>读数</th><th>触发</th><th>详情副值</th></tr>
+    <tr><td>执行中</td><td><span class="chip acc"><i class="led"></i>执行中</span>（启动中带等宽 %）</td><td>前台流式、排队、待审批、后台回合任一为真；引擎启动 / 重启 / 停止</td><td>启动中 62% / 回合执行中</td></tr>
+    <tr><td>空闲</td><td><span class="chip"><i class="led"></i>空闲</span></td><td>引擎就绪且无回合；或引擎已停止</td><td>运行中 · 无回合 / 已停止</td></tr>
+    <tr><td>异常</td><td><span class="chip bad"><i class="led"></i>异常</span></td><td>启动失败、崩溃、连续失败 ≥2、运行时未准备</td><td>按原因（低内存 / 校验失败…）</td></tr>
   </table>
-  <p class="lead" style="margin-top:8px">规则：胶囊只回答“现在能不能发消息”，不显示端口、版本、架构、运行时长；颜色不能单独表意；同一时刻三个页面必须同源。</p>
+  <p class="lead" style="margin-top:8px">规则：读数只回答“现在能不能发消息”，不显示端口、版本、架构、运行时长；方形灯是静态的，不做呼吸；颜色不能单独表意；首页抬头与其他页顶栏同源，首页不同时出现两枚读数。</p>
 
   <h3>2.4 字阶 · 间距 · 圆角 · 动效</h3>
   <div class="grid cols-2">
     <div class="card"><h4>字阶（1.0×）</h4>
-      <div class="kv"><b>display</b><span>28/36 · 600 · 首启与救援标题</span></div>
-      <div class="kv"><b>h1 / h2</b><span>24/32 · 23/30 · 600 · 页面与区块</span></div>
-      <div class="kv"><b>title</b><span>16/22 · 600 · 卡片 / 顶栏</span></div>
-      <div class="kv"><b>body</b><span>15/23 · 400 · 正文与消息</span></div>
-      <div class="kv"><b>label / caption</b><span>13/18 · 500 / 12/17 · 400</span></div>
-      <div class="kv"><b>mono</b><span>13/20 · 等宽表格数字</span></div>
-      <p style="margin-top:8px">三档字号 1.0 / 1.15 / 1.3，只缩放文字；1.15 起顶栏收起字标，1.3 下 360dp 不横向溢出。</p>
+      <div class="kv"><b>display</b><span>min(32, 8vw)/1.14 · 750 · -0.035em · 首启与救援</span></div>
+      <div class="kv"><b>h1 / h2</b><span>24/1.24 · 20/1.30 · 700/650 · 页面与区块</span></div>
+      <div class="kv"><b>title</b><span>16/1.40 · 600 · 卡片 / 顶栏</span></div>
+      <div class="kv"><b>body</b><span>14.5/1.62 · 400；回答 15/1.70</span></div>
+      <div class="kv"><b>label / caption</b><span>13/1.45 · 550 / 11.5/1.50 · 400</span></div>
+      <div class="kv"><b>mono</b><span>11.5–15 · 等宽表格数字</span></div>
+      <p style="margin-top:8px">三档字号 1.0 / 1.15 / 1.3，只缩放文字；1.3 起顶栏收起字标，首页脚注隐藏“发送：”前缀与文件数。</p>
     </div>
     <div class="card"><h4>间距 / 圆角 / 层级</h4>
       <div class="kv"><b>space</b><span>4 · 8 · 12 · 16（页边距）· 20 · 24 · 32 · 40</span></div>
-      <div class="kv"><b>radius</b><span>20 卡片与审批 / 14 内层与输入 / 10 chip 与代码 / 28 输入条与弹层 / pill 胶囊</span></div>
-      <div class="kv"><b>touch</b><span>视觉 30–32 的 chip 与胶囊用伪元素扩到 44；图标按钮 44；主按钮 48</span></div>
-      <div class="kv"><b>层级</b><span>L0 页面底 / L1 卡片 + 1px / L2 浮层 + 阴影（深色无阴影）</span></div>
+      <div class="kv"><b>radius</b><span>4 小件 / 8 区块 / 12 浮层 / 999 仅头像与单选</span></div>
+      <div class="kv"><b>touch</b><span>chip / tag 视觉 20–32，用伪元素扩到 44；图标按钮 44；主按钮 48</span></div>
+      <div class="kv"><b>层级</b><span>L0 纸底 / L1 透明 + 1px 线 / L2 纸面块 / L3 浮层 + 阴影</span></div>
+      <div class="kv"><b>阴影</b><span>只有抽屉 / 弹层 / 对话框 / toast / 1280 设备框</span></div>
     </div>
   </div>
   <table style="margin-top:16px">
-    <tr><th>动效 token</th><th>时长</th><th>用途</th></tr>
-    <tr><td><code>motion.press</code></td><td>90ms</td><td>按压缩放 0.98</td></tr>
-    <tr><td><code>motion.quick</code></td><td>160ms</td><td>淡入淡出、勾选移动、模型收起</td></tr>
-    <tr><td><code>motion.standard</code></td><td>240ms</td><td>列表进出、胶囊替换、回到底部</td></tr>
-    <tr><td><code>motion.emphasized</code></td><td>340ms</td><td>抽屉落位、弹层进出</td></tr>
+    <tr><th>动效 token</th><th>时长</th><th>曲线 / 用途</th></tr>
+    <tr><td><code>motion.state</code></td><td>120ms</td><td>linear · 底色 / 文字 / 描边状态切换（不再全站 scale）</td></tr>
+    <tr><td><code>motion.quick</code></td><td>160ms</td><td>easeOut · 淡入、勾选、图标旋转</td></tr>
+    <tr><td><code>motion.overlay</code></td><td>260ms</td><td>cubic-bezier(.2,.7,.2,1) · 抽屉 / 弹层，240ms 后移除</td></tr>
+    <tr><td><code>motion.collapse</code></td><td>220ms</td><td>cubic-bezier(.3,0,.2,1) · 思考块 / 工具行折叠</td></tr>
+    <tr><td><code>motion.caret</code></td><td>1100ms</td><td>steps(1) · 流式光标，唯一允许的循环闪烁</td></tr>
   </table>
 </section>
 
@@ -221,59 +239,59 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
   <h2><span class="n">03</span>组件规格</h2>
   <table>
     <tr><th>组件</th><th>规格</th><th>状态与禁止</th></tr>
-    <tr><td>状态胶囊 <code>ZmoStatusCapsule</code></td><td>30 高，6 点 + 12/500，热区 44；三态由“是否有回合在跑”聚合</td><td>不显示端口/版本；同屏不出现两枚；停止 ≠ 可发送，详情写清</td></tr>
-    <tr><td>提示条 <code>ZmoBanner</code></td><td>全宽，radius 14，12 内边距，左图标 18 + 一句 + 一个动作</td><td>同屏最多一条：空间不足 &gt; 引擎异常 &gt; 未配置模型 &gt; 启动中 &gt; 低空间</td></tr>
-    <tr><td>主位卡 <code>ZmoHero</code></td><td>radius 20，16 内边距，唯一有色描边 + 左侧 3px 强调；新会话 / 继续 / 异常三态</td><td>默认新会话；仅执行中或 30 分钟内中断切换</td></tr>
-    <tr><td>输入条 <code>ZmoComposer</code></td><td>28 圆角，40 发送键，支持 1–6 行；上方工作区胶囊 + 上下文 + 附件条</td><td>流式时不重建输入区；焦点与草稿不丢</td></tr>
-    <tr><td>审批卡 <code>ZmoApprovalCard</code></td><td>20 圆角，命令块等宽，三键同排（拒绝左 / 本会话允许中 / 允许一次右），44 高</td><td>处理中三键禁用 + 被点键 16 环；失效整卡降级 + 三键转灰 + 不给重试</td></tr>
-    <tr><td>会话抽屉 <code>ZmoSessionsDrawer</code></td><td>宽 min(86%, 340)；搜索 44、过滤 chip、新对话、分组列表、底部设置</td><td>全局唯一入口；返回键先关抽屉；加载/空/失败三态留在抽屉内</td></tr>
-    <tr><td>模型弹层 <code>ZmoModelSheet</code></td><td>28 顶角，账号 / BYOK 分组 + 深度分段 + 说明；选中 160ms 收起</td><td>三处共用；无模型给“配置模型”；引擎停止仍可浏览切换</td></tr>
-    <tr><td>diff 页 <code>ZmoDiffPage</code></td><td>文件胶囊 + 块头 + 双行号 + 增删色 + 换行开关 + 复制补丁</td><td>无改动给空态；文件缺失标“已删除”</td></tr>
+    <tr><td>引擎读数 <code>ZmoStatusCapsule</code></td><td>32 高，5–6 方形灯 + 11.5/550，热区 44；三态由“是否有回合在跑”聚合；4px 圆角</td><td>不做成胶囊、不呼吸；不显示端口/版本；同屏不出现两枚</td></tr>
+    <tr><td>提示行 <code>ZmoBanner</code></td><td>全宽、无填充，1px 底线 + 左 16 图标 + 12 文案 + 下划线动作</td><td>同屏最多一条：空间不足 &gt; 引擎异常 &gt; 离线 &gt; 只读；不用整块黄底</td></tr>
+    <tr><td>主位 <code>ZmoHero</code></td><td><code>radius.sm</code> 8，<code>surface</code> + 1px，占屏 22–29%；眉标 + 输入行 + 工具行 + 脚注</td><td>默认新会话；仅执行中或 30 分钟内中断切换；不回到 51% 白卡</td></tr>
+    <tr><td>输入条 <code>ZmoComposer</code></td><td>8 圆角，44 方形发送键，1–6 行；上方工作区读数 + 上下文 + 附件条</td><td>流式时不重建输入区；焦点与草稿不丢；1.3 字号不换到左侧</td></tr>
+    <tr><td>审批卡 <code>ZmoApprovalCard</code></td><td>8 圆角 + 左 2px 警告条，命令块等宽，三键同排，44 高</td><td>处理中三键禁用 + 被点键 16 环；失效整卡降级 + 三键转灰 + 不给重试</td></tr>
+    <tr><td>会话抽屉 <code>ZmoSessionsDrawer</code></td><td>宽 min(86%, 340)；实底 surface + 1px 右线；搜索 44、chip 过滤、新对话描边、分组列表</td><td>全局唯一入口；返回键先关；零会话只保留空态一个 CTA</td></tr>
+    <tr><td>模型弹层 <code>ZmoModelSheet</code></td><td>12 顶角，<code>surface</code> 实底 + 1px；把手 28×2；账号 / BYOK + 深度分段；选中 160ms 收起</td><td>三处共用；无模型给“配置模型”；引擎停止仍可浏览切换</td></tr>
+    <tr><td>diff 页 <code>ZmoDiffPage</code></td><td>文件 chip + 块头 + 双行号（等宽放大）+ 青 / 砖红 + 左 2px 条 + 换行开关 + 复制补丁</td><td>无改动给虚线空态；文件缺失标“已删除”</td></tr>
     <tr><td>上下文清单 <code>ZmoContextSheet</code></td><td>读入文件 + token 估算 + 移除；忽略项 + 命中规则；合计</td><td>只影响当前消息；移除后下次按需重读</td></tr>
-    <tr><td>空 / 错误 <code>ZmoStateView</code></td><td>图标构图 64 + 一句 + 至多一个动作；不配插画</td><td>失败必须给原因与出口；不写“未知错误”</td></tr>
+    <tr><td>空 / 错误 <code>ZmoStateView</code></td><td>空 = 虚线块 + 44 方图标 + 一句 + 至多一个动作；错误 = 语义色块 + 左 2px + 原因 + 唯一填充按钮</td><td>失败必须给原因与出口；不写“未知错误”；错误不用琥珀主按钮</td></tr>
   </table>
 </section>
 
 <section id="screens">
   <h2><span class="n">04</span>页面稿（内嵌 demo 实况）</h2>
-  <p class="lead">以下为 <code>zmo-demo.html</code> 在对应状态下的真实渲染（同一份代码、同一套 token），不是另画的手稿。直接操作可验证抽屉、审批失效、diff、模型切换与二次启动。</p>
+  <p class="lead">以下为 <code>zmo-demo.html</code>（v7）在对应状态下的真实渲染（同一份代码、同一套 token），不是另画的手稿。直接操作可验证抽屉、审批失效、diff、模型切换与二次启动。</p>
   <div class="devices">
 
     <div class="device"><div class="cap"><b>P1 首启</b><span>?state=first-launch · 第 1 步 / 共 6 步</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=first-launch" title="首启"></iframe></div></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=first-launch" title="首启"></iframe></div></div>
 
-    <div class="device"><div class="cap"><b>P2 首页 · 新会话</b><span>默认态；最近 ≤2 条 + 抽屉入口</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=second-launch" title="首页"></iframe></div></div>
+    <div class="device"><div class="cap"><b>P2 首页 · 新会话</b><span>工作台抬头 + 主位 22–29% + 最近 3 条</span></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=second-launch" title="首页"></iframe></div></div>
 
     <div class="device"><div class="cap"><b>P3 首页 · 继续上次</b><span>?state=second-launch-interrupted</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=second-launch-interrupted" title="继续上次会话"></iframe></div></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=second-launch-interrupted" title="继续上次会话"></iframe></div></div>
 
-    <div class="device"><div class="cap"><b>P4 首页 · 引擎异常</b><span>?state=second-launch-failed</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=second-launch-failed" title="引擎异常"></iframe></div></div>
+    <div class="device"><div class="cap"><b>P4 首页 · 引擎异常</b><span>?state=second-launch-failed · 语义色块 + 唯一填充按钮</span></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=second-launch-failed" title="引擎异常"></iframe></div></div>
 
     <div class="device"><div class="cap"><b>P5 会话抽屉</b><span>全局入口 · 搜索 / 过滤 / 置顶 / 归档</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=second-launch&overlay=drawer" title="会话抽屉"></iframe></div></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=second-launch&overlay=drawer" title="会话抽屉"></iframe></div></div>
 
-    <div class="device"><div class="cap"><b>P6 对话 · 审批已失效</b><span>引擎重启后三键禁用</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=second-launch-interrupted&screen=chat" title="对话与审批"></iframe></div></div>
+    <div class="device"><div class="cap"><b>P6 对话 · 审批</b><span>左 2px 警告条 · 三键层级 · 失效降级</span></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=second-launch-interrupted&screen=chat" title="对话与审批"></iframe></div></div>
 
-    <div class="device"><div class="cap"><b>P7 模型弹层</b><span>账号 / BYOK · 深度 · 160ms 收起</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=second-launch&overlay=model" title="模型弹层"></iframe></div></div>
+    <div class="device"><div class="cap"><b>P7 模型弹层</b><span>实底 + 12 顶角 · 账号 / BYOK · 深度 · 160ms 收起</span></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=second-launch&overlay=model" title="模型弹层"></iframe></div></div>
 
     <div class="device"><div class="cap"><b>P8 工作区文件</b><span>路径 + 文件树 + 变更标记</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=second-launch&screen=files" title="工作区文件"></iframe></div></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=second-launch&screen=files" title="工作区文件"></iframe></div></div>
 
-    <div class="device"><div class="cap"><b>P9 全屏 diff</b><span>文件胶囊 / 双行号 / 增删 / 复制补丁</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=second-launch&screen=diff" title="diff"></iframe></div></div>
+    <div class="device"><div class="cap"><b>P9 全屏 diff</b><span>文件 chip / 等宽行号 / 青·砖红 / 复制补丁</span></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=second-launch&screen=diff" title="diff"></iframe></div></div>
 
-    <div class="device"><div class="cap"><b>P10 深色首页</b><span>?theme=dark</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=second-launch&theme=dark" title="深色首页"></iframe></div></div>
+    <div class="device"><div class="cap"><b>P10 深色首页</b><span>?theme=dark · 暖黑，不是蓝黑</span></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=second-launch&theme=dark" title="深色首页"></iframe></div></div>
 
     <div class="device"><div class="cap"><b>P11 设置</b><span>账号 / 外观 / 权限 / 本机 / 关于</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=second-launch&screen=settings" title="设置"></iframe></div></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=second-launch&screen=settings" title="设置"></iframe></div></div>
 
     <div class="device"><div class="cap"><b>P12 存储</b><span>分项求和 + 阈值提示</span></div>
-      <div class="frame"><iframe loading="lazy" src="../zmo-demo.html?embed=1&state=second-launch&screen=storage" title="存储"></iframe></div></div>
+      <div class="frame"><iframe loading="lazy" data-q="?embed=1&state=second-launch&screen=storage" title="存储"></iframe></div></div>
   </div>
 </section>
 
@@ -296,15 +314,15 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
         <li>入口：首页 / 对话 / 设置顶栏 ≡；左缘 20dp 右滑；返回键与 Esc 先关抽屉。</li>
         <li>内容：搜索、全部 / 待处理 / 置顶 / 归档（数字派生）、新对话、置顶 / 今天 / 更早、⋯ 操作。</li>
         <li>行操作：置顶、归档（4 秒撤销）、删除（二次确认，说明不影响工作区文件）。</li>
-        <li>首页只留主位 + ≤2 条最近 + “全部 N 个 ›”。</li>
+        <li>首页只留主位 + ≤3 条最近 + “全部 N 个 ›”。</li>
       </ul>
     </div>
     <div class="card">
       <h4>工作区 / 上下文 / diff</h4>
       <ul class="tight">
-        <li>对话页常驻胶囊：目录尾段 + 文件数；点开文件列表，引擎停止仍可浏览。</li>
+        <li>对话页常驻工作区读数：目录尾段 + 文件数；点开文件列表，引擎停止仍可浏览。</li>
         <li>文件：搜索、面包屑、目录项数、变更标记；单文件只读预览（长行换行）。</li>
-        <li>diff：文件胶囊、双行号、增删色、换行开关、复制补丁、返回原位。</li>
+        <li>diff：文件 chip、双行号、青 / 砖红 + 左 2px 条、换行开关、复制补丁、返回原位。</li>
         <li>上下文：读入文件 + why + token，忽略项 + 命中规则，可移除；只影响当前消息。</li>
         <li>附件：相册 / 拍照 / 文件，9 个上限、单个 20MB，上传中 / 失败重试。</li>
       </ul>
@@ -313,7 +331,7 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
       <h4>模型切换</h4>
       <ul class="tight">
         <li>首页 chip、对话 chip、设置›模型打开同一个弹层；不跳整页、不丢草稿。</li>
-        <li>选中 ≤160ms 勾选移动并收起；输入区胶囊同步；读屏可读“已选中”。</li>
+        <li>选中 ≤160ms 勾选移动并收起；输入区 chip 同步；读屏可读“已选中”。</li>
         <li>账号 / BYOK 分组；深度三档附“这档意味着什么”。</li>
         <li>无模型：一句说明 + 配置模型；加载失败：原因 + 重试 + 缓存标记。</li>
         <li>口径唯一：切换只影响下一条消息，不重启引擎。</li>
@@ -339,28 +357,29 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
     </div>
     <div class="card"><h4>工作区 / 上下文</h4>
       <ul class="check">
-        <li>常驻工作区胶囊（尾段 + 文件数）</li>
+        <li>常驻工作区读数（尾段 + 等宽文件数）</li>
         <li>文件列表可搜索、有变更标记</li>
         <li>单文件预览长行不裁切</li>
-        <li>diff 有行号、增删、复制补丁</li>
+        <li>diff 有等宽行号、青 / 砖红、复制补丁</li>
         <li>发送前上下文可见、可移除</li>
         <li>附件三入口、上限、失败重试</li>
         <li>审批写影响范围并可跳 diff</li>
         <li>引擎停止仍可浏览</li>
       </ul>
     </div>
-    <div class="card"><h4>视觉 / 品牌</h4>
+    <div class="card"><h4>视觉 / 品牌 v2.0</h4>
       <ul class="check">
-        <li>Logo / 字标 / 强调色三处一致</li>
-        <li>主位与列表层级差 ≥2 项</li>
-        <li>卡片 20 / 14 / 10 + 1px 描边</li>
-        <li>背景有克制径向光与顶栏分隔</li>
+        <li>几何 Z 标 + 连字符琥珀，三处一致</li>
+        <li>单屏琥珀填充 ≤5%，无蓝紫渐变</li>
+        <li>圆角只 4 / 8 / 12；无白卡套白卡</li>
+        <li>背景无径向光、无毛玻璃；深色不偏蓝</li>
         <li>正文 ≥7:1、次要 ≥4.5:1</li>
-        <li>数字等宽、不跳动</li>
-        <li>动效 90 / 160 / 240 / 340，无回弹</li>
-        <li>1.3 字号 360dp 不溢出</li>
-        <li>触控 ≥44 / 主按钮 48</li>
-        <li>深浅两套逐页走查</li>
+        <li>数字 / 端口 / token / 行号 / 耗时等宽</li>
+        <li>状态灯静态；动效 120 / 160 / 220 / 260</li>
+        <li>首页主位占屏 24–30%，最近 ≤3 条</li>
+        <li>空态虚线块、错误态语义色块 + 唯一 CTA</li>
+        <li>1.3 字号 360dp 不溢出；触控 ≥44</li>
+        <li>深浅两套逐页走查；1280 中性工作台</li>
       </ul>
     </div>
   </div>
@@ -386,15 +405,15 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
     <div class="card"><h4>明确取舍</h4>
       <ul class="tight">
         <li>只做明暗两套 token，不做玻璃、六套配色、壁纸染色（低端机掉帧与维护成本）。</li>
-        <li>不引入图标字体，统一内联 1.5 描边 SVG；同网格、同端点。</li>
+        <li>信号色只留琥珀；蓝色退出品牌位与大面积，链接改石墨 + 下划线。</li>
+        <li>不做图标字体，统一内联 1.6 描边 SVG；同网格、同端点。</li>
         <li>手机单列替代桌面三栏；不做富卡片、终端、语音、文件夹。</li>
-        <li>思考深度三档替代四档，并说明对成本/时延的影响。</li>
         <li>端口、运行时版本只在引擎详情；首页不出现运维指标。</li>
       </ul>
     </div>
     <div class="card"><h4>待确认</h4>
       <ul class="tight">
-        <li>品牌强调色最终 hex（当前 <code>#2B4FD8</code>，确认后只改 3 个 token）。</li>
+        <li>琥珀信号色最终 hex（当前 <code>#B4531A</code>，确认后只改 4 个 accent token）。</li>
         <li>抽屉左滑归档是否在 P0 做（当前用 ⋯ 菜单，避免与系统返回手势冲突）。</li>
         <li>热启动是否恢复上次会话（当前冷启动回首页，热启动保留会话）。</li>
         <li>i18n 接入时间；布局按 1.3 倍文本预留。</li>
@@ -405,10 +424,17 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:12px
 </section>
 
 <footer>
-  <span>Z-mo Design Baseline v1.6 · 2026-12-28</span>
-  <span>配套 demo：zmo-demo.html · 单文件 · 无外链</span>
+  <span>Z-mo Design Baseline v2.0 · 2026-12-28</span>
+  <span>配套 demo：zmo-demo.html（v7）· 单文件 · 无外链 · 136 项自检</span>
 </footer>
 
 </div>
+<script>
+(function(){
+  var base = /\/design\//.test(location.pathname) ? '../zmo-demo.html' : 'zmo-demo.html';
+  var frames = document.querySelectorAll('iframe[data-q]');
+  for (var i = 0; i < frames.length; i++) frames[i].src = base + frames[i].getAttribute('data-q');
+})();
+</script>
 </body>
 </html>
