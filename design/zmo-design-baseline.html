@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Z-mo 设计基线 v2.0 · 石墨纸工作站</title>
+<title>Z-mo 设计基线 v2.1 · 石墨纸工作站</title>
 <style>
 :root{
   --paper:#F1EEE7; --paper-2:#E6E2D7; --card:#FAF8F3; --card-2:#EFEBE1;
@@ -94,16 +94,16 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
   <div class="top-in">
     <div>
       <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5H20V8L8.6 16H20V19H4V16L15.4 8H4Z"/></svg></div><div>
-        <h1>Z-mo 设计基线 <span class="d">v2.0</span></h1>
+        <h1>Z-mo 设计基线 <span class="d">v2.1</span></h1>
         <div class="sub">石墨纸工作站 / 终端夜班 · Tokens / 组件 / 首页构图 / 页面稿</div>
       </div></div>
     </div>
-    <div class="meta">v2.0 · 2026-12-28<br>配套预览：内嵌 zmo-demo.html（v7）<br>口径：390dp 基准，360–460 自适应<br>快照键：zmo.snapshot.demo.v6</div>
+    <div class="meta">v2.1 · 2026-12-28<br>配套预览：内嵌 zmo-demo.html（v8）<br>口径：390dp 基准，360–460 自适应<br>快照键：zmo.snapshot.demo.v6</div>
   </div>
 </header>
 
 <nav class="toc"><div class="toc-in">
-  <a href="#changes">v2.0 变更</a>
+  <a href="#changes">v2.1 变更</a>
   <a href="#position">设计定位</a>
   <a href="#tokens">Tokens</a>
   <a href="#components">组件</a>
@@ -116,8 +116,16 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
 <div class="wrap">
 
 <section id="changes">
-  <h2><span class="n">00</span>v2.0 变更摘要</h2>
-  <p class="lead">用户否掉 v6 的「蓝白底色、AI 味太重」；视觉批判给出 2 个 P0 / 8 个 P1 / 6 个 P2。v2.0 不改功能、不改交互语义、不删流程，只重写视觉语言：浅色走 A「石墨纸工作站」+ C「工程蓝图」的网格与刻度，深色走 B「终端夜班」。逐条对照与自检结果见 <code>zmo-design-baseline.md</code> §10。</p>
+  <h2><span class="n">00</span>v2.1 变更摘要</h2>
+  <p class="lead">v2.0 换掉「蓝白底 + AI 模板」的整套视觉语言（浅色 A「石墨纸工作站」+ C 的网格刻度，深色 B「终端夜班」），复验 P0/P1 归零。v2.1 只做 5 个 P2 收尾：去 sparkle、引导页动作区贴底、浮钮与浮层阴影减重、桌面点阵降到 L 差 ≤2%，功能与 136 项自检不变。逐条证据见 <code>zmo-design-baseline.md</code> §10。</p>
+  <div class="grid cols-3" style="margin-top:14px">
+    <div class="card"><h4>去掉 AI 符号</h4><p>删除 <code>#i-spark</code>；空态改终端光标，思考块 <code>cpu</code>，减少动态 <code>monitor</code>。全文 <code>spark</code> / <code>✦</code> 计数 0。</p></div>
+    <div class="card"><h4>引导页贴底</h4><p>内容区独立滚动，CTA 固定安全区 + 1px 顶线；设备/准备/工作区/权限各补一组状态读数。390×844 空白 6–77px。</p></div>
+    <div class="card"><h4>浮钮减重</h4><p>「跳到最新」改 1px 线 + <code>0 4 12 @8%</code>；抽屉/弹层统一 <code>0 12 28 @10%</code>（深色 32%）+ 1px 描边。</p></div>
+    <div class="card"><h4>点阵降噪</h4><p>桌面点阵 alpha 5.5% → <code>0.8%</code>（深色 1.5%）；底色 230→228，L 差 1.5%，呈纸纹而非米点。</p></div>
+    <div class="card"><h4>大字号行值</h4><p>1.3 字号下右值允许两行右对齐；引导页卡片不再被 flex 压缩裁切。</p></div>
+    <div class="card"><h4>不变项</h4><p>136 项自检、全部 <code>data-act</code> / id、快照键 <code>zmo.snapshot.demo.v6</code>、v2.0 构图与 token。</p></div>
+  </div>
   <div class="grid cols-3" style="margin-top:14px">
     <div class="card"><h4>背景与材质</h4><p>删除 stage / phone / hero 全部蓝紫环境光与淡紫舞台；暖纸 <code>#F1EEE7</code>、深色暖黑 <code>#131110</code>；1280 改中性点阵工作台 + 顶部刻度。</p></div>
     <div class="card"><h4>唯一信号色</h4><p>蓝色退出大面积与品牌位；只留琥珀 <code>#B4531A</code>（深色 <code>#E5A063</code>）做主操作 / 选中 / 焦点；链接与次要动作改石墨 + 下划线。</p></div>
@@ -221,8 +229,8 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
       <div class="kv"><b>space</b><span>4 · 8 · 12 · 16（页边距）· 20 · 24 · 32 · 40</span></div>
       <div class="kv"><b>radius</b><span>4 小件 / 8 区块 / 12 浮层 / 999 仅头像与单选</span></div>
       <div class="kv"><b>touch</b><span>chip / tag 视觉 20–32，用伪元素扩到 44；图标按钮 44；主按钮 48</span></div>
-      <div class="kv"><b>层级</b><span>L0 纸底 / L1 透明 + 1px 线 / L2 纸面块 / L3 浮层 + 阴影</span></div>
-      <div class="kv"><b>阴影</b><span>只有抽屉 / 弹层 / 对话框 / toast / 1280 设备框</span></div>
+      <div class="kv"><b>层级</b><span>L0 纸底 / L1 透明 + 1px 线 / L2 纸面块 / L3 浮层 + <code>0 12 28 @10%</code></span></div>
+      <div class="kv"><b>阴影</b><span>抽屉 / 弹层 / 对话框 / toast；浮钮 <code>0 4 12 @8%</code>；点阵 alpha 0.8%</span></div>
     </div>
   </div>
   <table style="margin-top:16px">
@@ -254,7 +262,7 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
 
 <section id="screens">
   <h2><span class="n">04</span>页面稿（内嵌 demo 实况）</h2>
-  <p class="lead">以下为 <code>zmo-demo.html</code>（v7）在对应状态下的真实渲染（同一份代码、同一套 token），不是另画的手稿。直接操作可验证抽屉、审批失效、diff、模型切换与二次启动。</p>
+  <p class="lead">以下为 <code>zmo-demo.html</code>（v8）在对应状态下的真实渲染（同一份代码、同一套 token），不是另画的手稿。直接操作可验证抽屉、审批失效、diff、模型切换与二次启动。</p>
   <div class="devices">
 
     <div class="device"><div class="cap"><b>P1 首启</b><span>?state=first-launch · 第 1 步 / 共 6 步</span></div>
@@ -367,7 +375,7 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
         <li>引擎停止仍可浏览</li>
       </ul>
     </div>
-    <div class="card"><h4>视觉 / 品牌 v2.0</h4>
+    <div class="card"><h4>视觉 / 品牌 v2.1</h4>
       <ul class="check">
         <li>几何 Z 标 + 连字符琥珀，三处一致</li>
         <li>单屏琥珀填充 ≤5%，无蓝紫渐变</li>
@@ -376,6 +384,10 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
         <li>正文 ≥7:1、次要 ≥4.5:1</li>
         <li>数字 / 端口 / token / 行号 / 耗时等宽</li>
         <li>状态灯静态；动效 120 / 160 / 220 / 260</li>
+        <li>无 sparkle / 星芒；空态用终端光标</li>
+        <li>引导页空白 ≤80，CTA 常驻安全区</li>
+        <li>浮层阴影 0 12 28 @10% + 1px 线</li>
+        <li>桌面点阵 L 差 ≤2%，手机不铺点阵</li>
         <li>首页主位占屏 24–30%，最近 ≤3 条</li>
         <li>空态虚线块、错误态语义色块 + 唯一 CTA</li>
         <li>1.3 字号 360dp 不溢出；触控 ≥44</li>
@@ -424,8 +436,8 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
 </section>
 
 <footer>
-  <span>Z-mo Design Baseline v2.0 · 2026-12-28</span>
-  <span>配套 demo：zmo-demo.html（v7）· 单文件 · 无外链 · 136 项自检</span>
+  <span>Z-mo Design Baseline v2.1 · 2026-12-28</span>
+  <span>配套 demo：zmo-demo.html（v8）· 单文件 · 无外链 · 136 项自检</span>
 </footer>
 
 </div>

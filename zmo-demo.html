@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F4F6FA">
-<title>Z-mo · 本机 Agent 设计演示 v7</title>
+<title>Z-mo · 本机 Agent 设计演示 v8</title>
 <script>(function(){try{var m=location.search.match(/[?&]theme=(dark|light)/);var raw=localStorage.getItem('zmo.snapshot.demo.v6')||localStorage.getItem('zmo.snapshot.demo.v5')||localStorage.getItem('zmo.snapshot.demo.v4');var t=m?m[1]:(raw?JSON.parse(raw).theme:null);var d=t==='dark'||((!t||t==='system')&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();</script>
 <style>
 :root{
@@ -19,7 +19,7 @@
   --del:#A34A32; --del-soft:rgba(163,74,50,.09);
   --s1:#6E695C; --s2:#9A9382; --s3:#C08A4E; --s4:#D8D2C2;
   --shadow-1:none;
-  --shadow-2:0 14px 36px rgba(32,27,18,.16),0 2px 6px rgba(32,27,18,.08);
+  --shadow-2:0 12px 28px rgba(0,0,0,.10);
   --r-xl:8px; --r-lg:8px; --r-md:4px; --r-pill:999px;
   --f:1; --cmp-h:0px;
   --m90:90ms; --m160:160ms; --m240:240ms; --m340:340ms;
@@ -36,7 +36,7 @@
   --add:#79C3B1; --add-soft:rgba(121,195,177,.10);
   --del:#E59A80; --del-soft:rgba(229,154,128,.10);
   --s1:#B3AB99; --s2:#847D6C; --s3:#C08A4E; --s4:#413C33;
-  --shadow-2:0 18px 44px rgba(0,0,0,.55);
+  --shadow-2:0 12px 28px rgba(0,0,0,.32);
 }
 *{box-sizing:border-box}
 [hidden]{display:none !important}
@@ -74,10 +74,10 @@ p{margin:0}
 .stage{
   position:relative;height:100dvh;padding-bottom:38px;display:flex;align-items:center;justify-content:center;overflow:hidden;
   background-color:var(--bg-2);
-  background-image:radial-gradient(circle at 1px 1px,rgba(25,22,16,.055) 1px,transparent 0);
+  background-image:radial-gradient(circle at 1px 1px,rgba(25,22,16,.008) 1px,transparent 0);
   background-size:22px 22px;
 }
-[data-theme="dark"] .stage{background-image:radial-gradient(circle at 1px 1px,rgba(255,248,235,.05) 1px,transparent 0)}
+[data-theme="dark"] .stage{background-image:radial-gradient(circle at 1px 1px,rgba(255,248,235,.015) 1px,transparent 0)}
 .phone{
   position:relative;width:100%;max-width:440px;height:calc(100dvh - 38px);display:flex;flex-direction:column;
   background:var(--bg);overflow:hidden;isolation:isolate;
@@ -91,7 +91,7 @@ p{margin:0}
   .stage::after{content:'';position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--line);opacity:.22;z-index:0}
   .phone{
     z-index:1;max-width:412px;height:min(900px,94dvh);border-radius:12px;border:1px solid var(--line-2);
-    box-shadow:0 24px 64px rgba(30,25,16,.20),0 2px 6px rgba(30,25,16,.10);
+    box-shadow:0 10px 28px rgba(30,25,16,.14);
   }
   [data-theme="dark"] .phone{box-shadow:0 26px 70px rgba(0,0,0,.65)}
 }
@@ -160,6 +160,7 @@ p{margin:0}
 .row-ic .i{width:19px;height:19px}
 .row-l{font-size:calc(14.5px * var(--f));line-height:1.4;min-width:0}
 .row-v{font-size:calc(12px * var(--f));color:var(--text-3);font-variant-numeric:tabular-nums;margin-left:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:48%}
+[data-fs="lg"] .row-v{white-space:normal;overflow:visible;text-overflow:clip;max-width:54%;text-align:right;line-height:1.35}
 .row-c{color:var(--text-3);width:18px;height:18px;margin-left:2px}
 .row:active{background:var(--surface-2)}
 .row-l.grow{flex:1 1 auto}
@@ -215,7 +216,7 @@ p{margin:0}
 .pulse{width:6px;height:6px;border-radius:1px;background:var(--accent);display:inline-block;margin-right:6px}
 
 /* 首启 */
-.ob{padding:20px 20px 28px;display:flex;flex-direction:column;gap:16px;min-height:100%}
+.ob{padding:0;display:flex;flex-direction:column;height:100%;min-height:100%;gap:0}
 .ob-step{display:flex;flex-direction:column;gap:8px;padding-top:4px}
 .ob-step-b{display:flex;align-items:center;justify-content:space-between}
 .ob-dots{display:flex;gap:4px}
@@ -228,7 +229,9 @@ p{margin:0}
 .ob-point{display:flex;gap:12px;align-items:flex-start}
 .ob-point .i{color:var(--text-2);margin-top:2px}
 .ob-head{display:flex;flex-direction:column;gap:8px;padding-top:4px}
-.ob-foot{margin-top:auto;display:flex;flex-direction:column;gap:10px;padding-top:12px}
+.ob-body{flex:1 1 auto;min-height:0;overflow-y:auto;padding:18px 20px 8px;display:flex;flex-direction:column;gap:14px}
+.ob-body>*{flex:0 0 auto}
+.ob-foot{flex:0 0 auto;margin:0;display:flex;flex-direction:column;gap:8px;padding:10px 20px calc(10px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
 .ob-note{text-align:center;padding:0 12px}
 .ob .btn{width:100%}
 
@@ -442,7 +445,7 @@ p{margin:0}
 @keyframes sp{to{transform:rotate(360deg)}}
 .jump{
   position:absolute;right:14px;bottom:12px;height:34px;padding:0 11px;border-radius:4px;
-  background:var(--surface);border:1px solid var(--line-2);box-shadow:var(--shadow-2);display:inline-flex;align-items:center;gap:4px;
+  background:var(--surface);border:1px solid var(--line-2);box-shadow:0 4px 12px rgba(0,0,0,.08);display:inline-flex;align-items:center;gap:4px;
   font-size:calc(11.5px * var(--f));color:var(--text-2);z-index:2;
 }
 .jump .i{width:15px;height:15px}
@@ -754,9 +757,9 @@ body.con-open .console{transform:translateX(0)}
 <symbol id="i-arrow-down" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.5v13M6.8 13.2L12 18.5l5.2-5.3"/></g></symbol>
 <symbol id="i-download" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.4v9.2M7.8 9.8L12 14l4.2-4.2M5 19.2h14"/></g></symbol>
 <symbol id="i-wifi-off" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 9.4a13 13 0 0110-3.1M20 9.4a13 13 0 00-4-2.6M6.6 12.6a9 9 0 015-2.3M12 18.4v.2M4 4l16 16"/></g></symbol>
-<symbol id="i-spark" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 4l1.9 4.9L18.8 10l-4.9 1.9L12 16.8l-1.9-4.9L5.2 10l4.9-1.1z"/></g></symbol>
+
 <symbol id="i-code" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.6 7.4L4 12l4.6 4.6M15.4 7.4L20 12l-4.6 4.6"/></g></symbol>
-<symbol id="i-book" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 5.4h6a2 2 0 012 2v11a2.4 2.4 0 00-2.4-2.2H4.2z"/><path d="M19.8 5.4h-6a2 2 0 00-2 2v11a2.4 2.4 0 012.4-2.2h5.6z"/></g></symbol>
+<symbol id="i-database" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></g></symbol><symbol id="i-book" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 5.4h6a2 2 0 012 2v11a2.4 2.4 0 00-2.4-2.2H4.2z"/><path d="M19.8 5.4h-6a2 2 0 00-2 2v11a2.4 2.4 0 012.4-2.2h5.6z"/></g></symbol>
 <symbol id="i-forum" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 6.4A2.2 2.2 0 016.4 4.2h11.2a2.2 2.2 0 012.2 2.2v7.2a2.2 2.2 0 01-2.2 2.2H9.4L5 19.4V6.4z"/></g></symbol>
 <symbol id="i-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="currentColor"/></symbol>
 </defs></svg>
@@ -1139,7 +1142,7 @@ function obStep(n) {
     '<span class="ob-dots">' + [1,2,3,4,5,6].map((i) => '<i class="' + (i <= n ? 'on' : '') + '"></i>').join('') + '</span></div></div>';
 }
 function viewIntro() {
-  return '<section class="ob">' +
+  return '<section class="ob"><div class="ob-body">' + obStep(1) +
     '<div class="ob-hero">' +
       '<div class="ob-brand">' + logo('lg') + '<div><div class="ob-word">Z-mo</div><div class="t-cap muted">ZCode 的本机 Agent</div></div></div>' +
       '<h1 class="t-display">把 Agent 装进这台手机</h1>' +
@@ -1156,7 +1159,11 @@ function viewIntro() {
       '<div class="ob-art-row mono">+    token = await store.refreshOrThrow();</div>' +
       '<div class="ob-art-f"><span class="t-cap muted">2 个文件 · 14 行新增 · 可复制补丁</span><span class="chip">查看改动</span></div>' +
     '</div>' +
-    '<div class="ob-foot">' + obStep(1) +
+    '<div class="group"><div class="group-h t-cap">安装概览</div><div class="card list">' +
+      rowStatic('terminal', '运行时', '<span class="mono">1.4.0</span> · arm64-v8a') +
+      rowStatic('download', '安装体积', '<span class="mono">约 300 MB</span> · 无需电脑') +
+    '</div></div>' +
+    '</div>' + '<div class="ob-foot">' +
       '<button class="btn primary" data-act="obNext">开始设置</button>' +
       '<p class="t-cap muted ob-note">预计 3 分钟 · 需要约 300 MB 空间</p>' +
     '</div></section>';
@@ -1164,7 +1171,7 @@ function viewIntro() {
 function viewDevice() {
   const d = S.device;
   const low = d.freeGB < 2;
-  return '<section class="ob">' + obStep(2) +
+  return '<section class="ob"><div class="ob-body">' + obStep(2) +
     '<div class="ob-head"><h1 class="t-h1">先确认这台设备</h1><p class="t-body muted">运行时只能在支持的架构上安装，检查结果会留存到设置里。</p></div>' +
     '<div class="card list">' +
       rowStatic('cpu', '系统', d.api) + rowStatic('cpu', '架构', d.arch) +
@@ -1172,14 +1179,19 @@ function viewDevice() {
       rowStatic('cpu', '内存', d.memGB + ' GB') +
     '</div>' +
     (low ? '<div class="note warn">' + ic('alert') + '<span>空间偏少：低于 2 GB 时会提示，低于 1 GB 会拦截发送，低于 300 MB 进入只读。</span></div>' : '') +
-    '<div class="ob-foot"><button class="btn primary" data-act="obNext">继续</button>' +
+    '<div class="group"><div class="group-h t-cap">安装要求</div><div class="card list">' +
+      rowStatic('terminal', '运行时', '<span class="mono">1.4.0</span> · arm64-v8a') +
+      rowStatic('download', '安装包', '<span class="mono">约 300 MB</span>') +
+      rowStatic('folder', '安装位置', '应用私有目录') +
+    '</div></div>' +
+    '</div><div class="ob-foot"><button class="btn primary" data-act="obNext">继续</button>' +
       '<button class="btn ghost" data-act="recheck">重新检查</button></div></section>';
 }
 function viewPrep() {
   const r = S.runtime;
   const p = r.progress;
   const steps = [['下载运行时 1.4.0', 0, 62], ['校验签名', 62, 76], ['解包到应用目录', 76, 100]];
-  return '<section class="ob">' + obStep(3) +
+  return '<section class="ob"><div class="ob-body">' + obStep(3) +
     '<div class="ob-head"><h1 class="t-h1">安装本机运行时</h1><p class="t-body muted">约 300 MB。安装后引擎在本机执行命令与文件编辑，不经过云端。</p></div>' +
     '<div class="card pad">' +
       '<div class="prep-h"><div><div class="t-title">Z-mo Runtime</div><div class="t-cap muted mono">1.4.0 · arm64-v8a</div></div>' +
@@ -1192,16 +1204,23 @@ function viewPrep() {
       }).join('') + '</div>' +
       (r.lastError ? '<div class="note danger">' + ic('alert') + '<span>' + esc(r.lastError) + '</span></div>' : '') +
     '</div>' +
-    '<div class="ob-foot">' +
+    '<div class="group"><div class="group-h t-cap">安装读数</div><div class="card list">' +
+      rowStatic('download', '下载大小', '<span class="mono">300 MB</span>') +
+      rowStatic('shield', '校验方式', '<span class="mono">SHA-256</span>') +
+      rowStatic('folder', '安装位置', '应用私有目录') +
+      rowStatic('file', '来源', '随安装包内置') +
+    '</div></div>' +
+    '<div class="note">' + ic('refresh') + '<span>安装期间可以离开，回到应用会从断点继续；失败会保留已下载分片。</span></div>' +
+    '</div><div class="ob-foot">' +
       (r.installed ? '<button class="btn primary" data-act="obNext">继续</button>'
         : r.lastError ? '<button class="btn primary" data-act="installRuntime">重试安装</button>'
         : '<button class="btn primary" data-act="installRuntime">' + (p > 0 && p < 100 ? '继续安装' : '开始安装') + '</button>') +
-      '<p class="t-cap muted ob-note">安装期间可以离开，回到应用会继续。</p></div></section>';
+      '</div></section>';
 }
 function viewWorkspaceInit() {
   const steps = ['创建目录', '写入 .zmo/config.json', '生成忽略规则', '扫描已有文件'];
   const done = S.workspace.inited ? 4 : 0;
-  return '<section class="ob">' + obStep(4) +
+  return '<section class="ob"><div class="ob-body">' + obStep(4) +
     '<div class="ob-head"><h1 class="t-h1">选一个工作区</h1><p class="t-body muted">Agent 只会在这个目录里读写。改动会先以 diff 呈现。</p></div>' +
     '<div class="card pad">' +
       '<div class="pathbox mono"><span class="trunc">' + esc(S.workspace.path) + '</span></div>' +
@@ -1211,7 +1230,13 @@ function viewWorkspaceInit() {
         '<span class="t-cap muted">' + (i < done ? '完成' : '等待') + '</span></div>').join('') + '</div>' +
       (S.workspace.inited ? '<div class="note">' + ic('folder') + '<span>找到 12 个文件 · 忽略 ' + WS_IGNORE.length + ' 条规则</span></div>' : '') +
     '</div>' +
-    '<div class="ob-foot">' +
+    '<div class="group"><div class="group-h t-cap">工作区读数</div><div class="card list">' +
+      rowStatic('lock', '访问范围', '仅此目录读写') +
+      rowStatic('file', '忽略规则', '<span class="mono">' + WS_IGNORE.length + '</span> 条') +
+      rowStatic('diff', '版本管理', '不自动提交') +
+      rowStatic('folder', '初始化', '写入 <span class="mono">.zmo/config.json</span>') +
+    '</div></div>' +
+    '</div><div class="ob-foot">' +
       (S.workspace.inited ? '<button class="btn primary" data-act="obNext">继续</button>'
         : '<button class="btn primary" data-act="initWorkspace">初始化工作区</button>') + '</div></section>';
 }
@@ -1229,7 +1254,7 @@ function modelRows() {
 }
 function viewModelSetup() {
   const none = !S.model.loggedIn && !MODEL_GROUPS[1].models.length;
-  return '<section class="ob">' + obStep(5) +
+  return '<section class="ob"><div class="ob-body">' + obStep(5) +
     '<div class="ob-head"><h1 class="t-h1">配置模型</h1><p class="t-body muted">用 ZCode 账号，或填一个 OpenAI 兼容的地址。切换只作用于下一条消息。</p></div>' +
     (S.model.loading ? '<div class="card pad"><div class="sk h20"></div><div class="sk h14"></div><div class="sk h14"></div></div>' :
       none ? '<div class="empty"><div class="empty-art">' + ic('cpu') + '</div><p class="t-body">没有可用模型</p><button class="btn primary" data-act="loginAccount">登录 ZCode 账号</button></div>' :
@@ -1237,18 +1262,24 @@ function viewModelSetup() {
     '<div class="card" role="radiogroup" aria-label="思考深度">' + DEPTHS.map((d) => '<button class="drow tap ' + (S.model.depth === d.id ? 'on' : '') + '" role="radio" aria-checked="' + (S.model.depth === d.id) + '" data-act="setDepth" data-id="' + d.id + '">' +
       '<span class="radio ' + (S.model.depth === d.id ? 'on' : '') + '">' + (S.model.depth === d.id ? ic('check') : '') + '</span>' +
       '<span><span class="t-label">' + d.name + '</span><span class="t-cap muted block">' + d.note + '</span></span></button>').join('') + '</div>' +
-    '<div class="ob-foot"><button class="btn primary" data-act="finishModel" ' + (S.model.current ? '' : 'disabled') + '>保存并生效</button>' +
+    '</div><div class="ob-foot"><button class="btn primary" data-act="finishModel" ' + (S.model.current ? '' : 'disabled') + '>保存并生效</button>' +
       '<button class="btn text" data-act="skipModel">稍后配置</button></div></section>';
 }
 function viewPermission() {
-  return '<section class="ob">' + obStep(6) +
+  return '<section class="ob"><div class="ob-body">' + obStep(6) +
     '<div class="ob-head"><h1 class="t-h1">两件事需要你授权</h1><p class="t-body muted">现在不授权也能用，只是长任务在后台被系统结束时收不到提醒。</p></div>' +
     '<div class="card list">' +
-      rowStatic('bell', '通知', '回合完成、失败或需要确认时提醒') +
-      rowStatic('cpu', '后台运行', '锁屏后保持引擎，跑完当前回合') +
+      rowStatic('bell', '通知', '完成 / 失败 / 待确认') +
+      rowStatic('cpu', '后台运行', '锁屏后跑完当前回合') +
     '</div>' +
     '<div class="note">' + ic('shield') + '<span>不申请存储权限：工作区通过系统文件选择器授权，只访问你选中的目录。</span></div>' +
-    '<div class="ob-foot"><button class="btn primary" data-act="grantPerm">允许并继续</button>' +
+    '<div class="group"><div class="group-h t-cap">授权范围</div><div class="card list">' +
+      rowStatic('bell', '通知范围', '完成 / 失败 / 待确认') +
+      rowStatic('clock', '后台时长', '仅当前回合') +
+      rowStatic('lock', '存储权限', '不申请') +
+      rowStatic('wifi-off', '上传范围', '仅模型请求') +
+    '</div></div>' +
+    '</div><div class="ob-foot"><button class="btn primary" data-act="grantPerm">允许并继续</button>' +
       '<button class="btn text" data-act="skipPerm">暂不授权，先进入应用</button></div></section>';
 }
 
@@ -1343,7 +1374,7 @@ function viewHome() {
     (S.workspace.name
       ? '<span class="trunc">' + esc(S.workspace.name) + ' · ' + esc(S.workspace.branch) + ' · ' + fileCount() + ' 个文件</span>'
       : '<button class="link tap" data-act="pickDir">未选择工作区 · 选择目录</button>') + '</div>';
-  const empty = !S.sessions.length ? '<div class="empty home-empty"><div class="empty-art">' + ic('spark') + '</div>' +
+  const empty = !S.sessions.length ? '<div class="empty home-empty"><div class="empty-art">' + ic('terminal') + '</div>' +
     '<p class="t-body">还没有会话。描述一件要改的事，或从示例开始。</p>' +
     '<div class="empty-eg">' + ['修复登录 401', '加一个深色主题', '读一遍这个仓库'].map((t) => '<button class="link tap" data-act="example" data-t="' + esc(t) + '">' + t + '</button>').join('') + '</div></div>' : '';
   return '<section class="home">' + wb +
@@ -1377,7 +1408,7 @@ function blockHtml(b, i, s) {
   if (b.k === 'think') {
     const open = !!S.ui.thinkOpen[i];
     return '<div class="think ' + (open ? 'open' : '') + '"><button class="think-h tap" data-act="toggleThink" data-i="' + i + '" aria-expanded="' + open + '">' +
-      ic('spark') + '<span class="t-label">思考过程</span><span class="t-cap muted">' + b.steps.length + ' 步</span>' + ic('chev-d', 'think-c') + '</button>' +
+      ic('terminal') + '<span class="t-label">思考过程</span><span class="t-cap muted">' + b.steps.length + ' 步</span>' + ic('chev-d', 'think-c') + '</button>' +
       '<div class="think-b"><p class="t-cap">' + esc(b.text) + '</p><ol>' + b.steps.map((x) => '<li class="t-cap">' + esc(x) + '</li>').join('') + '</ol></div></div>';
   }
   if (b.k === 'tool') return toolRow(b);
@@ -1442,7 +1473,7 @@ function approvalHtml(s) {
 function viewChat() {
   const s = chatSession();
   if (!s) {
-    return '<section class="chat"><div class="empty chat-empty"><div class="empty-art">' + ic('spark') + '</div>' +
+    return '<section class="chat"><div class="empty chat-empty"><div class="empty-art">' + ic('terminal') + '</div>' +
       '<p class="t-body">描述你要改的代码，或粘贴一段报错。</p>' +
       '<p class="t-cap muted">Agent 会先读工作区，再给改动与 diff。</p></div></section>';
   }
@@ -1562,7 +1593,7 @@ function viewSettingsModels() {
     '</div></div>' +
     '<div class="note">' + ic('refresh') + '<span>切换模型或深度只作用于下一条消息，不会重启引擎，已发送内容不变。</span></div>' +
     '<div class="group"><div class="card list">' +
-      '<button class="row tap" data-act="openModel"><span class="row-ic">' + ic('spark') + '</span><span class="row-l">切换模型</span>' + ic('chev-r', 'row-c') + '</button>' +
+      '<button class="row tap" data-act="openModel"><span class="row-ic">' + ic('cpu') + '</span><span class="row-l">切换模型</span>' + ic('chev-r', 'row-c') + '</button>' +
       '<button class="row tap" data-act="go" data-r="settingsByok"><span class="row-ic">' + ic('key') + '</span><span class="row-l">BYOK 配置</span><span class="row-v">' + (S.model.byok.configured ? '已配置' : '未配置') + '</span>' + ic('chev-r', 'row-c') + '</button>' +
       (S.model.loggedIn
         ? '<button class="row tap" data-act="logout"><span class="row-ic danger-text">' + ic('x') + '</span><span class="row-l">退出登录</span></button>'
@@ -1620,7 +1651,7 @@ function viewSettingsAppearance() {
       '<div class="preview"><div class="t-title">预览</div><div class="t-body">Agent 会先读工作区，再给改动。</div><div class="t-cap muted">辅助信息用小一号字，不影响主流程。</div></div>' +
     '</div></div>' +
     '<div class="group"><div class="card list">' +
-      '<div class="row"><span class="row-ic">' + ic('spark') + '</span><span class="row-l grow">减少动态</span>' +
+      '<div class="row"><span class="row-ic">' + ic('monitor') + '</span><span class="row-l grow">减少动态</span>' +
         '<button class="switch tap" role="switch" aria-checked="' + !!S.reduceMotion + '" data-act="toggleMotion" aria-label="减少动态"><i></i></button></div>' +
     '</div></div>' +
     '<p class="t-cap muted page-foot">特大字号下按钮会自动换行，正文不会横向截断。</p>' +
@@ -3765,7 +3796,7 @@ async function selfTestBody() {
   P(!!$('.drawer') && $('#layer').classList.contains('closing'), 'p214/drawer-exit-anim', '');
   await wait(280);
   P(!$('.drawer'), 'p214/drawer-removed', '');
-  P(document.title.indexOf('v7') >= 0 && SNAP_KEY === 'zmo.snapshot.demo.v6', 'p220/version', document.title);
+  P(document.title.indexOf('v8') >= 0 && SNAP_KEY === 'zmo.snapshot.demo.v6', 'p220/version', document.title);
   navTo('chat'); S.chatId = 's1'; render();
   const cs = chatSession(); cs.turn = { status: 'interrupted', step: 4, steps: 12, runId: 0 };
   const beforeResume = cs.msgs.length;
