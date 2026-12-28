@@ -420,7 +420,18 @@ class ChatController extends ChangeNotifier {
       _touchUpdatedAt = true;
     } on ChatTransportException catch (failure) {
       _retryMergeBlock = null;
-      error = failure.message;
+      if (failure.kind == ChatTransportErrorKind.cursorUnavailable) {
+        // 0.9s 强杀可能连 assistant 行都没有：协议只支持按 assistant 行 retryTurn，
+        // 没有目标时明确告知，并把原文放回输入框，给出可恢复路径。
+        final String? text = session.pendingInitialSend?.text ?? _lastUserText();
+        if (text != null && text.trim().isNotEmpty) {
+          session.draft = text;
+          _scheduleSave();
+        }
+        error = '该回合还没有可继续的回复。已将内容放回输入框，请重新发送。';
+      } else {
+        error = failure.message;
+      }
       session.lastError = null;
     } on Object catch (failure) {
       _retryMergeBlock = null;

@@ -195,7 +195,7 @@ Map<String, Object?> assistantRow(
   String text, {
   String state = 'streaming',
   String turnId = 'turn-1',
-  bool canRetry = true,
+  bool? canRetry = true,
   String? model,
   String? providerId,
 }) {
@@ -208,7 +208,7 @@ Map<String, Object?> assistantRow(
     'state': state,
     'model': ?model,
     'providerId': ?providerId,
-    'actions': <String, Object?>{if (canRetry) 'canRetry': true},
+    if (canRetry == true) 'actions': <String, Object?>{'canRetry': true},
     'createdAt': DateTime.now().millisecondsSinceEpoch,
   };
 }

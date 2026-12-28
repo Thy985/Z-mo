@@ -679,6 +679,88 @@ void main() {
     return (controller: result.controller, factory: result.factory);
   }
 
+  test('停止后继续：真实行没有 actions 也走 retryTurn', () async {
+    final result = await _pumpController();
+    await result.controller.sendText('继续写');
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[
+        userRow(0, '继续写'),
+        // 真机形状：interrupted 行没有 actions 字段。
+        assistantRow(1, '半截', state: 'interrupted', canRetry: null),
+      ],
+      phase: 'running',
+    );
+    await result.controller.stop();
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedInterrupted')},
+    ]);
+    expect(result.controller.canRetry, isTrue);
+
+    await result.controller.retry();
+
+    expect(result.factory.transport.retried, isNotEmpty, reason: '继续必须发 retryTurn');
+    expect(result.factory.transport.sent, <String>['继续写'], reason: '继续不得 sendText');
+    expect(
+      result.controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.user).length,
+      1,
+    );
+    result.controller.dispose();
+  });
+
+  test('0.9s 强杀无 assistant 行：继续给出明确提示并把原文放回输入框', () async {
+    final result = await _pumpController(
+      prepare: (ChatSession session) {
+        session.blocks.add(
+          ChatBlock(
+            id: 'local-user-1',
+            kind: ChatBlockKind.user,
+            text: '修个 bug',
+            status: ChatBlockStatus.complete,
+          ),
+        );
+        session.runState = SessionRunState.interrupted;
+        session.pendingInitialSend = const TurnIntent(
+          attemptId: 'att_killed',
+          text: '修个 bug',
+          dispatched: true,
+        );
+      },
+    );
+    // 没有任何 assistant 行，也没有可重试目标。
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '修个 bug')],
+      phase: 'completedInterrupted',
+    );
+
+    await result.controller.retry();
+
+    expect(result.factory.transport.retried, isEmpty);
+    expect(result.factory.transport.sent, isEmpty);
+    expect(result.controller.error, contains('放回输入框'));
+    expect(result.controller.session.draft, '修个 bug', reason: '必须给可恢复路径');
+    result.controller.dispose();
+  });
+
+  test('误目标防护：最后一条 assistant 不可重试时继续失败，不重试旧行', () async {
+    final result = await _pumpController();
+    await result.controller.sendText('继续写');
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[
+        userRow(0, '继续写'),
+        assistantRow(1, '旧半截', state: 'interrupted', canRetry: null),
+        assistantRow(2, '已经完成的新回答', state: 'complete', canRetry: null),
+      ],
+      phase: 'completedInterrupted',
+    );
+
+    await result.controller.retry();
+
+    expect(result.factory.transport.retried, isEmpty, reason: '不能误重试上一段');
+    expect(result.factory.transport.sent, <String>['继续写']);
+    expect(result.controller.error, isNotNull);
+    result.controller.dispose();
+  });
+
   test('继续并块：累计文本用新文本整体替换', () async {
     final setup = await interrupted('半截');
     await setup.controller.retry();

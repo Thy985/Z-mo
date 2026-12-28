@@ -305,6 +305,13 @@ class SnapshotGate {
 ///
 /// 官方 schema：`baseRevision` 是 number，`baseLogEpoch` 是 **string**（log 代际），
 /// 两者必须同时携带，不能把 logEpoch 当数字读、也不能省略。
+///
+/// 目标选取（对齐官方 v4 `retryTurn`）：
+/// - 官方 `retryTurn` 的 target 是当前投影里**最后一条** assistantText 行（rowId + entityId），
+///   由 `row.actions.canRetry` 决定是否可点。
+/// - 现网中断行常不带 `actions`（`state=interrupted`），此时按行状态判定；
+///   若存在 actions 但没有 `canRetry:true`，则尊重引擎结论，不自行放行。
+/// - 快照先锁定最后一条 assistantText 行再判资格，绝不回退到更早的行。
 class TurnCursor {
   int? rowId;
   String? entityId;
@@ -328,9 +335,15 @@ class TurnCursor {
       final Object? rows = snapshot['rows'];
       final Object? window = rows is Map ? rows['window'] : null;
       if (window is List) {
+        // 只取窗口里最后一条 assistantText：即使它不可重试也不回退到更早的行。
+        Map<String, Object?>? last;
         for (final Object? item in window) {
-          if (item is Map) _observeRow(Map<String, Object?>.from(item));
+          if (item is! Map) continue;
+          final Map<String, Object?> row = Map<String, Object?>.from(item);
+          if ('${row['kind'] ?? ''}' != 'assistantText') continue;
+          last = row;
         }
+        if (last != null && _retryable(last)) _setTarget(last);
       }
       return;
     }
@@ -369,18 +382,40 @@ class TurnCursor {
     }
   }
 
-  void _observeRow(Map<String, Object?> row) {
+  bool _retryable(Map<String, Object?> row) {
+    final Object? actions = row['actions'];
+    if (actions is Map) {
+      // 引擎给了 actions 就尊重它：没有 canRetry:true 一律不可重试。
+      return actions['canRetry'] == true;
+    }
+    if (actions != null) return false;
+    final String state = '${row['state'] ?? ''}';
+    // 现网中断/失败行没有 actions 字段：按行状态判定可继续。
+    return state == 'interrupted' || state == 'failed';
+  }
+
+  void _setTarget(Map<String, Object?> row) {
     final int? nextRowId = row['rowId'] is num ? (row['rowId']! as num).toInt() : null;
     final Object? rawEntity = row['entityId'];
     if (nextRowId == null || rawEntity is! String || rawEntity.trim().isEmpty) return;
-    final Object? actions = row['actions'];
-    final bool canRetry = actions is Map && actions['canRetry'] == true;
-    final String kind = '${row['kind'] ?? ''}';
-    // 只接受引擎明确允许重试的 assistant 行，绝不把不可重试的行当目标。
-    if (canRetry && kind == 'assistantText') {
-      rowId = nextRowId;
-      entityId = rawEntity.trim();
+    rowId = nextRowId;
+    entityId = rawEntity.trim();
+  }
+
+  void _observeRow(Map<String, Object?> row) {
+    if ('${row['kind'] ?? ''}' != 'assistantText') return;
+    final int? nextRowId = row['rowId'] is num ? (row['rowId']! as num).toInt() : null;
+    if (nextRowId == null) return;
+    if (!_retryable(row)) {
+      // 更新的 assistant 行不可重试：旧目标失效，避免误重试上一段。
+      if (rowId != null && nextRowId >= rowId!) {
+        rowId = null;
+        entityId = null;
+      }
+      return;
     }
+    // 只接受最后一条（同行 upsert 允许替换，更早的行不覆盖新目标）。
+    if (rowId == null || nextRowId >= rowId!) _setTarget(row);
   }
 }
 

@@ -124,6 +124,111 @@ void main() {
     expect(cursor.revision, 4);
   });
 
+  test('真实中断行没有 actions：按 state=interrupted 接受为继续目标', () {
+    final TurnCursor cursor = TurnCursor();
+    cursor.observe(<String, Object?>{
+      'kind': 'snapshot',
+      'snapshot': <String, Object?>{
+        'revision': 7,
+        'logEpoch': 'epoch-real',
+        'rows': <String, Object?>{
+          'window': <Map<String, Object?>>[
+            <String, Object?>{
+              'rowId': 31,
+              'turnId': 'turn-31',
+              'entityId': 'entity-31',
+              'kind': 'assistantText',
+              'text': '半截回答',
+              'state': 'interrupted',
+            },
+          ],
+        },
+      },
+    });
+
+    expect(cursor.hasTarget, isTrue);
+    expect(cursor.rowId, 31);
+    expect(cursor.entityId, 'entity-31');
+  });
+
+  test('actions 存在但 canRetry 不为 true：尊重引擎结论拒绝该行', () {
+    final TurnCursor cursor = TurnCursor();
+    cursor.observe(<String, Object?>{
+      'kind': 'snapshot',
+      'snapshot': <String, Object?>{
+        'revision': 8,
+        'logEpoch': 'epoch-real',
+        'rows': <String, Object?>{
+          'window': <Map<String, Object?>>[
+            <String, Object?>{
+              'rowId': 32,
+              'entityId': 'entity-32',
+              'kind': 'assistantText',
+              'state': 'interrupted',
+              'actions': <String, Object?>{'canFork': true},
+            },
+          ],
+        },
+      },
+    });
+
+    expect(cursor.hasTarget, isFalse);
+  });
+
+  test('误目标防护：最后一条 assistant 不可重试时不回退到更早的中断行', () {
+    final TurnCursor cursor = TurnCursor();
+    cursor.observe(<String, Object?>{
+      'kind': 'snapshot',
+      'snapshot': <String, Object?>{
+        'revision': 9,
+        'logEpoch': 'epoch-real',
+        'rows': <String, Object?>{
+          'window': <Map<String, Object?>>[
+            <String, Object?>{
+              'rowId': 40,
+              'entityId': 'entity-40',
+              'kind': 'assistantText',
+              'state': 'interrupted',
+            },
+            <String, Object?>{
+              'rowId': 41,
+              'entityId': 'entity-41',
+              'kind': 'assistantText',
+              'state': 'complete',
+            },
+          ],
+        },
+      },
+    });
+
+    expect(cursor.hasTarget, isFalse, reason: '不能重试上一段旧回答');
+  });
+
+  test('delta 收到真实中断行（无 actions）也能建立继续目标', () {
+    final TurnCursor cursor = TurnCursor();
+    cursor.observe(<String, Object?>{
+      'kind': 'snapshot',
+      'snapshot': <String, Object?>{'revision': 2, 'logEpoch': 'epoch-a', 'rows': <String, Object?>{'window': <Object?>[]}},
+    });
+    cursor.observe(<String, Object?>{
+      'kind': 'deltas',
+      'deltas': <Map<String, Object?>>[
+        <String, Object?>{
+          'op': 'row.upserted',
+          'row': <String, Object?>{
+            'rowId': 33,
+            'entityId': 'entity-33',
+            'kind': 'assistantText',
+            'state': 'interrupted',
+          },
+        },
+      ],
+    });
+
+    expect(cursor.rowId, 33);
+    expect(cursor.entityId, 'entity-33');
+  });
+
   test('快照未同步：抛类型化 cursorUnavailable', () async {
     await expectLater(
       sendRetryWithCursor(

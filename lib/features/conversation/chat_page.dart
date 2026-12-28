@@ -92,6 +92,14 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _onControllerChanged() {
+    // 控制器可能在「继续」失败时把原文放回 draft：同步回输入框，给用户可恢复路径。
+    final String draft = _controller.session.draft;
+    if (draft != _input.text && draft.isNotEmpty) {
+      _input.value = TextEditingValue(
+        text: draft,
+        selection: TextSelection.collapsed(offset: draft.length),
+      );
+    }
     if (_atBottom) _scrollToBottomSoon();
   }
 
