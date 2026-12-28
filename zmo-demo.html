@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F4F6FA">
-<title>Z-mo · 本机 Agent 设计演示 v11</title>
+<title>Z-mo · 本机 Agent 设计演示 v12</title>
 <script>(function(){try{var m=location.search.match(/[?&]theme=(dark|light)/);var raw=localStorage.getItem('zmo.snapshot.demo.v6')||localStorage.getItem('zmo.snapshot.demo.v5')||localStorage.getItem('zmo.snapshot.demo.v4');var t=m?m[1]:(raw?JSON.parse(raw).theme:null);var d=t==='dark'||((!t||t==='system')&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();</script>
 <style>
 :root{
@@ -23,6 +23,12 @@
   --glass-tint:250,248,243; --glass-border:rgba(255,255,255,.62); --glass-highlight:rgba(255,255,255,.80);
   --glass-blur:22px; --glass-sat:1.12; --glass-a-add:0; --ga:.80;
   --r-xs:8px; --r-sm:10px; --r-md:14px; --r-lg:18px; --r-xl:22px; --r-pill:999px; --k:1;
+  --page-py:calc(14px * var(--k)); --page-px:calc(16px * var(--k)); --page-pb:36px; --page-gap:calc(14px * var(--k));
+  --card-pad:calc(16px * var(--k)); --card-gap:calc(12px * var(--k));
+  --home-py:calc(10px * var(--k)); --home-pb:28px; --home-gap:calc(12px * var(--k));
+  --hero-pad:12px; --hero-gap:8px;
+  --srow-h:56px; --srow-py:11px; --srow-gap:3px; --srow-lh:1.35;
+  --row-h:calc(56px * var(--k)); --sheet-gap:calc(10px * var(--k)); --cmp-gap:calc(8px * var(--k));
   --f:1; --cmp-h:0px;
   --m90:90ms; --m160:160ms; --m240:240ms; --m340:340ms;
   --ease:cubic-bezier(.2,.7,.2,1);
@@ -39,16 +45,22 @@
   --glass-tint:250,248,243;
   --r-xs:8px; --r-sm:10px; --r-md:14px; --r-lg:18px; --r-xl:22px; --k:1;
 }
-/* 外观风格：石墨 */
+/* 外观风格：石墨（冷灰青，与纸墨 ΔE00 ≥6） */
 [data-style="graphite"], .sp[data-style="graphite"]{
-  --bg:#EDEDEA; --bg-2:#DEDEDA; --surface:#F7F7F4; --surface-2:#E8E8E3;
-  --line:#CFCFC8; --line-2:#B2B2A8;
-  --text:#17191A; --text-2:#4A4E4E; --text-3:#686D6C;
-  --accent:#3F6B5E; --accent-2:#2F5549; --accent-soft:#DCE8E2; --on-accent:#F7FBF8;
-  --ok:#3E7A3A; --ok-soft:#E3EDD9; --warn:#6F5516; --warn-soft:#EEE7D2; --danger:#96322A; --danger-soft:#F0E0DB;
-  --shadow-2:0 10px 22px rgba(18,24,21,.16);
-  --glass-tint:247,247,244;
+  --bg:#D6DFDD; --bg-2:#C9D4D1; --surface:#EDF3F1; --surface-2:#E0E8E5;
+  --line:#BCC9C5; --line-2:#9FADA8;
+  --text:#14191A; --text-2:#454E4E; --text-3:#525E5D;
+  --accent:#3A6457; --accent-2:#2F5549; --accent-soft:#D3E3DD; --on-accent:#F7FBF8;
+  --ok:#2F6B52; --ok-soft:#DCE9E3; --warn:#66541C; --warn-soft:#E8E6D6; --danger:#8E2F26; --danger-soft:#EDDEDA;
+  --shadow-2:0 10px 22px rgba(10,32,29,.18);
+  --glass-tint:237,243,241;
   --r-xs:6px; --r-sm:10px; --r-md:14px; --r-lg:16px; --r-xl:20px; --k:.95;
+  --page-py:11px; --page-px:14px; --page-pb:30px; --page-gap:10px;
+  --card-pad:12px; --card-gap:8px;
+  --home-py:8px; --home-pb:22px; --home-gap:9px;
+  --hero-pad:10px; --hero-gap:6px;
+  --srow-h:52px; --srow-py:6px; --srow-gap:2px; --srow-lh:1.3;
+  --row-h:50px; --sheet-gap:8px; --cmp-gap:7px;
 }
 /* 外观风格：暖砂 */
 [data-style="sand"], .sp[data-style="sand"]{
@@ -88,13 +100,19 @@
   --r-xs:8px; --r-sm:10px; --r-md:14px; --r-lg:18px; --r-xl:22px; --k:1;
 }
 [data-theme="dark"][data-style="graphite"], [data-theme="dark"] .sp[data-style="graphite"]{
-  --bg:#121413; --bg-2:#0A0C0B; --surface:#1B1E1C; --surface-2:#242826;
-  --line:#303531; --line-2:#454B46;
-  --text:#E8EAE6; --text-2:#B9BEB8; --text-3:#8C928B;
-  --accent:#7FBFA8; --accent-2:#A3D6C3; --accent-soft:#1F2E28; --on-accent:#0B1512;
-  --ok:#9CCB8F; --ok-soft:#1B2417; --warn:#D6B471; --warn-soft:#292317; --danger:#E59A8C; --danger-soft:#2A1A17;
-  --shadow-2:0 12px 26px rgba(0,0,0,.55); --glass-tint:23,26,24;
+  --bg:#0F1819; --bg-2:#081011; --surface:#141F20; --surface-2:#1B2829;
+  --line:#263839; --line-2:#38504F;
+  --text:#E6EEEC; --text-2:#B2C1BF; --text-3:#849594;
+  --accent:#7FBFA8; --accent-2:#A3D6C3; --accent-soft:#132A28; --on-accent:#06110F;
+  --ok:#93C9A4; --ok-soft:#16241C; --warn:#D2B472; --warn-soft:#272317; --danger:#E39A8E; --danger-soft:#291B18;
+  --shadow-2:0 12px 26px rgba(0,14,14,.58); --glass-tint:15,24,25;
   --r-xs:6px; --r-sm:10px; --r-md:14px; --r-lg:16px; --r-xl:20px; --k:.95;
+  --page-py:11px; --page-px:14px; --page-pb:30px; --page-gap:10px;
+  --card-pad:12px; --card-gap:8px;
+  --home-py:8px; --home-pb:22px; --home-gap:9px;
+  --hero-pad:10px; --hero-gap:6px;
+  --srow-h:52px; --srow-py:6px; --srow-gap:2px; --srow-lh:1.3;
+  --row-h:50px; --sheet-gap:8px; --cmp-gap:7px;
 }
 [data-theme="dark"][data-style="sand"], [data-theme="dark"] .sp[data-style="sand"]{
   --bg:#171310; --bg-2:#0D0A08; --surface:#211B16; --surface-2:#2A231C;
@@ -235,15 +253,15 @@ p{margin:0}
 .screen::-webkit-scrollbar{width:0}
 
 /* 通用块：区块 + 1px 线，卡片不再有阴影 */
-.page{padding:calc(14px * var(--k)) calc(16px * var(--k)) 36px;display:flex;flex-direction:column;gap:calc(14px * var(--k));min-height:100%}
+.page{padding:var(--page-py) var(--page-px) var(--page-pb);display:flex;flex-direction:column;gap:var(--page-gap);min-height:100%}
 .page-foot{color:var(--text-3);padding:4px 2px 0}
 .card{background:transparent;border:1px solid var(--line);border-radius:var(--r-md);box-shadow:none;overflow:hidden}
-.card.pad{padding:calc(16px * var(--k));display:flex;flex-direction:column;gap:calc(12px * var(--k))}
+.card.pad{padding:var(--card-pad);display:flex;flex-direction:column;gap:var(--card-gap)}
 .card.list{display:flex;flex-direction:column}
 .card.list.flush{border-radius:var(--r-md)}
 .group{display:flex;flex-direction:column;gap:6px}
 .group-h{padding:0 2px;color:var(--text-3);font-weight:600;letter-spacing:.12em;text-transform:uppercase;font-size:calc(10.5px * var(--f))}
-.row{display:flex;align-items:center;gap:10px;min-height:calc(56px * var(--k));padding:8px 14px;width:100%;position:relative}
+.row{display:flex;align-items:center;gap:10px;min-height:var(--row-h);padding:8px 14px;width:100%;position:relative}
 .row+.row{border-top:1px solid var(--line)}
 .row-ic{width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;color:var(--text-2);flex:0 0 auto}
 .row-ic .i{width:19px;height:19px}
@@ -381,7 +399,7 @@ p{margin:0}
 [data-theme="dark"] .seg-b.on{background:var(--surface-2);border-color:var(--line-2)}
 
 /* 首页：工作台抬头 + 主位输入 + 最近任务 */
-.home{padding:calc(10px * var(--k)) calc(16px * var(--k)) 28px;display:flex;flex-direction:column;gap:calc(12px * var(--k))}
+.home{padding:var(--home-py) var(--page-px) var(--home-pb);display:flex;flex-direction:column;gap:var(--home-gap)}
 .wb{display:flex;align-items:center;gap:4px;min-height:38px;margin:0 -4px 2px;padding:0 4px;border-bottom:1px solid var(--line)}
 .wb-b{display:inline-flex;align-items:center;gap:6px;height:38px;padding:0 6px;border-radius:var(--r-xs);color:var(--text-2);font-size:calc(11.5px * var(--f));min-width:0}
 .wb-b:active{background:var(--surface-2)}
@@ -403,7 +421,7 @@ p{margin:0}
 .home-attach{margin:-2px 0 2px}
 .hero{
   position:relative;border-radius:var(--r-md);border:1px solid var(--line);background:var(--surface);
-  padding:12px;display:flex;flex-direction:column;gap:8px;box-shadow:none;overflow:hidden;
+  padding:var(--hero-pad);display:flex;flex-direction:column;gap:var(--hero-gap);box-shadow:none;overflow:hidden;
 }
 .hero-k{font-size:calc(10.5px * var(--f));font-weight:600;letter-spacing:.14em;color:var(--text-3);text-transform:uppercase;display:flex;align-items:center;gap:7px}
 .hero-k::before{content:'';width:12px;height:2px;background:var(--accent);flex:0 0 auto}
@@ -444,10 +462,10 @@ p{margin:0}
 .send[disabled]{opacity:.4}
 .recent{display:flex;flex-direction:column;gap:0;border-top:1px solid var(--line);margin-top:2px}
 .recent-h{display:flex;align-items:center;justify-content:space-between;padding:10px 2px 6px}
-.srow{display:flex;align-items:center;gap:10px;padding:11px 2px;border:0;border-bottom:1px solid var(--line);border-radius:0;width:100%;min-height:56px;background:transparent;margin:0}
+.srow{display:flex;align-items:center;gap:10px;padding:var(--srow-py) 2px;border:0;border-bottom:1px solid var(--line);border-radius:0;width:100%;min-height:var(--srow-h);background:transparent;margin:0}
 .srow:active{background:var(--surface-2)}
-.srow-t{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 auto}
-.srow-title{font-size:calc(14.5px * var(--f));font-weight:600;letter-spacing:-.01em;line-height:1.35}
+.srow-t{display:flex;flex-direction:column;gap:var(--srow-gap);min-width:0;flex:1 1 auto}
+.srow-title{font-size:calc(14.5px * var(--f));font-weight:600;letter-spacing:-.01em;line-height:var(--srow-lh)}
 .srow>.i{width:15px;height:15px;color:var(--text-3)}
 .home-tip{display:flex;align-items:center;gap:6px;padding:2px 2px 0;color:var(--text-3)}
 .home-tip .i{width:14px;height:14px}
@@ -549,7 +567,7 @@ p{margin:0}
 .composer.is-scrolled{--ga:.66}
 [data-glass="off"] .composer{background:var(--bg);backdrop-filter:none}
 [data-glass="off"] .sheet{background:var(--surface);backdrop-filter:none;box-shadow:0 -1px 0 var(--line),0 8px 22px rgba(0,0,0,.06)}
-.cmp{display:flex;flex-direction:column;gap:calc(8px * var(--k))}
+.cmp{display:flex;flex-direction:column;gap:var(--cmp-gap)}
 .cmp-head{display:flex;align-items:center;gap:6px;padding:0 2px}
 .cmp-head .chip{height:28px;font-size:calc(10.5px * var(--f));max-width:52%;border-radius:var(--r-xs)}
 .cmp-head .chip .trunc{max-width:96px}
@@ -640,7 +658,7 @@ p{margin:0}
 .layer.on.closing .scrim{opacity:0}
 .sheet-grab{width:28px;height:2px;border-radius:0;background:var(--line-2);margin:8px auto 0;flex:0 0 auto}
 .sheet-h{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:10px 16px 6px}
-.sheet-body{overflow-y:auto;padding:4px 16px 8px;display:flex;flex-direction:column;gap:calc(10px * var(--k))}
+.sheet-body{overflow-y:auto;padding:4px 16px 8px;display:flex;flex-direction:column;gap:var(--sheet-gap)}
 .sheet-body .card{border-radius:var(--r-xs);background:var(--surface-2)}
 .sheet-foot{padding:10px 16px calc(16px + env(safe-area-inset-bottom));border-top:1px solid var(--line);color:var(--text-3);text-align:center}
 .sheet-acts{display:flex;gap:8px;padding:8px 16px calc(16px + env(safe-area-inset-bottom))}
@@ -675,6 +693,7 @@ p{margin:0}
 .style-card.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
 .style-card .sc-check{position:absolute;right:6px;top:6px;width:16px;height:16px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:flex;align-items:center;justify-content:center}
 .style-card .sc-check .i{width:11px;height:11px}
+.style-card:focus-visible,.style-card.kbd{outline:2px solid var(--accent);outline-offset:2px}
 .sp{height:56px;border-radius:var(--r-sm);background:var(--bg);border:1px solid var(--line);padding:6px;display:flex;flex-direction:column;gap:4px;overflow:hidden}
 .sp-top{height:7px;width:58%;background:var(--text);opacity:.72;border-radius:var(--r-xs)}
 .sp-surf{flex:1;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-xs)}
@@ -824,11 +843,14 @@ body.con-open .console{transform:translateX(0)}
   .wb-b .wb-k{display:none}
 }
 @media (max-width:400px){
+  .composer{padding-top:6px}
+  .cmp{gap:7px}
   [data-fs="lg"] .cmp-head{display:none}
   [data-fs="lg"] .cmp{gap:6px}
   [data-fs="lg"] .composer{padding-top:6px}
-  [data-fs="lg"] .hero{padding:9px;gap:4px}
-  [data-fs="lg"] .hero-input{min-height:58px}
+  [data-fs="lg"] .hero{padding:7px;gap:3px}
+  [data-fs="lg"] .hero-new .hero-k{display:none}
+  [data-fs="lg"] .hero-input{min-height:56px}
   [data-fs="lg"] .hero-foot{padding-top:6px}
   [data-fs="lg"] .hero-tools .chip{max-width:56%}
   [data-fs="lg"] .cmp-foot{gap:4px}
@@ -1781,8 +1803,8 @@ function viewSettingsAppearance() {
   const fonts = [['1', '标准', '1.0×'], ['1.15', '大', '1.15×'], ['1.3', '特大', '1.3×']];
   return '<section class="page">' +
     '<div class="group"><div class="group-h t-cap">风格</div><div class="card">' +
-      '<div class="style-grid">' + styles.map(([v, name, desc, note]) =>
-        '<button class="style-card tap ' + (S.style === v ? 'on' : '') + '" data-act="setStyle" data-v="' + v + '" role="radio" aria-checked="' + (S.style === v) + '">' +
+      '<div class="style-grid" role="radiogroup" aria-label="外观风格">' + styles.map(([v, name, desc, note]) =>
+        '<button class="style-card tap ' + (S.style === v ? 'on' : '') + '" data-act="setStyle" data-v="' + v + '" role="radio" aria-checked="' + (S.style === v) + '" tabindex="' + (S.style === v ? 0 : -1) + '">' +
           '<span class="sp" data-style="' + v + '" aria-hidden="true"><span class="sp-top"></span><span class="sp-surf"></span><span class="sp-btn"></span></span>' +
           (S.style === v ? '<span class="sc-check">' + ic('check') + '</span>' : '') +
           '<span class="style-name">' + name + '</span><span class="style-desc">' + desc + '<br>' + note + '</span></button>').join('') + '</div>' +
@@ -2320,6 +2342,30 @@ function setStyleMode(v) {
   if (!S.glassSet) S.glass = STYLE_GLASS[S.style];
   document.documentElement.dataset.style = S.style;
   applyTheme(); save(); render(); renderConsole();
+}
+/* 风格卡：点击/键盘共用；键盘切换后把焦点还给选中卡，维持 roving tabindex */
+function chooseStyle(v, fromKey) {
+  setStyleMode(v);
+  if (S.route !== 'settingsAppearance') return;
+  renderScreen();
+  const el = $('.style-card[data-v="' + S.style + '"]');
+  if (el) { el.focus({ preventScroll: true }); if (fromKey) el.classList.add('kbd'); }
+}
+function styleCardKey(e) {
+  const card = e.target && e.target.closest ? e.target.closest('.style-card') : null;
+  if (!card || !card.closest('.style-grid')) return;
+  const cards = $$('.style-grid .style-card');
+  const i = cards.indexOf(card);
+  if (i < 0) return;
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chooseStyle(card.dataset.v, true); return; }
+  let n = null;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') n = (i + 1) % cards.length;
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') n = (i - 1 + cards.length) % cards.length;
+  else if (e.key === 'Home') n = 0;
+  else if (e.key === 'End') n = cards.length - 1;
+  if (n == null) return;
+  e.preventDefault();
+  chooseStyle(cards[n].dataset.v, true);
 }
 function applyTheme() {
   document.documentElement.dataset.theme = resolveTheme();
@@ -3261,7 +3307,7 @@ const ACT = {
     closeOverlay(); saveNow(); render(); toast('已删除 BYOK 配置');
   },
   setTheme: (el) => { S.theme = el.dataset.v; save(); render(); if (S.route === 'settingsAppearance') renderScreen(); },
-  setStyle: (el) => { setStyleMode(el.dataset.v); if (S.route === 'settingsAppearance') renderScreen(); },
+  setStyle: (el) => chooseStyle(el.dataset.v),
   setGlass: (el) => { setGlassMode(el.dataset.v); if (S.route === 'settingsAppearance') renderScreen(); },
   setFont: (el) => { S.font = parseFloat(el.dataset.v); save(); render(); if (S.route === 'settingsAppearance') renderScreen(); },
   toggleMotion: () => { S.reduceMotion = !S.reduceMotion; save(); render(); },
@@ -3471,6 +3517,10 @@ document.addEventListener('input', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
+  if (e.target && e.target.closest && e.target.closest('.style-grid')) {
+    styleCardKey(e);
+    if (e.defaultPrevented) return;
+  }
   if (e.key === 'Escape') {
     if (S.ui.overlay) { closeOverlay(); return; }
     if (S.route === 'chat' || S.route === 'file' || S.route === 'diff') navBack();
@@ -3985,7 +4035,7 @@ async function selfTestBody() {
   P(!!$('.drawer') && $('#layer').classList.contains('closing'), 'p214/drawer-exit-anim', '');
   await wait(280);
   P(!$('.drawer'), 'p214/drawer-removed', '');
-  P(document.title.indexOf('v11') >= 0 && SNAP_KEY === 'zmo.snapshot.demo.v6', 'p220/version', document.title);
+  P(document.title.indexOf('v12') >= 0 && SNAP_KEY === 'zmo.snapshot.demo.v6', 'p220/version', document.title);
   navTo('chat'); S.chatId = 's1'; render();
   const cs = chatSession(); cs.turn = { status: 'interrupted', step: 4, steps: 12, runId: 0 };
   const beforeResume = cs.msgs.length;
@@ -4185,7 +4235,7 @@ async function selfTestBody() {
   /* v3.0 外观：3 风格 × 明暗、半径阶梯、持久化、风格卡 */
   const probe = document.createElement('div'); document.body.appendChild(probe);
   probe.style.background = 'var(--bg)';
-  const expStyle = { paper: { xs: 8, sm: 10, md: 14, lg: 18, acL: '#b4531a', acD: '#e5a063' }, graphite: { xs: 6, sm: 10, md: 14, lg: 16, acL: '#3f6b5e', acD: '#7fbfa8' }, sand: { xs: 10, sm: 14, md: 18, lg: 22, acL: '#a34a32', acD: '#e08a6b' } };
+  const expStyle = { paper: { xs: 8, sm: 10, md: 14, lg: 18, acL: '#b4531a', acD: '#e5a063' }, graphite: { xs: 6, sm: 10, md: 14, lg: 16, acL: '#3a6457', acD: '#7fbfa8' }, sand: { xs: 10, sm: 14, md: 18, lg: 22, acL: '#a34a32', acD: '#e08a6b' } };
   S.glassSet = false;
   for (const st of ['paper', 'graphite', 'sand']) {
     setStyleMode(st); await wait(160); navTo('home'); await wait(120);
@@ -4220,6 +4270,92 @@ async function selfTestBody() {
   await wait(180);
   P(S.style === 'sand' && $('.style-card[data-v="sand"]') && $('.style-card[data-v="sand"]').getAttribute('aria-checked') === 'true', 'p240/appearance-select', S.style + '|' + !!$('.style-card[data-v="sand"]'));
   P(parseStyle('graphite') === 'graphite' && parseStyle('sand') === 'sand' && parseStyle('x') === 'paper', 'p240/deeplink', '');
+
+  /* v3.1：石墨与纸墨的 ΔE00、实际密度、风格卡 radiogroup / 键盘、1.3@360 主位 */
+  const toRgb = (c) => { const m = /rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/.exec(c || ''); return m ? [+m[1], +m[2], +m[3]] : null; };
+  const toHex = (c) => { const r = toRgb(c); return r ? '#' + r.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('') : String(c || ''); };
+  const labOf = (hex) => {
+    const v = hex.replace('#', '');
+    const rgb = [0, 2, 4].map((i) => parseInt(v.substr(i, 2), 16) / 255).map((c) => c <= .04045 ? c / 12.92 : Math.pow((c + .055) / 1.055, 2.4));
+    const X = (rgb[0] * .4124 + rgb[1] * .3576 + rgb[2] * .1805) / .95047;
+    const Y = rgb[0] * .2126 + rgb[1] * .7152 + rgb[2] * .0722;
+    const Z = (rgb[0] * .0193 + rgb[1] * .1192 + rgb[2] * .9505) / 1.08883;
+    const f = (t) => t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+    return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))];
+  };
+  const de00 = (h1, h2) => {
+    const [L1, a1, b1] = labOf(h1), [L2, a2, b2] = labOf(h2);
+    const C1 = Math.hypot(a1, b1), C2 = Math.hypot(a2, b2), Cb = (C1 + C2) / 2;
+    const G = .5 * (1 - Math.sqrt(Math.pow(Cb, 7) / (Math.pow(Cb, 7) + Math.pow(25, 7))));
+    const A1 = (1 + G) * a1, A2 = (1 + G) * a2;
+    const c1 = Math.hypot(A1, b1), c2 = Math.hypot(A2, b2);
+    const h1p = (Math.atan2(b1, A1) * 180 / Math.PI + 360) % 360, h2p = (Math.atan2(b2, A2) * 180 / Math.PI + 360) % 360;
+    const dL = L2 - L1, dC = c2 - c1;
+    let dh = 0;
+    if (c1 * c2 !== 0) { dh = h2p - h1p; if (dh > 180) dh -= 360; else if (dh < -180) dh += 360; }
+    const dH = 2 * Math.sqrt(c1 * c2) * Math.sin(dh * Math.PI / 360);
+    const Lb = (L1 + L2) / 2, cb = (c1 + c2) / 2;
+    let hb = h1p + h2p;
+    if (c1 * c2 !== 0) { hb = (h1p + h2p) / 2; if (Math.abs(h1p - h2p) > 180) hb += (h1p + h2p < 360 ? 180 : -180); }
+    const T = 1 - .17 * Math.cos((hb - 30) * Math.PI / 180) + .24 * Math.cos(2 * hb * Math.PI / 180) + .32 * Math.cos((3 * hb + 6) * Math.PI / 180) - .20 * Math.cos((4 * hb - 63) * Math.PI / 180);
+    const Sl = 1 + .015 * Math.pow(Lb - 50, 2) / Math.sqrt(20 + Math.pow(Lb - 50, 2));
+    const Sc = 1 + .045 * cb, Sh = 1 + .015 * cb * T;
+    const dth = 30 * Math.exp(-Math.pow((hb - 275) / 25, 2));
+    const Rc = 2 * Math.sqrt(Math.pow(cb, 7) / (Math.pow(cb, 7) + Math.pow(25, 7)));
+    const Rt = -Rc * Math.sin(2 * dth * Math.PI / 180);
+    return Math.sqrt(Math.pow(dL / Sl, 2) + Math.pow(dC / Sc, 2) + Math.pow(dH / Sh, 2) + Rt * (dC / Sc) * (dH / Sh));
+  };
+  const bgHex = (st, th) => { S.style = st; S.theme = th; applyTheme(); return getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(); };
+  const deL = de00(bgHex('paper', 'light'), bgHex('graphite', 'light'));
+  const deD = de00(bgHex('paper', 'dark'), bgHex('graphite', 'dark'));
+  P(deL >= 6 && deD >= 6, 'p241/graphite-deltaE', deL.toFixed(2) + '/' + deD.toFixed(2));
+  const matInfo = []; let matOk = true;
+  for (const st of ['paper', 'graphite', 'sand']) {
+    for (const th of ['light', 'dark']) {
+      const bgc = bgHex(st, th);
+      const fg = getComputedStyle(document.documentElement).getPropertyValue('--text').trim();
+      const cr = contrast(fg, bgc);
+      if (!(cr >= 4.5)) matOk = false;
+      matInfo.push(st + '/' + th + ':' + bgc + ':' + cr.toFixed(1));
+    }
+  }
+  P(matOk, 'p241/matrix-6', matInfo.join('|'));
+  S.font = 1; S.theme = 'light'; S.glassSet = false;
+  setStyleMode('paper'); navTo('home'); await wait(240);
+  const homePaper = $('.home').getBoundingClientRect().height;
+  setStyleMode('graphite'); await wait(260); navTo('home'); await wait(160);
+  const homeGraph = $('.home').getBoundingClientRect().height;
+  const srowG = $('.srow') ? $('.srow').getBoundingClientRect().height : 0;
+  P(Math.round(srowG) >= 50 && Math.round(srowG) <= 52, 'p241/graphite-srow', Math.round(srowG) + 'px');
+  P(homePaper - homeGraph >= 8, 'p241/graphite-home', Math.round(homePaper) + '→' + Math.round(homeGraph) + ' Δ' + Math.round(homePaper - homeGraph));
+  setStyleMode('paper'); navTo('settingsAppearance'); await wait(240);
+  const sgrid = $('.style-grid');
+  const scs = $$('.style-grid .style-card');
+  const selI = scs.findIndex((c) => c.getAttribute('aria-checked') === 'true');
+  const rove = scs.every((c, i) => c.tabIndex === (i === selI ? 0 : -1));
+  P(!!sgrid && sgrid.getAttribute('role') === 'radiogroup' && scs.length === 3 && selI >= 0 && rove, 'p241/radiogroup', (sgrid ? sgrid.getAttribute('role') : 'none') + '|' + scs.map((c) => c.tabIndex).join(','));
+  scs[selI].focus();
+  scs[selI].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  await wait(220);
+  const selA = $$('.style-grid .style-card').findIndex((c) => c.getAttribute('aria-checked') === 'true');
+  const focusA = document.activeElement && document.activeElement.classList.contains('style-card');
+  P(selA === (selI + 1) % 3 && focusA && getComputedStyle(document.activeElement).outlineStyle !== 'none', 'p241/key-arrow', selI + '→' + selA + '|focus=' + focusA + '|' + getComputedStyle(document.activeElement).outlineStyle + '|' + getComputedStyle(document.activeElement).outlineWidth + '|' + (document.activeElement.matches ? document.activeElement.matches(':focus') : 'x') + '|' + document.hasFocus());
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+  await wait(220);
+  const selE = $$('.style-grid .style-card').findIndex((c) => c.getAttribute('aria-checked') === 'true');
+  P(selE === 2 && S.style === 'sand', 'p241/key-end', selE + '|' + S.style);
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+  await wait(220);
+  const selH = $$('.style-grid .style-card').findIndex((c) => c.getAttribute('aria-checked') === 'true');
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+  await wait(220);
+  const selS = $$('.style-grid .style-card').findIndex((c) => c.getAttribute('aria-checked') === 'true');
+  P(selH === 0 && selS === 0 && S.style === 'paper' && !!document.activeElement.dataset && document.activeElement.dataset.v === 'paper', 'p241/key-home-space', selH + '|' + selS + '|' + S.style);
+  S.font = 1.3; S.style = 'paper'; S.theme = 'light'; S.glass = 'std'; S.glassSet = false; applyTheme(); navTo('home'); await wait(260);
+  const hero31 = $('.hero') ? $('.hero').getBoundingClientRect().height / innerHeight : 0;
+  const wm31 = $('.wordmark') ? $('.wordmark').getBoundingClientRect().width : 0;
+  P(W > 400 || (hero31 <= .25 && wm31 >= 90), 'p241/main-360-lg', Math.round(hero31 * 1000) / 10 + '%|' + Math.round(wm31) + 'px');
+  S.font = 1; S.glassSet = false; applyTheme();
   probe.remove();
   S.style = 'paper'; S.theme = 'light'; S.glass = 'std'; S.glassSet = false; applyTheme(); navTo('home'); render();
 
