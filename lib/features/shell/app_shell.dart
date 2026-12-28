@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../engine/platform_engine_bridge.dart';
-import '../conversation/conversation_probe_page.dart';
+import '../conversation/chat_page.dart';
 import '../home/home_page.dart';
 import '../home/model_summary.dart';
 import '../onboarding/device_check.dart';
 import '../onboarding/device_check_channel.dart';
+import '../session/chat_models.dart';
+import '../session/session_repository.dart';
 import '../session/session_summary.dart';
 import '../settings/auth_channel.dart';
 import '../settings/byok_channel.dart';
@@ -22,7 +24,7 @@ import 'zmo_top_bar.dart';
 /// 应用壳：顶栏 + 左抽屉 + 首页。
 ///
 /// 引擎生命周期、账号模型摘要、工作区与空间读数都收在这里，页面只拿结果渲染；
-/// 首页发送走既有 E4 验证页，不在 A 阶段扩展对话能力。
+/// 首页发送与最近会话进入 B1 对话页；E4 仍保留在设置里做诊断。
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
@@ -50,8 +52,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late final DeviceCheckChannel _deviceChannel = widget.deviceCheckChannel ?? DeviceCheckChannel();
   late final EngineWorkspaceClient _workspaceClient =
       widget.workspaceClient ?? const EngineWorkspaceClient();
-  late final SessionRepository _sessions =
-      widget.sessionRepository ?? const EmptySessionRepository();
+  late final SessionRepository _sessions = widget.sessionRepository ?? LocalSessionRepository();
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _draft = TextEditingController();
@@ -154,13 +155,38 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Future<void> _send() async {
     if (!_canSend) return;
     final String text = _draft.text.trim();
+    final ChatSession session = _sessions.create();
+    await _sessions.save(session);
+    if (!mounted) return;
+    _draft.clear();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext context) =>
-            ConversationProbePage(status: _status, initialDraft: text),
+            ChatPage(session: session, repository: _sessions, engine: _engine, initialText: text),
       ),
     );
-    if (mounted) _draft.clear();
+    if (session.blocks.isEmpty && session.draft.trim().isEmpty) {
+      // 连接失败就退回，不留下空白假会话。
+      await _sessions.delete(session.id);
+    }
+    unawaited(_loadSessions());
+  }
+
+  Future<void> _openSession(SessionSummary summary) async {
+    final ChatSession? session = await _sessions.load(summary.id);
+    if (!mounted) return;
+    if (session == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('会话不存在或已被移除')));
+      unawaited(_loadSessions());
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) =>
+            ChatPage(session: session, repository: _sessions, engine: _engine),
+      ),
+    );
+    unawaited(_loadSessions());
   }
 
   void _focusComposer() {
@@ -208,13 +234,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         freeSpaceLabel: formatSpaceBytes(_availableBytes),
         onNewSession: _focusComposer,
         onSettings: _openSettings,
-        onSessionTap: (SessionSummary session) {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (BuildContext context) => ConversationProbePage(status: _status),
-            ),
-          );
-        },
+        onSessionTap: _openSession,
       ),
       appBar: ZmoTopBar(
         status: _status,
@@ -238,13 +258,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         onOpenEngine: () => showZmoEngineSheet(context, engine: _engine, initialStatus: _status),
         onOpenModel: _openModel,
         onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
-        onSessionTap: (SessionSummary session) {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (BuildContext context) => ConversationProbePage(status: _status),
-            ),
-          );
-        },
+        onSessionTap: _openSession,
         onExample: (String text) {
           _draft.text = text;
           _draft.selection = TextSelection.collapsed(offset: text.length);

@@ -1,0 +1,161 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'chat_models.dart';
+import 'session_store.dart';
+import 'session_summary.dart';
+
+/// 会话列表来源；A 的首页/抽屉只读 [recent]，B1 对话页通过 [load]/[save] 读写全文。
+abstract interface class SessionRepository {
+  Future<List<SessionSummary>> recent({int limit = 3});
+
+  Future<List<ChatSession>> list();
+
+  Future<ChatSession?> load(String id);
+
+  Future<void> save(ChatSession session);
+
+  Future<void> delete(String id);
+
+  ChatSession create();
+}
+
+/// 无持久化实现：测试/平台缺失时保持 A 的真空态，绝不放假会话。
+class EmptySessionRepository implements SessionRepository {
+  const EmptySessionRepository();
+
+  @override
+  Future<List<SessionSummary>> recent({int limit = 3}) async => const <SessionSummary>[];
+
+  @override
+  Future<List<ChatSession>> list() async => const <ChatSession>[];
+
+  @override
+  Future<ChatSession?> load(String id) async => null;
+
+  @override
+  Future<void> save(ChatSession session) async {}
+
+  @override
+  Future<void> delete(String id) async {}
+
+  @override
+  ChatSession create() => _newSession();
+}
+
+/// 本地 JSON 快照仓库：启动加载、按 updatedAt 倒序、保存时整份写回。
+class LocalSessionRepository implements SessionRepository {
+  LocalSessionRepository({SessionStore? store}) : _store = store ?? const ChannelSessionStore();
+
+  static const int _schemaVersion = 1;
+
+  final SessionStore _store;
+  final List<ChatSession> _sessions = <ChatSession>[];
+  Future<void>? _loading;
+  Future<void> _writeChain = Future<void>.value();
+  bool _loaded = false;
+
+  @override
+  Future<List<SessionSummary>> recent({int limit = 3}) async {
+    await _ensureLoaded();
+    _sort();
+    return _sessions
+        .take(limit)
+        .map((ChatSession session) => session.toSummary())
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<ChatSession>> list() async {
+    await _ensureLoaded();
+    _sort();
+    return _sessions.map((ChatSession session) => session.copy()).toList(growable: false);
+  }
+
+  @override
+  Future<ChatSession?> load(String id) async {
+    await _ensureLoaded();
+    for (final ChatSession session in _sessions) {
+      if (session.id == id) {
+        session.unread = false;
+        session.updatedAt = DateTime.now();
+        unawaited(_persist());
+        return session.copy();
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<void> save(ChatSession session) async {
+    await _ensureLoaded();
+    final int index = _sessions.indexWhere((ChatSession item) => item.id == session.id);
+    if (index >= 0) {
+      _sessions[index] = session.copy();
+    } else {
+      _sessions.add(session.copy());
+    }
+    _sort();
+    await _persist();
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    await _ensureLoaded();
+    _sessions.removeWhere((ChatSession session) => session.id == id);
+    await _persist();
+  }
+
+  @override
+  ChatSession create() => _newSession();
+
+  Future<void> _ensureLoaded() {
+    if (_loaded) return Future<void>.value();
+    return _loading ??= _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final String? raw = await _store.read();
+      if (raw != null && raw.trim().isNotEmpty) {
+        final Object? decoded = jsonDecode(raw);
+        final Object? list = decoded is Map ? decoded['sessions'] : decoded;
+        if (list is List) {
+          for (final Object? item in list) {
+            if (item is! Map) continue;
+            final ChatSession? session = ChatSession.fromMap(Map<Object?, Object?>.from(item));
+            if (session != null) _sessions.add(session);
+          }
+        }
+      }
+    } on Object {
+      // 损坏/旧格式不阻塞启动，按无会话处理，下一轮保存覆盖为新格式。
+      _sessions.clear();
+    } finally {
+      _loaded = true;
+    }
+  }
+
+  Future<void> _persist() {
+    final String json = jsonEncode(<String, Object?>{
+      'version': _schemaVersion,
+      'sessions': _sessions.map((ChatSession session) => session.toMap()).toList(),
+    });
+    _writeChain = _writeChain.then((_) => _store.write(json));
+    return _writeChain;
+  }
+
+  void _sort() {
+    _sessions.sort((ChatSession a, ChatSession b) => b.updatedAt.compareTo(a.updatedAt));
+  }
+}
+
+ChatSession _newSession() {
+  final DateTime now = DateTime.now();
+  return ChatSession(
+    id: 'sess_${now.microsecondsSinceEpoch}',
+    createdAt: now,
+    updatedAt: now,
+    title: '新会话',
+  );
+}

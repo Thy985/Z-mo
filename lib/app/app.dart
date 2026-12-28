@@ -8,7 +8,7 @@ import '../engine/engine_bridge.dart';
 import '../engine/platform_engine_bridge.dart';
 import '../features/onboarding/device_check_channel.dart';
 import '../features/onboarding/onboarding_gate.dart';
-import '../features/session/session_summary.dart';
+import '../features/session/session_repository.dart';
 import '../features/settings/appearance/appearance_controller.dart';
 import '../features/settings/appearance/appearance_scope.dart';
 import '../features/settings/appearance/appearance_settings.dart';

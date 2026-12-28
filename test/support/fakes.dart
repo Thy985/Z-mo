@@ -5,6 +5,8 @@ import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/engine/platform_engine_bridge.dart';
 import 'package:zcode_mobile/features/onboarding/device_check.dart';
 import 'package:zcode_mobile/features/onboarding/device_check_channel.dart';
+import 'package:zcode_mobile/features/session/chat_models.dart';
+import 'package:zcode_mobile/features/session/session_repository.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
 import 'package:zcode_mobile/features/settings/appearance/appearance_store.dart';
 
@@ -101,9 +103,44 @@ class FakeSessionRepository implements SessionRepository {
   FakeSessionRepository([this.items = const <SessionSummary>[]]);
 
   final List<SessionSummary> items;
+  final List<ChatSession> sessions = <ChatSession>[];
 
   @override
   Future<List<SessionSummary>> recent({int limit = 3}) async => items.take(limit).toList();
+
+  @override
+  Future<List<ChatSession>> list() async => sessions;
+
+  @override
+  Future<ChatSession?> load(String id) async {
+    for (final ChatSession session in sessions) {
+      if (session.id == id) return session;
+    }
+    return null;
+  }
+
+  @override
+  Future<void> save(ChatSession session) async {
+    final int index = sessions.indexWhere((ChatSession item) => item.id == session.id);
+    if (index >= 0) {
+      sessions[index] = session;
+    } else {
+      sessions.add(session);
+    }
+  }
+
+  @override
+  Future<void> delete(String id) async => sessions.removeWhere((ChatSession item) => item.id == id);
+
+  @override
+  ChatSession create() {
+    final DateTime now = DateTime.now();
+    return ChatSession(
+      id: 'sess_test_${now.microsecondsSinceEpoch}',
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
 }
 
 DeviceFacts deviceFacts({

@@ -407,15 +407,30 @@ class _RecentRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Text(
-                      session.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ZmoType.body.copyWith(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.text,
-                      ),
+                    Row(
+                      children: <Widget>[
+                        if (session.unread) ...<Widget>[
+                          Container(
+                            key: Key('unread-${session.id}'),
+                            width: 5,
+                            height: 5,
+                            decoration: BoxDecoration(color: tokens.accent, shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: Text(
+                            session.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ZmoType.body.copyWith(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.text,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(

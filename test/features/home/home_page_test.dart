@@ -236,11 +236,13 @@ void main() {
           title: '会话 $i',
           updatedAt: DateTime.now().subtract(Duration(minutes: i)),
           state: SessionRunState.idle,
+          unread: i == 1,
         ),
     ];
     await pumpHome(tester, engine: FakeEngineBridge(EngineStatus.initial), sessions: sessions);
 
     expect(find.text('会话 1'), findsOneWidget);
+    expect(find.byKey(const Key('unread-s1')), findsOneWidget);
     expect(find.text('会话 3'), findsOneWidget);
     expect(find.text('会话 4'), findsNothing);
     expect(find.text('全部 5 个'), findsOneWidget);

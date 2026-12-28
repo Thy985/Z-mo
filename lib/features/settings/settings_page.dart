@@ -10,7 +10,6 @@ import '../../engine/engine_status_view.dart';
 import '../../engine/platform_engine_bridge.dart';
 import '../../ui/components/zmo_card.dart';
 import '../../ui/components/zmo_list_row.dart';
-import '../conversation/conversation_probe_page.dart';
 import '../onboarding/device_check_channel.dart';
 import '../onboarding/device_check_page.dart';
 import '../selfcheck/selfcheck_page.dart';
@@ -23,7 +22,7 @@ import 'auth_channel.dart';
 import 'byok_channel.dart';
 import 'model_settings_page.dart';
 
-/// 设置：外观入口 + 既有账号、模型、设备、自检与 E4 入口，不扩展新功能。
+/// 设置：外观入口 + 账号、模型、设备与自检；会话统一走 B1 对话页。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
@@ -275,17 +274,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 chevron: true,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (BuildContext context) => const SelfCheckPage()),
-                ),
-              ),
-              ZmoListRow(
-                title: '会话验证（E4）',
-                subtitle: '本机引擎连通性与回帧',
-                icon: Icons.forum_outlined,
-                chevron: true,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (BuildContext context) => ConversationProbePage(status: _status),
-                  ),
                 ),
               ),
             ],

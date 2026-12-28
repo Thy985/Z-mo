@@ -109,6 +109,7 @@ class L2RpcClient {
     required this.token,
     this.onLog,
     this.onFrame,
+    this.onClosed,
   });
 
   final String host;
@@ -116,6 +117,9 @@ class L2RpcClient {
   final String token;
   final void Function(String line)? onLog;
   final void Function(ConversationFrame frame)? onFrame;
+
+  /// 连接因引擎停止/WS 断开而结束时回调一次；客户端不会自动重连或重放回合。
+  final void Function(Object? error)? onClosed;
 
   WebSocket? _socket;
   StreamSubscription<dynamic>? _subscription;
@@ -128,6 +132,7 @@ class L2RpcClient {
   int _offset = 0;
   int _nextRequestId = 0;
   bool _closed = false;
+  bool _closeNotified = false;
 
   String clientId = 'mobile-${DateTime.now().microsecondsSinceEpoch}';
 
@@ -147,10 +152,15 @@ class L2RpcClient {
     _socket = socket;
     _subscription = socket.listen(
       _onData,
-      onError: (Object error) => _failAll(L2RpcException('transport', 'WS 错误: $error')),
+      onError: (Object error) {
+        final L2RpcException failure = L2RpcException('transport', 'WS 错误: $error');
+        _failAll(failure);
+        _notifyClosed(failure);
+      },
       onDone: () {
         _closed = true;
         _failAll(L2RpcException('transport', 'WS 已关闭'));
+        _notifyClosed(null);
       },
       cancelOnError: false,
     );
@@ -332,8 +342,15 @@ class L2RpcClient {
   /// 生成会话 id；createSession 用自己的 id 预留，命令与订阅必须同一个。
   String newSessionId() => 'sess_${_newId('m')}';
 
+  void _notifyClosed(Object? error) {
+    if (_closeNotified) return;
+    _closeNotified = true;
+    onClosed?.call(error);
+  }
+
   Future<void> close() async {
     _closed = true;
+    _closeNotified = true;
     await _subscription?.cancel();
     await _socket?.close();
     _socket = null;

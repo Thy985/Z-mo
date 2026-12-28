@@ -1,0 +1,194 @@
+import 'dart:async';
+
+import 'package:zcode_mobile/engine/l2_rpc_client.dart';
+import 'package:zcode_mobile/features/conversation/chat_transport.dart';
+import 'package:zcode_mobile/features/session/chat_models.dart';
+
+/// 测试用对话传输：记录发送/停止/重试/审批回执，并由测试主动注入引擎帧。
+class FakeChatTransportFactory implements ChatTransportFactory {
+  FakeChatTransportFactory({this.engineSessionId = 'sess_engine_test'});
+
+  final String engineSessionId;
+  final FakeChatTransport transport = FakeChatTransport();
+  late void Function(ConversationFrame frame) _onFrame;
+  late void Function(Object? error) _onClosed;
+  int connects = 0;
+
+  @override
+  Future<ChatTransport> connect({
+    required ChatSession session,
+    required void Function(ConversationFrame frame) onFrame,
+    required void Function(Object? error) onClosed,
+  }) async {
+    connects += 1;
+    _onFrame = onFrame;
+    _onClosed = onClosed;
+    transport.engineSessionId = engineSessionId;
+    return transport;
+  }
+
+  void emit(Map<String, Object?> payload) {
+    _onFrame(
+      ConversationFrame(
+        topic: 'conversation/$engineSessionId',
+        subscriptionId: 'sub-test',
+        fromSeq: 0,
+        toSeq: 0,
+        payload: payload,
+      ),
+    );
+  }
+
+  void emitSnapshot({
+    List<Map<String, Object?>> rows = const <Map<String, Object?>>[],
+    List<Map<String, Object?>> pendingInteractions = const <Map<String, Object?>>[],
+    String phase = 'running',
+  }) {
+    emit(<String, Object?>{
+      'kind': 'snapshot',
+      'snapshot': <String, Object?>{
+        'revision': 3,
+        'logEpoch': 1,
+        'rows': <String, Object?>{'window': rows},
+        'control': <String, Object?>{'phase': phase},
+        'pendingInteractions': pendingInteractions,
+      },
+    });
+  }
+
+  void emitDeltas(List<Map<String, Object?>> deltas) {
+    emit(<String, Object?>{'kind': 'deltas', 'deltas': deltas});
+  }
+
+  void closeConnection([Object? error]) => _onClosed(error);
+}
+
+class FakeChatTransport implements ChatTransport {
+  @override
+  String engineSessionId = 'sess_engine_test';
+
+  final List<String> sent = <String>[];
+  final List<String> resolved = <String>[];
+  final List<String> retried = <String>[];
+  int stops = 0;
+  bool failSend = false;
+  Completer<void>? resolveGate;
+
+  @override
+  Future<void> sendText(String text) async {
+    if (failSend) throw ChatTransportException('send failed');
+    sent.add(text);
+  }
+
+  @override
+  Future<void> stop() async {
+    stops += 1;
+  }
+
+  @override
+  Future<void> retry({required int rowId, required String entityId}) async {
+    retried.add('$rowId:$entityId');
+  }
+
+  @override
+  Future<void> resolveInteraction({required String interactionId, required String optionId}) async {
+    resolved.add('$interactionId:$optionId');
+    final Completer<void>? gate = resolveGate;
+    if (gate != null) await gate.future;
+  }
+
+  @override
+  Future<void> close() async {}
+}
+
+Map<String, Object?> userRow(int rowId, String text, {String turnId = 'turn-1', String? entityId}) {
+  return <String, Object?>{
+    'rowId': rowId,
+    'turnId': turnId,
+    'entityId': entityId ?? 'entity-$rowId',
+    'kind': 'userInput',
+    'text': text,
+    'createdAt': DateTime.now().millisecondsSinceEpoch,
+  };
+}
+
+Map<String, Object?> assistantRow(
+  int rowId,
+  String text, {
+  String state = 'streaming',
+  String turnId = 'turn-1',
+  bool canRetry = true,
+}) {
+  return <String, Object?>{
+    'rowId': rowId,
+    'turnId': turnId,
+    'entityId': 'entity-$rowId',
+    'kind': 'assistantText',
+    'text': text,
+    'state': state,
+    'actions': <String, Object?>{if (canRetry) 'canRetry': true},
+    'createdAt': DateTime.now().millisecondsSinceEpoch,
+  };
+}
+
+Map<String, Object?> turnHeaderRow(
+  String state, {
+  String turnId = 'turn-1',
+  int activeMs = 3200,
+  int outputTokens = 48,
+}) {
+  return <String, Object?>{
+    'rowId': 99,
+    'turnId': turnId,
+    'entityId': 'turn-$turnId',
+    'kind': 'turnHeader',
+    'state': state,
+    'activeMs': activeMs,
+    'outputTokens': outputTokens,
+    'createdAt': DateTime.now().millisecondsSinceEpoch,
+  };
+}
+
+Map<String, Object?> toolRow(
+  int rowId,
+  String toolName, {
+  String status = 'running',
+  String turnId = 'turn-1',
+}) {
+  return <String, Object?>{
+    'rowId': rowId,
+    'turnId': turnId,
+    'entityId': 'entity-$rowId',
+    'kind': 'toolCall',
+    'toolCallId': 'tool-$rowId',
+    'toolName': toolName,
+    'status': status,
+    'inputText': 'src/main.ts',
+    'createdAt': DateTime.now().millisecondsSinceEpoch,
+  };
+}
+
+Map<String, Object?> permissionInteraction({
+  String id = 'int-1',
+  String toolName = 'bash',
+  String summary = '需要运行测试命令',
+}) {
+  return <String, Object?>{
+    'interactionId': id,
+    'kind': 'permission',
+    'anchorRowId': 2,
+    'createdAt': DateTime.now().millisecondsSinceEpoch,
+    'payload': <String, Object?>{
+      'kind': 'permission',
+      'toolCallId': 'tool-2',
+      'toolName': toolName,
+      'summary': summary,
+      'detail': <String, Object?>{'command': 'flutter test'},
+      'options': <Map<String, Object?>>[
+        <String, Object?>{'optionId': 'deny-1', 'label': '拒绝', 'kind': 'deny'},
+        <String, Object?>{'optionId': 'always-1', 'label': '本会话允许', 'kind': 'allowAlways'},
+        <String, Object?>{'optionId': 'once-1', 'label': '允许一次', 'kind': 'allowOnce'},
+      ],
+    },
+  };
+}

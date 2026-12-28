@@ -1,0 +1,111 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:zcode_mobile/features/session/chat_models.dart';
+import 'package:zcode_mobile/features/session/session_repository.dart';
+import 'package:zcode_mobile/features/session/session_store.dart';
+import 'package:zcode_mobile/features/session/session_summary.dart';
+
+void main() {
+  test('会话保存/重开：标题取首条用户消息，未读与预览保留', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    final ChatSession session = repository.create();
+    session.blocks.add(
+      ChatBlock(
+        id: 'u1',
+        kind: ChatBlockKind.user,
+        text: '把登录页的错误提示改成中文',
+        status: ChatBlockStatus.complete,
+      ),
+    );
+    session.blocks.add(
+      ChatBlock(
+        id: 'a1',
+        kind: ChatBlockKind.assistant,
+        text: '已修改 src/login.ts。',
+        status: ChatBlockStatus.complete,
+      ),
+    );
+    session.updateTitleFromFirstUser();
+    session.refreshPreview();
+    session.unread = true;
+    await repository.save(session);
+
+    final LocalSessionRepository reopened = LocalSessionRepository(store: store);
+    final ChatSession? loaded = await reopened.load(session.id);
+    expect(loaded, isNotNull);
+    expect(loaded!.title, '把登录页的错误提示改成中文');
+    expect(loaded.lastPreview, contains('已修改'));
+    expect(loaded.blocks.length, 2);
+    expect(loaded.unread, isFalse, reason: '打开会话即清除未读');
+  });
+
+  test('最近列表按 updatedAt 倒序且最多取 limit 条', () async {
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
+    final ChatSession older = repository.create()
+      ..title = '旧会话'
+      ..updatedAt = DateTime(2026, 1, 1);
+    final ChatSession newer = repository.create()
+      ..title = '新会话'
+      ..updatedAt = DateTime(2026, 1, 2);
+    await repository.save(older);
+    await repository.save(newer);
+
+    final items = await repository.recent(limit: 1);
+    expect(items.length, 1);
+    expect(items.single.title, '新会话');
+  });
+
+  test('流式中的 running 在冷启动回落 interrupted，不伪造还在跑', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    final ChatSession session = repository.create();
+    session.runState = SessionRunState.running;
+    session.blocks.add(
+      ChatBlock(
+        id: 'a1',
+        kind: ChatBlockKind.assistant,
+        text: '半截回答',
+        status: ChatBlockStatus.streaming,
+      ),
+    );
+    await repository.save(session);
+
+    final LocalSessionRepository reopened = LocalSessionRepository(store: store);
+    final ChatSession? loaded = await reopened.load(session.id);
+    expect(loaded!.runState, SessionRunState.interrupted);
+    expect(loaded.blocks.single.status, ChatBlockStatus.interrupted);
+    expect(loaded.blocks.single.text, '半截回答');
+  });
+
+  test('损坏 JSON 不崩溃，按无会话处理', () async {
+    final MemorySessionStore store = MemorySessionStore('{not-json');
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    expect(await repository.list(), isEmpty);
+    expect(await repository.recent(), isEmpty);
+  });
+
+  test('持久化 JSON 带 schema 版本，未知字段/缺字段可兼容', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    await repository.save(repository.create());
+    final Map<String, Object?> decoded = jsonDecode(store.raw!) as Map<String, Object?>;
+    expect(decoded['version'], 1);
+    expect(decoded['sessions'], isA<List<Object?>>());
+
+    final Map<String, Object?> minimal = <String, Object?>{
+      'id': 'sess_legacy',
+      'createdAt': DateTime(2026, 1, 1).toIso8601String(),
+      'updatedAt': DateTime(2026, 1, 1).toIso8601String(),
+      'title': '旧快照',
+      'blocks': <Object?>[
+        <String, Object?>{'id': 'b1', 'kind': 'unknown', 'status': 'unknown', 'text': '兼容'},
+      ],
+    };
+    final ChatSession? parsed = ChatSession.fromMap(minimal);
+    expect(parsed, isNotNull);
+    expect(parsed!.blocks.single.kind, ChatBlockKind.assistant);
+    expect(parsed.blocks.single.status, ChatBlockStatus.complete);
+  });
+}

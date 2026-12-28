@@ -2,8 +2,7 @@ import 'package:flutter/foundation.dart';
 
 /// 会话摘要：首页最近任务与抽屉共用的最小数据。
 ///
-/// A 阶段还没有会话落库实现，默认仓库返回空列表（真空态），不用假会话填充；
-/// B 阶段接入真实存储时只替换 [SessionRepository] 的实现。
+/// 由 [ChatSession.toSummary] 生成；B1 起来自本地持久化会话，绝不放假数据。
 @immutable
 class SessionSummary {
   const SessionSummary({
@@ -12,6 +11,7 @@ class SessionSummary {
     required this.updatedAt,
     this.preview,
     this.state = SessionRunState.idle,
+    this.unread = false,
   });
 
   final String id;
@@ -22,6 +22,9 @@ class SessionSummary {
   final String? preview;
 
   final SessionRunState state;
+
+  /// 未读点：B1 打开会话即清除；后续后台回合可复用。
+  final bool unread;
 }
 
 enum SessionRunState {
@@ -34,18 +37,6 @@ enum SessionRunState {
   const SessionRunState(this.label);
 
   final String label;
-}
-
-/// 会话列表来源；无实现时用 [EmptySessionRepository]，界面显示真空态。
-abstract interface class SessionRepository {
-  Future<List<SessionSummary>> recent({int limit = 3});
-}
-
-class EmptySessionRepository implements SessionRepository {
-  const EmptySessionRepository();
-
-  @override
-  Future<List<SessionSummary>> recent({int limit = 3}) async => const <SessionSummary>[];
 }
 
 /// 相对时间：只用于最近任务次行；超过 7 天显示日期。
