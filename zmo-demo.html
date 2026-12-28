@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#F4F6FA">
-<title>Z-mo · 本机 Agent 设计演示 v2</title>
+<title>Z-mo · 本机 Agent 设计演示 v4</title>
+<script>(function(){try{var raw=localStorage.getItem('zmo.snapshot.demo.v4');var t=raw?JSON.parse(raw).theme:null;var d=t==='dark'||((!t||t==='system')&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';}catch(e){}})();</script>
 <style>
 :root{
   --bg:#F4F6FA; --bg-2:#EAEFF7; --surface:#FFFFFF; --surface-2:#F8FAFD;
@@ -441,6 +442,9 @@ p{margin:0}
 /* 抽屉 */
 .scrim{position:absolute;inset:0;background:rgba(9,12,18,.44);z-index:20;opacity:0;transition:opacity var(--m340) ease-out}
 .layer.on .scrim{opacity:1}
+.layer.closing .scrim{opacity:0}
+.layer.closing .drawer{transform:translateX(-102%)}
+.layer.closing .sheet{transform:translateY(100%)}
 .drawer{
   position:absolute;left:0;top:0;bottom:0;width:min(86%,340px);z-index:21;display:flex;flex-direction:column;
   background:var(--surface);border-right:1px solid var(--line);box-shadow:var(--shadow-2);
@@ -562,6 +566,14 @@ p{margin:0}
 .diff-h{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .diff-h .mono{font-size:calc(12px * var(--f));color:var(--text-2)}
 
+.fld{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.inp{width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--bg-2);color:var(--text);font-size:calc(14px * var(--f))}
+.inp:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 24%,transparent)}
+.byok-state{margin:2px 0 10px}
+.byok-acts{display:flex;gap:8px;flex-wrap:wrap}
+.byok-del{margin-top:12px}
+.mrow.off{opacity:.62}
+.hero-mode{align-self:flex-start;margin:2px 0 2px}
 .empty-acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 .msg-att{display:flex;align-items:center;gap:4px;justify-content:flex-end;margin-top:4px}
 .msg-att .i{width:14px;height:14px}
@@ -766,8 +778,8 @@ const WS_FILES = [
   { name: 'lib', type: 'dir' },
   { name: 'test', type: 'dir' },
   { name: 'lib/main.dart', type: 'file', size: '2.1 KB', lines: 74 },
-  { name: 'lib/theme.dart', type: 'file', size: '5.4 KB', lines: 168 },
-  { name: 'lib/chat_screen.dart', type: 'file', size: '18.2 KB', lines: 486 },
+  { name: 'lib/theme.dart', type: 'file', size: '5.4 KB', lines: 168, changed: '+2 −1' },
+  { name: 'lib/chat_screen.dart', type: 'file', size: '18.2 KB', lines: 486, changed: '+3 −1' },
   { name: 'lib/api_client.dart', type: 'file', size: '7.8 KB', lines: 212, changed: '+7 −3' },
   { name: 'lib/session_store.dart', type: 'file', size: '4.2 KB', lines: 132 },
   { name: 'test/login_test.dart', type: 'file', size: '3.1 KB', lines: 96, changed: '+7 −0' },
@@ -798,6 +810,25 @@ const DIFF_FILES = [
       { t: 'add', b: 83, x: '    "Accept": "application/json",' },
       { t: 'add', b: 84, x: '    "X-Zmo-Client": "android"' },
       { t: 'ctx', a: 77, b: 85, x: '  };' }
+    ] }
+  ] },
+  { path: 'lib/theme.dart', add: 2, del: 1, hunks: [
+    { h: '@@ -12,7 +12,11 @@ class ZmoColors', lines: [
+      { t: 'ctx', a: 12, b: 12, x: '  static const accent = Color(0xFF2B4FD8);' },
+      { t: 'del', a: 13, x: '  static ThemeMode mode = ThemeMode.light;' },
+      { t: 'add', b: 13, x: '  static ThemeMode mode = ThemeMode.system;' },
+      { t: 'add', b: 14, x: '  static const modes = [ThemeMode.system, ThemeMode.light, ThemeMode.dark];' },
+      { t: 'ctx', a: 14, b: 15, x: '}' }
+    ] }
+  ] },
+  { path: 'lib/chat_screen.dart', add: 3, del: 1, hunks: [
+    { h: '@@ -40,9 +40,14 @@ class _ChatScreenState', lines: [
+      { t: 'ctx', a: 40, b: 40, x: '  void _onScroll() {' },
+      { t: 'del', a: 41, x: '    _controller.jumpTo(_controller.position.maxScrollExtent);' },
+      { t: 'add', b: 41, x: '    if (!_follow) return;  // 用户上滑后交出控制' },
+      { t: 'add', b: 42, x: '    _controller.animateTo(_controller.position.maxScrollExtent,' },
+      { t: 'add', b: 43, x: '        duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic);' },
+      { t: 'ctx', a: 42, b: 44, x: '  }' }
     ] }
   ] },
   { path: 'test/login_test.dart', add: 24, del: 0, hunks: [
@@ -878,7 +909,33 @@ function contentFail() {
     { k: 'summary', status: 'failed', steps: 4, dur: '18 秒', tokens: 1200, files: 0 }
   ];
 }
+function contentTheme() {
+  return [
+    { k: 'user', text: '把设置页的主题切换补上，跟随系统为默认。', at: 0 },
+    { k: 'think', text: '先看现有 ThemeData，再补三档与持久化。', steps: ['读取 lib/theme.dart', '确认 ThemeMode 用法', '补设置项与预览'], open: false },
+    { k: 'tool', icon: 'file', cmd: '读取 lib/theme.dart', status: 'ok', meta: '168 行' },
+    { k: 'tool', icon: 'search', cmd: 'grep -n "ThemeMode" lib/', status: 'ok', meta: '2 处' },
+    { k: 'tool', icon: 'diff', cmd: '编辑 lib/theme.dart', status: 'ok', meta: '+2 −1' },
+    { k: 'diff', add: 2, del: 1, files: ['lib/theme.dart'] },
+    { k: 'answer', text: '主题切换已补上：\n\n1. 默认 ThemeMode.system，跟随系统深浅色。\n2. 设置页三档：跟随系统 / 浅色 / 深色，写入本地配置。\n3. 切换立即生效，不重启引擎。\n\n已用两套 token 检查对比度。' },
+    { k: 'summary', steps: 9, dur: '58 秒', tokens: 6400, files: 1 }
+  ];
+}
+function contentScroll() {
+  return [
+    { k: 'user', text: '重构 ChatScreen 的滚动逻辑，上滑时不要抢滚动。', at: 0 },
+    { k: 'think', text: '把跟随与用户接管分开，先找现有 ScrollController 用法。', steps: ['检索 ScrollController', '读取 chat_screen.dart', '加 _follow 标志', '补滚动测试'], open: false },
+    { k: 'tool', icon: 'search', cmd: 'grep -n "ScrollController" lib/', status: 'ok', meta: '3 处' },
+    { k: 'tool', icon: 'file', cmd: '读取 lib/chat_screen.dart', status: 'ok', meta: '486 行' },
+    { k: 'tool', icon: 'diff', cmd: '编辑 lib/chat_screen.dart', status: 'ok', meta: '+3 −1' },
+    { k: 'diff', add: 3, del: 1, files: ['lib/chat_screen.dart'] },
+    { k: 'answer', text: '滚动改成“跟随 / 用户接管”两态：\n\n1. 流式时只在 _follow 为真时滚到底部。\n2. 用户上滑立即交出控制，底部出现“回到底部”。\n3. 点回到底部恢复跟随，用 240ms easeOutCubic。\n\n已补 chat_scroll_test 两个用例。' },
+    { k: 'summary', steps: 15, dur: '2 分 06 秒', tokens: 11200, files: 1 }
+  ];
+}
 function shortMsgs(kind) {
+  if (kind === 'theme') return contentTheme();
+  if (kind === 'scroll') return contentScroll();
   if (kind === 'debug') return contentDebug();
   if (kind === 'fail') return contentFail();
   return contentCode();
@@ -900,16 +957,16 @@ function makeSession(o) {
 function seedSessions() {
   return [
     makeSession({ id: 's1', title: '修复登录接口 401', pinned: true, ago: 2 * MIN, age: 3 * HOUR, kind: 'code', preview: '过期 token 未刷新，已补 refreshOrThrow' }),
-    makeSession({ id: 's2', title: '给设置页加主题切换', pinned: true, ago: 3 * HOUR, age: 2 * DAY, kind: 'code', turn: { status: 'done', step: 9, steps: 9, tokens: 6400, dur: '58 秒', files: 3 }, preview: '新增三档主题，跟随系统为默认' }),
+    makeSession({ id: 's2', title: '给设置页加主题切换', pinned: true, ago: 3 * HOUR, age: 2 * DAY, kind: 'theme', msgs: contentTheme(), turn: { status: 'done', step: 9, steps: 9, tokens: 6400, dur: '58 秒', files: 3 }, preview: '新增三档主题，跟随系统为默认' }),
     makeSession({ id: 's3', title: '排查 Gradle 缓存损坏', ago: 26 * HOUR, age: 4 * DAY, kind: 'debug', turn: { status: 'done', step: 7, steps: 7, tokens: 3100, dur: '42 秒', files: 0 }, preview: '只读定位，未修改文件' }),
     makeSession({ id: 's4', title: 'CSV 导出脚本权限失败', ago: 2 * DAY, age: 5 * DAY, kind: 'fail', unread: 1, turn: { status: 'failed', step: 4, steps: 7, tokens: 1200, dur: '18 秒', files: 0 }, preview: 'EACCES：exports 目录不可写' }),
     makeSession({ id: 's5', title: 'README 截图换成新版', ago: 4 * DAY, age: 8 * DAY, kind: 'debug', archived: true, turn: { status: 'done', step: 6, steps: 6, tokens: 2600, dur: '35 秒', files: 0 } }),
-    makeSession({ id: 's6', title: '重构 ChatScreen 滚动逻辑', ago: 9 * DAY, age: 12 * DAY, kind: 'code', turn: { status: 'done', step: 15, steps: 15, tokens: 11200, dur: '2 分 06 秒', files: 4 } })
+    makeSession({ id: 's6', title: '重构 ChatScreen 滚动逻辑', ago: 9 * DAY, age: 12 * DAY, kind: 'scroll', msgs: contentScroll(), turn: { status: 'done', step: 15, steps: 15, tokens: 11200, dur: '2 分 06 秒', files: 4 } })
   ];
 }
 
 /* ---------- 状态 ---------- */
-const SNAP_KEY = 'zmo.snapshot.demo.v2';
+const SNAP_KEY = 'zmo.snapshot.demo.v4';
 function freshState() {
   return {
     v: 1,
@@ -918,7 +975,7 @@ function freshState() {
     device: { checked: false, api: 'Android 14 · API 34', arch: 'arm64-v8a', freeGB: 1.8, totalGB: 64, memGB: 8 },
     runtime: { installed: false, version: '1.4.0', progress: 0, failures: 0, lastError: '' },
     engine: { status: 'stopped', progress: 0, port: 47821, release: '2.3.3-lite', startedAt: 0, failures: 0, reason: '', log: [] },
-    model: { loggedIn: true, account: 'me@zcode.dev', source: 'account', current: 'glm-5.4', depth: 'standard', loading: false, loadError: '', cached: false },
+    model: { loggedIn: true, account: 'me@zcode.dev', source: 'account', current: 'glm-5.4', depth: 'standard', loading: false, loadError: '', cached: false, byok: { configured: false, baseUrl: '', key: '', modelId: 'byok-gpt', testing: false, testError: '', testOk: false, saveError: '' } },
     workspace: { path: WS_PATH, name: 'zmo-app', branch: 'main', files: WS_FILES, ignored: WS_IGNORE, inited: false },
     storage: { totalGB: 64, usedGB: 62.2, cacheGB: 1.1 },
     autoApprove: false,
@@ -956,6 +1013,8 @@ function capsuleState() {
   return { k: 'idle', label: '空闲', pct: 0, detail: e.status === 'stopped' ? '已停止' : '运行中' };
 }
 function sendBlocker() {
+  if (S.engine.status === 'starting' || S.engine.status === 'restarting') return '引擎启动中（' + S.engine.progress + '%），完成后可发送';
+  if (S.engine.status === 'stopping') return '引擎正在停止，完成后可发送';
   if (S.engine.status !== 'running') return '引擎未运行，发送前需启动';
   if (!S.workspace.inited || !S.workspace.name) return '未选择工作区，发送前需选择目录';
   if (!S.model.current) return '还没有配置模型';
@@ -972,7 +1031,7 @@ function recentInterrupted() {
 }
 function homeBanner() {
   const free = storageFree();
-  if (S.engine.status === 'failed') return { k: 'danger', icon: 'alert', text: '引擎启动失败：' + (S.engine.reason || '进程异常退出'), act: '查看详情', a: 'openEngine' };
+  if (S.engine.status === 'failed') return { k: 'danger', icon: 'alert', text: '发送已暂停 · 历史会话与工作区仍可查看', act: '查看详情', a: 'openEngine' };
   if (free < 0.3) return { k: 'danger', icon: 'alert', text: '只读模式：剩余空间不足 300 MB，禁止写入与发送', act: '清理', a: 'goStorage' };
   if (free < 1) return { k: 'danger', icon: 'alert', text: '剩余空间 ' + free.toFixed(1) + ' GB，低于 1 GB，发送已被拦截', act: '清理', a: 'goStorage' };
   if (!S.workspace.inited || !S.workspace.name) return { k: 'warn', icon: 'folder', text: '还没有选择工作区，发送前需要选择目录', act: '选择', a: 'pickDir' };
@@ -1121,7 +1180,7 @@ function viewModelSetup() {
     (S.model.loading ? '<div class="card pad"><div class="sk h20"></div><div class="sk h14"></div><div class="sk h14"></div></div>' :
       none ? '<div class="empty"><div class="empty-art">' + ic('cpu') + '</div><p class="t-body">没有可用模型</p><button class="btn primary" data-act="loginAccount">登录 ZCode 账号</button></div>' :
       '<div class="card list flush">' + modelRows() + '</div>') +
-    '<div class="card">' + DEPTHS.map((d) => '<button class="drow tap ' + (S.model.depth === d.id ? 'on' : '') + '" data-act="setDepth" data-id="' + d.id + '">' +
+    '<div class="card" role="radiogroup" aria-label="思考深度">' + DEPTHS.map((d) => '<button class="drow tap ' + (S.model.depth === d.id ? 'on' : '') + '" role="radio" aria-checked="' + (S.model.depth === d.id) + '" data-act="setDepth" data-id="' + d.id + '">' +
       '<span class="radio ' + (S.model.depth === d.id ? 'on' : '') + '">' + (S.model.depth === d.id ? ic('check') : '') + '</span>' +
       '<span><span class="t-label">' + d.name + '</span><span class="t-cap muted block">' + d.note + '</span></span></button>').join('') + '</div>' +
     '<div class="ob-foot"><button class="btn primary" data-act="finishModel" ' + (S.model.current ? '' : 'disabled') + '>保存并生效</button>' +
@@ -1140,8 +1199,11 @@ function viewPermission() {
 }
 
 /* ---------- 首页 ---------- */
+function recentList(limit, excludeId) {
+  return S.sessions.filter((s) => !s.archived && s.id !== excludeId).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
+}
 function recentRows(limit, excludeId) {
-  const rows = sortSessions().filter((s) => !s.archived && s.id !== excludeId).slice(0, limit);
+  const rows = recentList(limit, excludeId);
   if (!rows.length) return '';
   return rows.map((s) => {
     const dot = s.approval && s.approval.status === 'pending' ? '<i class="sdot warn"></i>'
@@ -1153,6 +1215,8 @@ function recentRows(limit, excludeId) {
   }).join('');
 }
 function modelNameOf(s) { const m = modelById(s.model); return m ? m.name : '未配置模型'; }
+function credLabel() { return S.model.source === 'account' ? '账号' : 'BYOK'; }
+function credChipText() { return credLabel() + ' · ' + modelName(); }
 function statusText(s) {
   if (s.turn.status === 'running') return '执行中 · 第 ' + s.turn.step + ' 步';
   if (s.turn.status === 'interrupted') return '上次运行中断 · 停在第 ' + s.turn.step + ' 步';
@@ -1191,12 +1255,13 @@ function viewHome() {
       '<div class="hero-k">新会话</div>' +
       '<textarea id="homeInput" class="hero-input" rows="3" placeholder="描述要改的代码，或粘贴报错…" aria-label="新会话输入">' + esc(S.draft || '') + '</textarea>' +
       '<div class="hero-tools">' +
-        '<button class="chip tap" data-act="openModel">' + ic('cpu') + '<span>' + modelName() + '</span>' + ic('chev-d') + '</button>' +
+        '<button class="chip tap" data-act="openModel">' + ic('cpu') + '<span class="trunc">' + credChipText() + '</span>' + ic('chev-d') + '</button>' +
         '<button class="chip tap" data-act="openDepth">' + depthName() + ic('chev-d') + '</button>' +
         '<button class="iconbtn sm tap" data-act="openAttach" aria-label="添加附件">' + ic('attach') + '</button>' +
         '<span class="grow"></span>' +
         '<button class="send lg" data-act="sendHome" aria-label="开始" ' + (blocked && !S.draft.trim() ? 'disabled' : '') + '>' + ic('send') + '</button>' +
       '</div>' +
+      '<button class="link tap t-cap hero-mode" data-act="openSendMode">发送方式：' + sendModeLabel() + ' · 更改</button>' +
       '<div class="hero-foot">' + ic('folder') +
         (S.workspace.name
           ? '<span class="trunc">' + esc(S.workspace.name) + ' · ' + fileCount() + ' 个文件</span>'
@@ -1249,7 +1314,10 @@ function blockHtml(b, i, s) {
   if (b.k === 'tool') return toolRow(b);
   if (b.k === 'approval') return approvalHtml(s);
   if (b.k === 'diff') {
-    const st = typeof diffStats === 'function' ? diffStats() : { add: b.add, del: b.del };
+    const matched = (b.files || []).map((p) => (typeof DIFF_FILES !== 'undefined' ? DIFF_FILES.find((f) => f.path === p) : null)).filter(Boolean);
+    const st = matched.length
+      ? matched.reduce((acc, f) => { const x = diffFileStats(f); return { add: acc.add + x.add, del: acc.del + x.del }; }, { add: 0, del: 0 })
+      : { add: b.add, del: b.del };
     return '<div class="diffcard"><div class="dc-h">' + ic('diff') + '<span class="t-label">' + b.files.length + ' 个文件</span>' +
       '<span class="add mono">+' + st.add + '</span><span class="del mono">−' + st.del + '</span><span class="grow"></span>' +
       '<button class="link tap" data-act="openDiff">查看改动</button></div>' +
@@ -1352,7 +1420,7 @@ function composerHtml() {
       '<button class="send tap" data-act="sendChat" aria-label="发送" ' + (disabled ? 'aria-disabled="true"' : '') + '>' + ic('send') + '</button>' +
     '</div>' +
     '<div class="cmp-foot">' +
-      '<button class="chip tap" data-act="openModel">' + ic('cpu') + '<span>' + modelName() + '</span>' + ic('chev-d') + '</button>' +
+      '<button class="chip tap" data-act="openModel">' + ic('cpu') + '<span class="trunc">' + credChipText() + '</span>' + ic('chev-d') + '</button>' +
       '<button class="chip tap" data-act="openDepth">' + depthName() + ic('chev-d') + '</button>' +
       '<button class="chip tap" data-act="openSendMode">' + sendModeLabel() + ic('chev-d') + '</button>' +
       '<span class="grow"></span>' +
@@ -1384,7 +1452,7 @@ function viewSettings() {
       '<div class="t-cap muted">' + (S.model.loggedIn ? 'ZCode 账号 · ' + modelName() : '可用 BYOK 或稍后登录') + '</div></div>' +
       '<button class="btn ghost sm tap" data-act="go" data-r="settingsModels">管理</button></div>' +
     '<div class="group"><div class="group-h t-cap">偏好</div><div class="card list">' +
-      rowLink('cpu', '账号与模型', modelName() + ' · ' + depthName(), 'settingsModels') +
+      rowLink('cpu', '账号与模型', credLabel() + ' · ' + modelName() + ' · ' + depthName(), 'settingsModels') +
       rowLink('moon', '外观', themeLabel() + ' · ' + fontLabel(), 'settingsAppearance') +
       rowLink('shield', '权限与审批', S.autoApprove ? '自动批准' : '逐次确认', 'settingsPermissions') +
     '</div></div>' +
@@ -1406,23 +1474,53 @@ function viewSettingsModels() {
   return '<section class="page">' +
     '<div class="group"><div class="group-h t-cap">凭据</div><div class="card list">' +
       rowStatic('user', '账号', S.model.loggedIn ? esc(S.model.account) : '未登录') +
-      rowStatic('key', '凭据方式', S.model.source === 'account' ? '账号额度' : 'BYOK · 自建网关') +
+      '<button class="row tap" data-act="go" data-r="settingsByok"><span class="row-ic">' + ic('key') + '</span><span class="row-l">凭据方式</span>' +
+        '<span class="row-v">' + (S.model.source === 'account' ? '账号额度' : 'BYOK · 自建网关') + '</span>' + ic('chev-r', 'row-c') + '</button>' +
       '<button class="row tap" data-act="openModel"><span class="row-ic">' + ic('cpu') + '</span><span class="row-l">当前模型</span><span class="row-v">' + modelName() + '</span>' + ic('chev-r', 'row-c') + '</button>' +
     '</div></div>' +
-    '<div class="group"><div class="group-h t-cap">思考深度</div><div class="card">' +
-      DEPTHS.map((d) => '<button class="drow tap ' + (S.model.depth === d.id ? 'on' : '') + '" data-act="setDepth" data-id="' + d.id + '">' +
+    '<div class="group"><div class="group-h t-cap">思考深度</div><div class="card" role="radiogroup" aria-label="思考深度">' +
+      DEPTHS.map((d) => '<button class="drow tap ' + (S.model.depth === d.id ? 'on' : '') + '" role="radio" aria-checked="' + (S.model.depth === d.id) + '" data-act="setDepth" data-id="' + d.id + '">' +
         '<span class="radio ' + (S.model.depth === d.id ? 'on' : '') + '">' + (S.model.depth === d.id ? ic('check') : '') + '</span>' +
         '<span><span class="t-label">' + d.name + '</span><span class="t-cap muted block">' + d.note + '</span></span></button>').join('') +
     '</div></div>' +
     '<div class="note">' + ic('refresh') + '<span>切换模型或深度只作用于下一条消息，不会重启引擎，已发送内容不变。</span></div>' +
     '<div class="group"><div class="card list">' +
       '<button class="row tap" data-act="openModel"><span class="row-ic">' + ic('spark') + '</span><span class="row-l">切换模型</span>' + ic('chev-r', 'row-c') + '</button>' +
+      '<button class="row tap" data-act="go" data-r="settingsByok"><span class="row-ic">' + ic('key') + '</span><span class="row-l">BYOK 配置</span><span class="row-v">' + (S.model.byok.configured ? '已配置' : '未配置') + '</span>' + ic('chev-r', 'row-c') + '</button>' +
       (S.model.loggedIn
         ? '<button class="row tap" data-act="logout"><span class="row-ic danger-text">' + ic('x') + '</span><span class="row-l">退出登录</span></button>'
         : '<button class="row tap" data-act="loginAccount"><span class="row-ic">' + ic('key') + '</span><span class="row-l">登录 ZCode 账号</span>' + ic('chev-r', 'row-c') + '</button>') +
     '</div></div>' +
     (free < 1 ? '<div class="note danger">' + ic('alert') + '<span>剩余空间不足 1 GB，发送会被拦截。</span></div>' : '') +
     '<p class="t-cap muted page-foot">未登录时仍可使用 BYOK；Token 过期只会提示重新登录，不会清空模型列表。</p>' +
+    '</section>';
+}
+function viewSettingsByok() {
+  const b = S.model.byok;
+  const testNote = b.testing ? '正在验证 Base URL 与 Key…'
+    : b.testError ? b.testError
+    : b.testOk ? '连接正常，可以保存' : '保存前建议先测试连接';
+  return '<section class="page">' +
+    '<div class="group"><div class="group-h t-cap">当前凭据</div><div class="card list">' +
+      rowStatic('user', '账号', S.model.loggedIn ? S.model.account : '未登录') +
+      rowStatic('key', '当前方式', S.model.source === 'account' ? '账号额度 · ' + modelName() : 'BYOK · ' + modelName()) +
+    '</div></div>' +
+    '<div class="group"><div class="group-h t-cap">BYOK · OpenAI 兼容</div><div class="card pad byok-form">' +
+      '<label class="fld"><span class="t-cap muted">Base URL</span>' +
+        '<input class="inp mono" id="byokBase" type="url" inputmode="url" placeholder="https://api.example.com/v1" value="' + esc(b.baseUrl) + '"></label>' +
+      '<label class="fld"><span class="t-cap muted">API Key</span>' +
+        '<input class="inp mono" id="byokKey" type="password" autocomplete="off" placeholder="' + (b.configured ? '已保存（不回显）' : 'sk-…') + '" value="' + (b.configured ? '' : esc(b.key)) + '"></label>' +
+      '<label class="fld"><span class="t-cap muted">模型 ID</span>' +
+        '<input class="inp mono" id="byokModel" type="text" placeholder="gpt-5.1-mini" value="' + esc(b.modelId) + '"></label>' +
+      '<div class="byok-state t-cap ' + (b.testError ? 'danger-text' : b.testOk ? 'ok-text' : 'muted') + '">' + esc(testNote) + '</div>' +
+      (b.saveError ? '<div class="note danger">' + ic('alert') + '<span>' + esc(b.saveError) + '</span></div>' : '') +
+      '<div class="byok-acts">' +
+        '<button class="btn ghost" data-act="testByok" ' + (b.testing ? 'disabled' : '') + '>' + (b.testing ? '<i class="spin"></i>测试中' : '测试连接') + '</button>' +
+        '<button class="btn primary" data-act="saveByok">保存并生效</button>' +
+      '</div>' +
+      (b.configured ? '<button class="link tap danger-text byok-del" data-act="delByok">删除 BYOK 配置</button>' : '') +
+    '</div></div>' +
+    '<div class="note">' + ic('shield') + '<span>Key 只保存在本机，界面不回显。切换账号/BYOK 只影响新消息，已发送内容不变。</span></div>' +
     '</section>';
 }
 function viewSettingsAppearance() {
@@ -1699,7 +1797,7 @@ function drawerRow(s) {
     : s.approval && s.approval.status === 'stale' ? '<i class="sdot"></i>'
     : s.turn.status === 'running' ? '<i class="sdot accent pulse"></i>' : s.unread ? '<i class="sdot accent"></i>' : '';
   return '<div class="dw-row ' + (active ? 'on' : '') + '">' +
-    '<button class="dw-main tap" data-act="openChat" data-id="' + s.id + '">' + dot +
+    '<button class="dw-main tap" data-act="openChat" data-id="' + s.id + '" ' + (active ? 'aria-current="true"' : '') + '>' + dot +
       '<span class="dw-t"><span class="dw-title trunc">' + (s.pinned ? ic('pin', 'pin') : '') + esc(s.title) + '</span>' +
       '<span class="t-cap muted trunc">' + ago(s.updatedAt) + ' · ' + statusText(s) + '</span></span></button>' +
     '<button class="dw-more tap" data-act="rowMenu" data-id="' + s.id + '" aria-label="会话操作">' + ic('more') + '</button>' +
@@ -1746,7 +1844,7 @@ function drawerHtml() {
       '<div class="dw-head"><span class="wordmark">' + logo() + '<b>Z-mo</b></span>' +
         '<button class="iconbtn tap" data-act="closeDrawer" aria-label="关闭会话列表">' + ic('x') + '</button></div>' +
       '<div class="searchbox sm">' + ic('search') + '<input id="dwSearch" type="search" placeholder="搜索会话" aria-label="搜索会话" value="' + esc(S.ui.search) + '"></div>' +
-      '<div class="dw-filters">' + filters.map(([v, n, c]) => '<button class="fchip tap ' + (S.ui.filter === v ? 'on' : '') + '" data-act="setFilter" data-v="' + v + '">' + n + ' <span class="mono">' + c + '</span></button>').join('') + '</div>' +
+      '<div class="dw-filters">' + filters.map(([v, n, c]) => '<button class="fchip tap ' + (S.ui.filter === v ? 'on' : '') + '" aria-pressed="' + (S.ui.filter === v) + '" data-act="setFilter" data-v="' + v + '">' + n + ' <span class="mono">' + c + '</span></button>').join('') + '</div>' +
       '<button class="btn primary dw-new" data-act="newChat">' + ic('plus') + '新对话</button>' +
       '<div class="dw-list">' + drawerGroups() + '</div>' +
       '<div class="dw-foot"><button class="dw-set tap" data-act="go" data-r="home">' + ic('home') + '首页</button>' +
@@ -1779,15 +1877,23 @@ function modelSheetHtml() {
   } else {
     body = '<div class="sheet-body">' + MODEL_GROUPS.map((g) => {
       if (!g.models.length) return '';
+      const byokOff = g.id === 'byok' && !m.byok.configured;
       return '<div class="mgroup"><div class="mgroup-h"><span class="t-label">' + esc(g.label) + '</span>' +
-        '<span class="t-cap muted">' + (g.id === 'account' ? (m.loggedIn ? esc(m.account) : '未登录') : esc(g.note)) + '</span></div>' +
-        g.models.map((mm) => '<button class="mrow tap" role="radio" aria-checked="' + (m.current === mm.id) + '" data-act="pickModel" data-id="' + mm.id + '">' +
-          '<span class="radio ' + (m.current === mm.id ? 'on' : '') + '">' + (m.current === mm.id ? ic('check') : '') + '</span>' +
-          '<span class="mrow-t"><span class="t-title">' + esc(mm.name) + (mm.tag ? ' <span class="tag accent">' + esc(mm.tag) + '</span>' : '') + '</span>' +
-          '<span class="t-cap muted">' + esc(mm.vendor) + ' · 上下文 ' + esc(mm.ctx) + '</span></span></button>').join('') + '</div>';
+        '<span class="t-cap muted">' + (g.id === 'account' ? (m.loggedIn ? '账号 · ' + esc(m.account) : '账号 · 未登录')
+          : byokOff ? '未配置' : esc(g.note)) + '</span></div>' +
+        g.models.map((mm) => byokOff
+          ? '<button class="mrow tap off" aria-disabled="true" data-act="goByok">' +
+            '<span class="radio"></span>' +
+            '<span class="mrow-t"><span class="t-title">' + esc(mm.name) + ' <span class="tag">未配置</span></span>' +
+            '<span class="t-cap muted">先去填写 Base URL 与 Key 才能选择</span></span>' +
+            '<span class="link">去配置</span></button>'
+          : '<button class="mrow tap" role="radio" aria-checked="' + (m.current === mm.id) + '" data-act="pickModel" data-id="' + mm.id + '">' +
+            '<span class="radio ' + (m.current === mm.id ? 'on' : '') + '">' + (m.current === mm.id ? ic('check') : '') + '</span>' +
+            '<span class="mrow-t"><span class="t-title">' + esc(mm.name) + (mm.tag ? ' <span class="tag accent">' + esc(mm.tag) + '</span>' : '') + '</span>' +
+            '<span class="t-cap muted">' + esc(mm.vendor) + ' · 上下文 ' + esc(mm.ctx) + '</span></span></button>').join('') + '</div>';
     }).join('') +
       '<div class="mgroup"><div class="mgroup-h"><span class="t-label">思考深度</span><span class="t-cap muted">作用于下一条消息</span></div>' +
-      '<div class="seg">' + DEPTHS.map((d) => '<button class="seg-b tap ' + (m.depth === d.id ? 'on' : '') + '" data-act="setDepth" data-id="' + d.id + '">' + d.name + '</button>').join('') + '</div>' +
+      '<div class="seg" role="radiogroup" aria-label="思考深度">' + DEPTHS.map((d) => '<button class="seg-b tap ' + (m.depth === d.id ? 'on' : '') + '" role="radio" aria-checked="' + (m.depth === d.id) + '" data-act="setDepth" data-id="' + d.id + '">' + d.name + '</button>').join('') + '</div>' +
       '<p class="t-cap muted depth-note">' + esc(depthObj().note) + '</p></div></div>';
   }
   return layerShell('<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="modelTitle">' +
@@ -1941,6 +2047,7 @@ function screenHtml() {
     case 'settingsAppearance': return viewSettingsAppearance();
     case 'settingsPermissions': return viewSettingsPermissions();
     case 'settingsWorkspace': return viewSettingsWorkspace();
+    case 'settingsByok': return viewSettingsByok();
     case 'storage': return viewStorage();
     case 'enginePage': return viewEnginePage();
     case 'about': return viewAbout();
@@ -2027,6 +2134,20 @@ function openOverlay(name) {
   history.pushState({ o: name }, '');
   renderLayer();
 }
+function focusSelectorOf(el) {
+  if (!el) return null;
+  if (el.id) return '#' + el.id;
+  const a = el.getAttribute('data-act');
+  if (!a) return null;
+  return '[data-act="' + a + '"]' + (el.dataset && el.dataset.id ? '[data-id="' + el.dataset.id + '"]' : '');
+}
+function restoreFocus(back) {
+  if (back && document.contains(back)) { try { back.focus({ preventScroll: true }); return; } catch (e) {} }
+  const sel = focusSelectorOf(back);
+  if (!sel) return;
+  const again = document.querySelector(sel);
+  if (again) { try { again.focus({ preventScroll: true }); } catch (e) {} }
+}
 function setBackgroundInert(on) {
   ['#topbar', '#screen', '#composer'].forEach((sel) => {
     const el = $(sel);
@@ -2037,14 +2158,27 @@ function setBackgroundInert(on) {
 }
 function closeOverlay(fromPop) {
   if (!S.ui.overlay) return;
+  const was = S.ui.overlay;
   S.ui.overlay = null;
   S.ui.confirm = null;
-  renderLayer();
-  if (!fromPop) { suppressPop++; history.back(); }
   const back = lastFocusEl; lastFocusEl = null;
-  setTimeout(() => {
-    if (back && document.contains(back) && typeof back.focus === 'function') { try { back.focus({ preventScroll: true }); } catch (e) {} }
-  }, 0);
+  setBackgroundInert(false);
+  document.body.classList.remove('ov-open');
+  if (was === 'drawer') {
+    const l = $('#layer');
+    l.classList.add('closing');
+    setTimeout(() => {
+      l.innerHTML = '';
+      l.classList.remove('on', 'closing');
+      restoreFocus(back);
+    }, 240);
+  } else {
+    renderLayer();
+    setTimeout(() => {
+      restoreFocus(back);
+    }, 0);
+  }
+  if (!fromPop) { suppressPop++; history.back(); }
 }
 function renderLayer() {
   const l = $('#layer');
@@ -2167,6 +2301,10 @@ function interruptTurns(reason) {
       s.updatedAt = Date.now();
       addBlock(s, { k: 'answer', text: '回合已中断：' + reason + '。\n\n已完成的部分保留，没有伪造结果；可以点继续重跑。' });
       s.turn.runId = 0;
+      if (s.approval && (s.approval.status === 'pending' || s.approval.status === 'processing')) {
+        s.approval.status = 'stale'; s.approval.picked = null;
+        s.approval.staleReason = '回合已中断，需要重新发起';
+      }
     }
   });
   S.ui.streamingId = null;
@@ -2252,12 +2390,12 @@ async function startTurn(s, prompt) {
   await wait(140);
   if (!alive(s, runId)) return;
   addBlock(s, { k: 'think', text: '先读工作区，确认“' + titleFrom(prompt) + '”涉及的文件。', steps: ['读取 lib/api_client.dart', '检索相关调用', '生成改动并跑测试'], open: false });
-  s.turn.step = 2; renderTopbar();
+  s.turn.step = 2; renderTopbar(); save();
   await wait(300); if (!alive(s, runId)) return;
   addBlock(s, { k: 'tool', icon: 'file', cmd: '读取 lib/api_client.dart', status: 'ok', meta: '21 行' });
   await wait(260); if (!alive(s, runId)) return;
   addBlock(s, { k: 'tool', icon: 'search', cmd: 'grep -n "401" lib/', status: 'ok', meta: '4 处' });
-  s.turn.step = 4; renderTopbar();
+  s.turn.step = 4; renderTopbar(); save();
   if (!S.autoApprove) {
     s.approval = { cmd: 'flutter test test/login_test.dart', scope: '本会话工作区', files: ['test/login_test.dart'], status: 'pending', at: Date.now() };
     s.turn.waiting = true;
@@ -2269,6 +2407,7 @@ async function startTurn(s, prompt) {
 }
 function alive(s, runId) { return s.turn && s.turn.runId === runId && s.turn.status === 'running' && S.engine.status === 'running'; }
 async function continueAfterApproval(s, runId) {
+  if (!s.turn || (s.turn.status !== 'running' && !s.turn.resuming)) return;
   if (S.engine.status !== 'running') {
     s.turn.status = 'interrupted'; s.turn.waiting = false; s.turn.runId = 0;
     S.ui.streamingId = null; render(); return;
@@ -2281,10 +2420,10 @@ async function continueAfterApproval(s, runId) {
   render();
   await wait(160); if (!alive(s, rid)) return;
   addBlock(s, { k: 'tool', icon: 'terminal', cmd: 'flutter test test/login_test.dart', status: 'ok', meta: '12 passed · 2.1s' });
-  s.turn.step = 7; renderTopbar();
+  s.turn.step = 7; renderTopbar(); save();
   await wait(240); if (!alive(s, rid)) return;
   addBlock(s, { k: 'diff', add: 42, del: 6, files: ['lib/api_client.dart', 'test/login_test.dart'] });
-  s.turn.step = 9; renderTopbar();
+  s.turn.step = 9; renderTopbar(); save();
   await wait(280); if (!alive(s, rid)) return;
   const stream = $('#stream');
   if (stream && S.chatId === s.id) {
@@ -2303,18 +2442,16 @@ async function continueAfterApproval(s, runId) {
   const dur = '1 分 ' + (10 + Math.floor(Math.random() * 30)) + ' 秒';
   s.turn.status = 'done'; s.turn.step = 12; s.turn.steps = 12; s.turn.tokens = 6400; s.turn.dur = dur; s.turn.files = 2; s.turn.startedAt = 0;
   s.preview = '改动 ' + s.turn.files + ' 个文件 · 测试 12 项通过';
+  if (S.chatId !== s.id) s.unread = 1;
   sessionChanged(s);
   addBlock(s, { k: 'summary', steps: 12, dur: dur, tokens: 6400, files: 2 });
   S.ui.streamingId = null;
   render();
-  if (S.queue && S.queue.sessionId === s.id) {
-    const q = S.queue; S.queue = null;
-    toast('队列中的消息已发送');
-    deliver(q.text);
-  }
+  if (S.queue && S.queue.sessionId === s.id) dispatchQueue();
 }
 async function streamText(s, runId, text) {
   for (let i = 0; i < text.length; i += 2) {
+    if (i % 12 === 0) save();
     if (!alive(s, runId)) return false;
     const tail = $('#tail');
     if (tail) tail.textContent += text.slice(i, i + 2);
@@ -2326,6 +2463,10 @@ async function streamText(s, runId, text) {
 function stopTurn() {
   const s = chatSession(); if (!s || s.turn.status !== 'running') return;
   s.turn.runId = 0; s.turn.status = 'interrupted'; s.updatedAt = Date.now();
+  if (s.approval && (s.approval.status === 'pending' || s.approval.status === 'processing')) {
+    s.approval.status = 'stale'; s.approval.picked = null;
+    s.approval.staleReason = '回合已停止，需要重新发起';
+  }
   S.ui.streamingId = null;
   addBlock(s, { k: 'answer', text: '已停止当前回合。\n\n已完成的部分保留，没有伪造结果。' });
   render();
@@ -2342,8 +2483,27 @@ function resumeTurn() {
   const last = s.msgs.filter((m) => m.k === 'user').pop();
   if (!last) return;
   s.approval = null;
-  addBlock(s, { k: 'answer', text: '重新开始这一回合。' });
+  s.turn.resuming = true;
   startTurn(s, last.text);
+  toast('已重新开始这一回合');
+}
+function dispatchQueue() {
+  const q = S.queue; if (!q) return false;
+  S.queue = null;
+  if (!q.sessionId) { S.queue = null; deliver(q.text); return true; }
+  const target = S.sessions.find((x) => x.id === q.sessionId);
+  if (!target) {
+    S.draft = q.text; saveNow(); render();
+    toast('原会话已删除，排队消息已回填草稿');
+    return true;
+  }
+  target.msgs.push({ k: 'user', text: q.text, at: Date.now() });
+  target.draft = '';
+  sessionChanged(target);
+  if (S.route === 'chat' && S.chatId === target.id) render();
+  startTurn(target, q.text);
+  toast('已在《' + target.title + '》中发送');
+  return true;
 }
 function queueMessage(text) {
   const s = chatSession();
@@ -2356,6 +2516,10 @@ function decision(v) {
   const s = chatSession();
   if (!s || !s.approval) return;
   const a = s.approval;
+  if (a.status === 'pending' && s.turn.status !== 'running') {
+    a.status = 'stale'; a.staleReason = '回合已停止，需要重新发起'; render();
+    toast('这条确认已失效'); return;
+  }
   if (a.status !== 'pending') { toast(a.status === 'stale' ? '这条确认已失效' : '这条确认已处理'); return; }
   a.status = 'processing'; a.picked = v;
   render();
@@ -2421,10 +2585,10 @@ function setDepth(id) {
   if (S.route === 'chat') renderComposer();
   toast('深度已切换为「' + depthName() + '」，作用于下一条消息');
 }
-function pickModel(id) {
+function applyModel(id) {
   S.model.current = id;
   S.model.source = id.indexOf('byok') === 0 ? 'byok' : 'account';
-  save();
+  saveNow();
   renderLayer();
   if (S.ui.overlay === 'model') {
     setTimeout(() => {
@@ -2433,6 +2597,57 @@ function pickModel(id) {
       render();
     }, 160);
   } else { render(); }
+}
+function pickModel(id) {
+  if (!modelById(id)) return;
+  if (id.indexOf('byok') === 0 && !S.model.byok.configured) {
+    closeOverlay(); navTo('settingsByok'); toast('先配置 Base URL 与 Key 才能使用 BYOK'); return;
+  }
+  const target = id.indexOf('byok') === 0 ? 'byok' : 'account';
+  if (target !== S.model.source) {
+    S.ui.pendingModel = id;
+    S.ui.confirm = {
+      title: '切换凭据方式？',
+      body: '只影响新消息，已发送内容不变。当前：' + (S.model.source === 'account' ? '账号额度' : 'BYOK') + '；切换后：' + (target === 'account' ? '账号额度' : 'BYOK') + '。',
+      ok: '切换', act: 'doPickModel'
+    };
+    openOverlay('confirm');
+    return;
+  }
+  applyModel(id);
+}
+function byokDraft() {
+  const b = S.model.byok;
+  const base = ($('#byokBase') || {}).value; if (base != null) b.baseUrl = base.trim();
+  const key = ($('#byokKey') || {}).value; if (key) b.key = key.trim();
+  const mid = ($('#byokModel') || {}).value; if (mid != null) b.modelId = mid.trim();
+  return b;
+}
+function testByok() {
+  const b = byokDraft();
+  b.testing = true; b.testError = ''; b.testOk = false; b.saveError = '';
+  if (S.route === 'settingsByok') renderScreen();
+  setTimeout(() => {
+    b.testing = false;
+    if (!/^https?:\/\//.test(b.baseUrl)) b.testError = '连接失败：Base URL 需以 http(s):// 开头';
+    else if (!b.key && !b.configured) b.testError = '连接失败：API Key 为空';
+    else if (/fail/i.test(b.baseUrl)) b.testError = '连接失败：401 Unauthorized，请检查 Key';
+    else b.testOk = true;
+    if (S.route === 'settingsByok') renderScreen();
+  }, 700);
+}
+function saveByok() {
+  const b = byokDraft();
+  if (!/^https?:\/\//.test(b.baseUrl) || !b.modelId || (!b.key && !b.configured)) {
+    b.saveError = '保存失败：Base URL / Key / 模型 ID 不完整，已保留原配置';
+    if (S.route === 'settingsByok') renderScreen();
+    return;
+  }
+  b.configured = true; b.testOk = false; b.saveError = '';
+  saveNow();
+  if (S.model.source === 'byok') { S.model.current = b.modelId || 'byok-gpt'; }
+  if (S.route === 'settingsByok') renderScreen();
+  toast('BYOK 已保存并生效');
 }
 function retryModels() {
   S.model.loadError = ''; S.model.cached = false; S.model.loading = true;
@@ -2593,10 +2808,15 @@ const ACT = {
     const el = $('#homeInput');
     const t = el ? el.value : '';
     if (!t || !t.trim()) { toast('先写一句要改什么'); return; }
+    if (S.ui.sendMode === 'draft') {
+      S.draft = t; saveNow(); renderScreen();
+      toast('已保存草稿（首页不发送）');
+      return;
+    }
     S.draft = t;
     S.chatId = null;
     S.ui.freshChat = true;
-    deliver(t);
+    if (deliver(t) && S.ui.sendMode === 'queue') toast('没有执行中的回合，已直接发送');
   },
   sendChat: () => {
     const s = chatSession();
@@ -2644,6 +2864,20 @@ const ACT = {
   doStop: () => doStop(),
   setDepth: (el) => setDepth(el.dataset.id),
   pickModel: (el) => pickModel(el.dataset.id),
+  doPickModel: () => { const id = S.ui.pendingModel; S.ui.pendingModel = null; closeOverlay(); if (id) applyModel(id); },
+  goByok: () => { closeOverlay(); navTo('settingsByok'); },
+  testByok: () => testByok(),
+  saveByok: () => saveByok(),
+  delByok: () => {
+    S.ui.confirm = { title: '删除 BYOK 配置？', body: '会清除本机保存的 Base URL 与 Key；如当前正在使用 BYOK，会回到账号模型。', ok: '删除', danger: true, act: 'doDelByok' };
+    S.ui.overlay = 'confirm'; renderLayer();
+  },
+  doDelByok: () => {
+    const b = S.model.byok;
+    b.configured = false; b.baseUrl = ''; b.key = ''; b.testError = ''; b.testOk = false; b.saveError = '';
+    if (S.model.source === 'byok') { S.model.source = 'account'; S.model.current = 'glm-5.4'; }
+    closeOverlay(); saveNow(); render(); toast('已删除 BYOK 配置');
+  },
   setTheme: (el) => { S.theme = el.dataset.v; save(); render(); if (S.route === 'settingsAppearance') renderScreen(); },
   setFont: (el) => { S.font = parseFloat(el.dataset.v); save(); render(); if (S.route === 'settingsAppearance') renderScreen(); },
   toggleMotion: () => { S.reduceMotion = !S.reduceMotion; save(); render(); },
@@ -2828,6 +3062,12 @@ document.addEventListener('input', (e) => {
   } else if (t.id === 'dwSearch') {
     S.ui.search = t.value; renderLayer();
     const i = $('#dwSearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+  } else if (t.id === 'byokBase') {
+    S.model.byok.baseUrl = t.value.trim(); S.model.byok.saveError = ''; save();
+  } else if (t.id === 'byokKey') {
+    S.model.byok.key = t.value.trim(); S.model.byok.saveError = ''; save();
+  } else if (t.id === 'byokModel') {
+    S.model.byok.modelId = t.value.trim(); S.model.byok.saveError = ''; save();
   } else if (t.id === 'wsSearch') {
     S.ui.wsQuery = t.value; renderScreen();
     const i = $('#wsSearch'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
@@ -2840,6 +3080,8 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.id === 'draft') { ACT.sendChat({}, e); }
 });
+window.addEventListener('pagehide', () => { try { saveNow(); } catch (e) {} });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { try { saveNow(); } catch (e) {} } });
 window.addEventListener('popstate', () => {
   if (suppressPop > 0) { suppressPop--; return; }
   if (S.ui.overlay) { closeOverlay(true); return; }
@@ -2906,7 +3148,7 @@ function renderConsole() {
   $('#con-body').innerHTML = btns;
   const snap = readSnap();
   const size = snap ? (JSON.stringify(snap).length / 1024).toFixed(1) + ' KB' : '无';
-  $('#con-sub').textContent = '快照 v1 · ' + size + ' · ' + S.sessions.length + ' 会话 · ' + S.route;
+  $('#con-sub').textContent = '快照 v4 · ' + size + ' · ' + S.sessions.length + ' 会话 · ' + S.route;
 }
 const CACT = {
   relaunch: () => { if (!S.onboard.done) applySecond('second-launch'); saveNow(); location.reload(); },
@@ -3171,6 +3413,7 @@ async function selfTestBody() {
   await wait(300);
 
   /* P1-20 关闭焦点归还 + 背景 inert */
+  if (S.route === 'chat' && chatSession() && chatSession().turn.status === 'running') stopTurn();
   navTo('home');
   const trigger = $('[data-act=openDrawer]');
   trigger.focus();
@@ -3179,7 +3422,172 @@ async function selfTestBody() {
   closeOverlay();
   await wait(60);
   P($('#screen').inert === false && !$('body').classList.contains('ov-open'), 'p120/inert-restored', '');
-  P(document.activeElement === trigger, 'p120/focus-returned', document.activeElement ? document.activeElement.getAttribute('aria-label') : 'none');
+  await wait(300);
+  P(document.activeElement === trigger, 'p120/focus-returned', 'now=' + (document.activeElement ? (document.activeElement.tagName + '/' + (document.activeElement.getAttribute('aria-label') || '') + '/' + document.activeElement.className) : 'none') + ' same=' + (document.activeElement === trigger) + ' triggerAlive=' + document.contains(trigger));
+
+  /* P0-11 排队消息只投递到排队时的会话（三种切法各 3 次） */
+  S.engine.status = 'stopped';
+  S.sessions.forEach((x) => { if (x.turn && x.turn.status === 'running') { x.turn.status = 'interrupted'; x.turn.runId = 0; x.updatedAt = Date.now() - 40 * MIN; } });
+  const firstUser = (x) => (x.msgs.filter((m) => m.k === 'user')[0] || {}).text || '';
+  const cmdsOf = (x) => x.msgs.filter((m) => m.k === 'tool').map((m) => m.cmd).join('|');
+  const diffOf = (x) => JSON.stringify(x.msgs.filter((m) => m.k === 'diff'));
+  const qS1 = tid('s1'), qS2 = tid('s2'), qS6 = tid('s6');
+  P(new Set([firstUser(qS1), firstUser(qS2), firstUser(qS6)]).size === 3, 'p121/first-msgs-distinct', '');
+  P(new Set([cmdsOf(qS1), cmdsOf(qS2), cmdsOf(qS6)]).size === 3, 'p121/commands-distinct', '');
+  P(new Set([diffOf(qS1), diffOf(qS2), diffOf(qS6)]).size === 3, 'p121/diffs-distinct', '');
+  P(/主题|ThemeMode/.test(JSON.stringify(qS2.msgs)) && /滚动|ScrollController/.test(JSON.stringify(qS6.msgs)), 'p121/keywords-match', '');
+  for (const mode of ['switch', 'home', 'new']) {
+    for (let i = 0; i < 3; i++) {
+      const A = createSession('排队-' + mode + '-' + i);
+      A.msgs.push({ k: 'user', text: '首条 ' + mode + i, at: Date.now() });
+      A.turn = { status: 'running', step: 3, steps: 12, runId: 0 };
+      S.queue = { text: '队列-' + mode + '-' + i, sessionId: A.id };
+      let B = null;
+      if (mode === 'switch') { B = tid('s2'); S.route = 'chat'; S.chatId = B.id; }
+      else if (mode === 'home') { S.route = 'home'; S.chatId = null; }
+      else { S.route = 'chat'; S.chatId = null; }
+      const bLen = B ? B.msgs.length : 0;
+      const n0 = S.sessions.length;
+      dispatchQueue();
+      const inA = A.msgs.some((m) => m.k === 'user' && m.text === '队列-' + mode + '-' + i);
+      const bOk = !B || B.msgs.length === bLen;
+      P(inA && bOk && S.sessions.length === n0, 'p011/' + mode + '-' + (i + 1), 'A=' + A.msgs.length + ' B=' + (B ? B.msgs.length : '-'));
+      A.turn.status = 'interrupted'; A.turn.runId = 0;
+      S.sessions = S.sessions.filter((x) => x.id !== A.id);
+      S.chatId = 's1'; S.route = 'chat';
+    }
+  }
+  const D = createSession('待删除会话');
+  S.queue = { text: '删除后的排队', sessionId: D.id };
+  S.sessions = S.sessions.filter((x) => x.id !== D.id);
+  S.chatId = 's1'; S.draft = '';
+  const dn = S.sessions.length;
+  dispatchQueue();
+  P(S.draft === '删除后的排队' && S.sessions.length === dn, 'p011/deleted-draft', 'draft=' + S.draft);
+
+  /* P0-12 停止后审批失效且不可复活（连续 3 轮） */
+  S.engine.status = 'running'; S.engine.progress = 100;
+  S.chatId = 's1'; S.route = 'chat'; render();
+  for (let r = 0; r < 3; r++) {
+    const sr = mkA();
+    stopTurn();
+    const ap = sr.approval;
+    P(!!ap && ap.status === 'stale' && /停止/.test(ap.staleReason || ''), 'p012/stale-' + r, ap ? ap.status : 'none');
+    P($$('.appr [data-act=decide]').every((b) => b.disabled), 'p012/disabled-' + r, '');
+    P((($('.appr .t-title') || {}).textContent || '') === '这条确认已失效', 'p012/title-' + r, '');
+    ['denied', 'allowed', 'session'].forEach((v) => { const b = $('.appr [data-v="' + v + '"]'); if (b) b.click(); });
+    await wait(340);
+    P(sr.turn.status === 'interrupted', 'p012/no-revive-' + r, sr.turn.status);
+    resumeTurn();
+    await wait(60);
+    const revived = sr.turn.status === 'running';
+    stopTurn();
+    await wait(20);
+    P(revived && sr.turn.status === 'interrupted', 'p012/round-' + r, revived + '/' + sr.turn.status);
+  }
+  S.engine.status = 'stopped'; S.ui.streamingId = null;
+  if (chatSession()) { chatSession().turn.runId = 0; chatSession().turn.status = 'interrupted'; }
+  render();
+
+  /* P1-23 BYOK：未配置禁用、表单、测试、保存、跨源确认 */
+  S.model.byok.configured = false; S.model.source = 'account'; S.model.current = 'glm-5.4';
+  navTo('home'); openOverlay('model');
+  const offRow = $('.mrow.off');
+  P(!!offRow && /去配置/.test(offRow.textContent), 'p123/byok-disabled', offRow ? 'off-row' : 'none');
+  if (offRow) offRow.click();
+  await wait(420);
+  P(S.route === 'settingsByok' && !!$('#byokBase'), 'p123/form-open', S.route);
+  ACT.saveByok({ dataset: {} });
+  P(!!$('.byok-state') && /保存失败/.test($('.byok-state').textContent + ($('.note.danger') ? $('.note.danger').textContent : '')), 'p123/save-invalid', '');
+  $('#byokBase').value = 'https://gateway.example.com/v1';
+  $('#byokKey').value = 'sk-test';
+  $('#byokModel').value = 'gpt-5.1-mini';
+  ACT.testByok({ dataset: {} });
+  P(S.model.byok.testing === true, 'p123/testing', '');
+  await wait(780);
+  P(S.model.byok.testOk === true, 'p123/test-ok', S.model.byok.testError);
+  ACT.saveByok({ dataset: {} });
+  P(S.model.byok.configured === true, 'p123/saved', '');
+  navTo('home'); openOverlay('model');
+  const byokRow = $('[data-act=pickModel][data-id=byok-gpt]');
+  P(!!byokRow, 'p123/byok-row-enabled', '');
+  if (byokRow) byokRow.click();
+  P(S.ui.overlay === 'confirm' && /只影响新消息/.test(($('.dialog') || {}).textContent || ''), 'p123/confirm', S.ui.overlay);
+  ACT.closeSheet({ dataset: {} });
+  await wait(80);
+  P(S.model.source === 'account' && S.model.current === 'glm-5.4', 'p123/cancel-keeps', S.model.source + ':' + S.model.current);
+  openOverlay('model');
+  const br = $('[data-act=pickModel][data-id=byok-gpt]'); if (br) br.click();
+  await wait(80);
+  if ($('[data-act=confirmOk]')) $('[data-act=confirmOk]').click();
+  await wait(300);
+  P(S.model.source === 'byok' && /^byok/.test(S.model.current), 'p123/confirm-applies', S.model.source + ':' + S.model.current);
+  ACT.doDelByok({ dataset: {} });
+  await wait(60);
+  P(S.model.byok.configured === false && S.model.source === 'account', 'p123/delete-restores', '');
+
+  /* P1-22 首页遵守发送模式 */
+  S.model.source = 'account'; S.model.current = 'glm-5.4'; S.engine.status = 'running';
+  S.sessions.forEach((x) => { if (x.turn.status === 'interrupted') x.updatedAt = Date.now() - 40 * MIN; });
+  S.route = 'home'; S.ui.overlay = null; renderLayer(); render();
+  S.ui.sendMode = 'draft'; S.draft = '';
+  const hn0 = S.sessions.length;
+  const h1 = $('#homeInput'); if (h1) h1.value = '首页草稿任务';
+  ACT.sendHome({});
+  await wait(50);
+  P(S.sessions.length === hn0 && S.draft === '首页草稿任务', 'p122/home-draft', 'n=' + S.sessions.length + ' draft=' + S.draft + ' input=' + !!$('#homeInput') + ' route=' + S.route + ' hero=' + (($('.hero') || {}).className || 'none') + ' run=' + S.sessions.filter((x) => x.turn.status === 'running').map((x) => x.id).join('|'));
+  S.ui.sendMode = 'now'; navTo('home');
+  const h2 = $('#homeInput'); if (h2) h2.value = '首页立即任务';
+  ACT.sendHome({});
+  await wait(60);
+  P(S.sessions.length === hn0 + 1, 'p122/home-immediate', 'n=' + S.sessions.length);
+  await wait(200);
+  const lastS = chatSession();
+  if (lastS) { lastS.turn.status = 'interrupted'; lastS.turn.runId = 0; lastS.updatedAt = Date.now() - 40 * MIN; }
+  S.route = 'home'; render();
+  S.ui.sendMode = 'queue';
+  const h3 = $('#homeInput'); if (h3) h3.value = '首页排队任务';
+  ACT.sendHome({});
+  await wait(80);
+  P(S.sessions.length === hn0 + 2, 'p122/home-queue-sends', 'n=' + S.sessions.length);
+  S.ui.sendMode = 'now';
+  if (chatSession()) { chatSession().turn.runId = 0; chatSession().turn.status = 'interrupted'; }
+
+  /* P2-13 / P2-15 / P2-16 / P2-17 / P2-18 / P2-20 / P2-21 / P2-14 */
+  const ss = tid('s1'); ss.turn.step = 7; saveNow();
+  const snapNow = JSON.parse(localStorage.getItem(SNAP_KEY));
+  P(snapNow.sessions.find((x) => x.id === 's1').turn.step === 7, 'p213/step-saved', '');
+  S.engine.status = 'starting'; S.engine.progress = 18;
+  P(sendBlocker().indexOf('18%') >= 0, 'p215/starting-blocker', sendBlocker());
+  S.engine.status = 'failed'; S.engine.reason = '进程被系统结束（低内存）';
+  navTo('home');
+  const bnr = $('.banner');
+  P(!!bnr && bnr.textContent.indexOf('进程被系统结束') < 0, 'p216/banner-not-dup', bnr ? bnr.textContent.slice(0, 18) : 'none');
+  S.engine.status = 'running'; S.engine.failures = 0;
+  ss.updatedAt = Date.now(); ss.unread = 1;
+  P(recentList(2, null)[0].id === 's1', 'p217/recent-by-updated', recentList(2, null).map((x) => x.id).join(','));
+  navTo('chat');
+  openOverlay('drawer');
+  P(!!$('.dw-main[aria-current="true"]'), 'p218/aria-current', '');
+  P($$('.dw-filters .fchip').every((b) => b.getAttribute('aria-pressed') !== null), 'p218/aria-pressed', '');
+  closeOverlay(); await wait(280);
+  openOverlay('model');
+  P(!!$('.seg[role=radiogroup]') && $$('.seg-b').every((b) => b.getAttribute('aria-checked') !== null), 'p218/depth-radiogroup', '');
+  closeOverlay(); await wait(120);
+  openOverlay('drawer');
+  closeOverlay();
+  P(!!$('.drawer') && $('#layer').classList.contains('closing'), 'p214/drawer-exit-anim', '');
+  await wait(280);
+  P(!$('.drawer'), 'p214/drawer-removed', '');
+  P(document.title.indexOf('v4') >= 0 && SNAP_KEY === 'zmo.snapshot.demo.v4', 'p220/version', document.title);
+  navTo('chat'); S.chatId = 's1'; render();
+  const cs = chatSession(); cs.turn = { status: 'interrupted', step: 4, steps: 12, runId: 0 };
+  const beforeResume = cs.msgs.length;
+  resumeTurn(); await wait(60); stopTurn(); await wait(20);
+  cs.turn.status = 'interrupted';
+  resumeTurn(); await wait(60); stopTurn(); await wait(20);
+  P(cs.msgs.filter((m) => m.text === '重新开始这一回合。').length === 0, 'p221/no-retry-noise', 'msgs ' + beforeResume + '→' + cs.msgs.length);
+  S.engine.status = 'stopped'; if (chatSession()) { chatSession().turn.runId = 0; }
 
   /* 抽屉 / 模型 / 二次启动 / 字号 */
   navTo('home');
