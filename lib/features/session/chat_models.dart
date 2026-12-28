@@ -149,6 +149,9 @@ class ChatSession {
     if (runState == SessionRunState.running) {
       runState = SessionRunState.interrupted;
       lastError ??= '上次运行中断，已保留内容';
+    } else if (runState == SessionRunState.pending) {
+      runState = SessionRunState.interrupted;
+      lastError ??= '等待确认的回合已中断，需重新发起';
     }
     for (final ChatBlock block in blocks) {
       if (block.status == ChatBlockStatus.streaming || block.status == ChatBlockStatus.running) {
