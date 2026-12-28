@@ -10,6 +10,9 @@ import '../../ui/components/zmo_status_capsule.dart';
 import '../session/chat_models.dart';
 import '../session/session_repository.dart';
 import '../session/session_summary.dart';
+import '../settings/auth_channel.dart';
+import '../settings/byok_channel.dart';
+import '../settings/effective_model.dart';
 import '../shell/zmo_engine_sheet.dart';
 import 'chat_controller.dart';
 import 'chat_transport.dart';
@@ -23,6 +26,10 @@ class ChatPage extends StatefulWidget {
     required this.engine,
     this.initialText,
     this.transportFactory,
+    this.byokChannel,
+    this.authBackend,
+    this.onOpenModel,
+    this.onRelogin,
   });
 
   final ChatSession session;
@@ -30,6 +37,14 @@ class ChatPage extends StatefulWidget {
   final EngineBridge engine;
   final String? initialText;
   final ChatTransportFactory? transportFactory;
+  final ByokChannel? byokChannel;
+  final AuthBackend? authBackend;
+
+  /// 「切换模型」出口；为空时提示条只说明状态。
+  final VoidCallback? onOpenModel;
+
+  /// 「重新登录」出口。
+  final VoidCallback? onRelogin;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -47,6 +62,8 @@ class _ChatPageState extends State<ChatPage> {
   final FocusNode _focus = FocusNode();
   final ScrollController _scroll = ScrollController();
   bool _atBottom = true;
+  EffectiveModel _model = const EffectiveModel();
+  String? _modelKey;
 
   @override
   void initState() {
@@ -55,6 +72,7 @@ class _ChatPageState extends State<ChatPage> {
     _scroll.addListener(_onScroll);
     _input.addListener(_onInputChanged);
     unawaited(_controller.initialize());
+    unawaited(_loadModel());
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottomSoon());
   }
 
@@ -74,7 +92,29 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _onControllerChanged() {
+    // 真实回合元数据一变（含首帧模型）就重新裁决生效模型。
+    final String key =
+        '${_controller.session.actualProviderId}/${_controller.session.actualModelId}/'
+        '${_controller.session.requestedProviderId}/${_controller.session.requestedModelId}';
+    if (key != _modelKey) {
+      _modelKey = key;
+      unawaited(_loadModel());
+    }
     if (_atBottom) _scrollToBottomSoon();
+  }
+
+  Future<void> _loadModel() async {
+    final ChatSession session = _controller.session;
+    final EffectiveModel model = await loadEffectiveModel(
+      byokChannel: widget.byokChannel,
+      authBackend: widget.authBackend,
+      actualProviderId: session.actualProviderId,
+      actualModelId: session.actualModelId,
+      requestedProviderId: session.requestedProviderId,
+      requestedModelId: session.requestedModelId,
+    );
+    if (!mounted) return;
+    setState(() => _model = model);
   }
 
   void _onScroll() {
@@ -145,6 +185,7 @@ class _ChatPageState extends State<ChatPage> {
             child: Column(
               children: <Widget>[
                 if (_bannerText() != null) _banner(tokens, _bannerText()!),
+                if (_model.fallbackNotice != null) _modelFallback(tokens, _model.fallbackNotice!),
                 Expanded(child: _messageList(tokens)),
                 if (_controller.pendingApprovalCount > 0)
                   Padding(
@@ -625,6 +666,56 @@ class _ChatPageState extends State<ChatPage> {
     return _controller.error;
   }
 
+  /// 账号未生效（回退 BYOK）：以真实回合模型为准并给出切换/重新登录入口。
+  Widget _modelFallback(ZmoTokens tokens, String text) {
+    return Container(
+      key: const Key('chat-model-fallback'),
+      width: double.infinity,
+      margin: EdgeInsets.fromLTRB(tokens.pagePadding, 8, tokens.pagePadding, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: tokens.warningSoft,
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.info_outline, size: 16, color: tokens.warning),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  text,
+                  style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 4,
+            children: <Widget>[
+              if (widget.onOpenModel != null)
+                TextButton(
+                  key: const Key('chat-model-switch'),
+                  onPressed: widget.onOpenModel,
+                  child: const Text('切换模型'),
+                ),
+              if (widget.onRelogin != null)
+                TextButton(
+                  key: const Key('chat-model-relogin'),
+                  onPressed: widget.onRelogin,
+                  child: const Text('重新登录'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _composer(ZmoTokens tokens, bool running) {
     final bool canRetry = _controller.canRetry && !running;
     return Container(
@@ -636,6 +727,11 @@ class _ChatPageState extends State<ChatPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _modelChip(tokens),
+          ),
+          const SizedBox(height: 6),
           if (canRetry || _controller.session.lastError != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
@@ -729,6 +825,53 @@ class _ChatPageState extends State<ChatPage> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  /// 对话模型 chip：显示真实生效模型（BYOK/账号），点击进入模型设置。
+  Widget _modelChip(ZmoTokens tokens) {
+    final Widget chip = Container(
+      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.72),
+      height: 30,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(tokens.radiusXs),
+        border: Border.all(color: tokens.line),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.tune, size: 14, color: tokens.textSecondary),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              _model.chipLabel,
+              key: const Key('chat-model-label'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+            ),
+          ),
+          const SizedBox(width: 2),
+          Icon(Icons.expand_more, size: 15, color: tokens.textTertiary),
+        ],
+      ),
+    );
+    if (widget.onOpenModel == null) {
+      return Container(key: const Key('chat-model-chip'), child: chip);
+    }
+    return Semantics(
+      button: true,
+      label: '模型与凭据：${_model.chipLabel}',
+      child: Material(
+        key: const Key('chat-model-chip'),
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(tokens.radiusXs),
+          onTap: widget.onOpenModel,
+          child: chip,
+        ),
       ),
     );
   }

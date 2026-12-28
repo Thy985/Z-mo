@@ -7,7 +7,6 @@ import '../../engine/engine_status_view.dart';
 import '../../engine/platform_engine_bridge.dart';
 import '../conversation/chat_page.dart';
 import '../home/home_page.dart';
-import '../home/model_summary.dart';
 import '../onboarding/device_check.dart';
 import '../onboarding/device_check_channel.dart';
 import '../session/chat_models.dart';
@@ -15,6 +14,7 @@ import '../session/session_repository.dart';
 import '../session/session_summary.dart';
 import '../settings/auth_channel.dart';
 import '../settings/byok_channel.dart';
+import '../settings/effective_model.dart';
 import '../settings/model_settings_page.dart';
 import '../settings/settings_page.dart';
 import 'zmo_engine_sheet.dart';
@@ -60,7 +60,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   late EngineStatus _status = _engine.status;
   StreamSubscription<EngineStatus>? _subscription;
-  String _modelSummary = '未配置模型';
+  EffectiveModel _modelDisplay = const EffectiveModel();
   String? _workspacePath;
   int? _availableBytes;
   List<SessionSummary> _recentSessions = const <SessionSummary>[];
@@ -118,11 +118,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _loadModelSummary() async {
-    final String summary = await loadModelSummaryText(
+    final EffectiveModel model = await loadEffectiveModel(
       byokChannel: widget.byokChannel,
       authBackend: widget.authBackend,
+      repository: _sessions,
     );
-    if (mounted) setState(() => _modelSummary = summary);
+    if (mounted) setState(() => _modelDisplay = model);
   }
 
   Future<void> _loadWorkspace() async {
@@ -161,8 +162,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     _draft.clear();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) =>
-            ChatPage(session: session, repository: _sessions, engine: _engine, initialText: text),
+        builder: (BuildContext context) => ChatPage(
+          session: session,
+          repository: _sessions,
+          engine: _engine,
+          initialText: text,
+          byokChannel: widget.byokChannel,
+          authBackend: widget.authBackend,
+          onOpenModel: _openModel,
+          onRelogin: _openModel,
+        ),
       ),
     );
     if (session.blocks.isEmpty && session.draft.trim().isEmpty) {
@@ -182,8 +191,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) =>
-            ChatPage(session: session, repository: _sessions, engine: _engine),
+        builder: (BuildContext context) => ChatPage(
+          session: session,
+          repository: _sessions,
+          engine: _engine,
+          byokChannel: widget.byokChannel,
+          authBackend: widget.authBackend,
+          onOpenModel: _openModel,
+          onRelogin: _openModel,
+        ),
       ),
     );
     unawaited(_loadSessions());
@@ -201,6 +217,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           deviceCheckChannel: widget.deviceCheckChannel,
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
+          sessionRepository: _sessions,
           workspaceClient: widget.workspaceClient,
         ),
       ),
@@ -244,7 +261,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       ),
       body: HomePage(
         status: _status,
-        modelSummary: _modelSummary,
+        modelSummary: _modelDisplay.chipLabel,
+        modelFallbackNotice: _modelDisplay.fallbackNotice,
         workspacePath: _workspacePath,
         availableBytes: _availableBytes,
         sessions: recent,
@@ -257,6 +275,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         },
         onOpenEngine: () => showZmoEngineSheet(context, engine: _engine, initialStatus: _status),
         onOpenModel: _openModel,
+        onRelogin: _openModel,
         onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
         onSessionTap: _openSession,
         onExample: (String text) {

@@ -101,13 +101,25 @@ class FakeChatTransport implements ChatTransport {
   Future<void> close() async {}
 }
 
-Map<String, Object?> userRow(int rowId, String text, {String turnId = 'turn-1', String? entityId}) {
+Map<String, Object?> userRow(
+  int rowId,
+  String text, {
+  String turnId = 'turn-1',
+  String? entityId,
+  String? requestedProviderId,
+  String? requestedModelId,
+}) {
   return <String, Object?>{
     'rowId': rowId,
     'turnId': turnId,
     'entityId': entityId ?? 'entity-$rowId',
     'kind': 'userInput',
     'text': text,
+    if (requestedProviderId != null)
+      'modelSelection': <String, Object?>{
+        'providerId': requestedProviderId,
+        'modelId': ?requestedModelId,
+      },
     'createdAt': DateTime.now().millisecondsSinceEpoch,
   };
 }
@@ -118,6 +130,8 @@ Map<String, Object?> assistantRow(
   String state = 'streaming',
   String turnId = 'turn-1',
   bool canRetry = true,
+  String? model,
+  String? providerId,
 }) {
   return <String, Object?>{
     'rowId': rowId,
@@ -126,6 +140,8 @@ Map<String, Object?> assistantRow(
     'kind': 'assistantText',
     'text': text,
     'state': state,
+    'model': ?model,
+    'providerId': ?providerId,
     'actions': <String, Object?>{if (canRetry) 'canRetry': true},
     'createdAt': DateTime.now().millisecondsSinceEpoch,
   };
@@ -172,6 +188,7 @@ Map<String, Object?> permissionInteraction({
   String id = 'int-1',
   String toolName = 'bash',
   String summary = '需要运行测试命令',
+  bool englishLabels = false,
 }) {
   return <String, Object?>{
     'interactionId': id,
@@ -185,9 +202,21 @@ Map<String, Object?> permissionInteraction({
       'summary': summary,
       'detail': <String, Object?>{'command': 'flutter test'},
       'options': <Map<String, Object?>>[
-        <String, Object?>{'optionId': 'deny-1', 'label': '拒绝', 'kind': 'deny'},
-        <String, Object?>{'optionId': 'always-1', 'label': '本会话允许', 'kind': 'allowAlways'},
-        <String, Object?>{'optionId': 'once-1', 'label': '允许一次', 'kind': 'allowOnce'},
+        <String, Object?>{
+          'optionId': 'deny-1',
+          'label': englishLabels ? 'Deny' : '拒绝',
+          'kind': 'deny',
+        },
+        <String, Object?>{
+          'optionId': 'always-1',
+          'label': englishLabels ? 'Allow for session' : '本会话允许',
+          'kind': 'allowAlways',
+        },
+        <String, Object?>{
+          'optionId': 'once-1',
+          'label': englishLabels ? 'Allow once' : '允许一次',
+          'kind': 'allowOnce',
+        },
       ],
     },
   };

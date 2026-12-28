@@ -6,6 +6,7 @@ import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/core/theme/zmo_tokens.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/onboarding/device_check.dart';
+import 'package:zcode_mobile/features/session/chat_models.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
 import 'package:zcode_mobile/features/settings/appearance/appearance_controller.dart';
 import 'package:zcode_mobile/features/settings/appearance/appearance_settings.dart';
@@ -41,6 +42,7 @@ void main() {
     required FakeEngineBridge engine,
     AppearanceSettings appearance = AppearanceSettings.defaults,
     List<SessionSummary> sessions = const <SessionSummary>[],
+    List<ChatSession> storedSessions = const <ChatSession>[],
     DeviceFacts? facts,
     bool factsAvailable = true,
     String? workspacePath = '/data/user/0/com.zcode.mobile/zmo-app',
@@ -54,6 +56,8 @@ void main() {
       initialSettings: appearance,
       lowEndProbe: () async => false,
     );
+    final FakeSessionRepository sessionRepository = FakeSessionRepository(sessions);
+    sessionRepository.sessions.addAll(storedSessions);
     await tester.pumpWidget(
       ZCodeApp(
         key: UniqueKey(),
@@ -62,7 +66,7 @@ void main() {
           factsValue: factsAvailable ? (facts ?? deviceFacts()) : null,
         ),
         workspaceClient: FakeWorkspaceClient(workspacePath),
-        sessionRepository: FakeSessionRepository(sessions),
+        sessionRepository: sessionRepository,
         appearanceController: appearanceController,
       ),
     );
@@ -103,7 +107,7 @@ void main() {
     );
     await pumpHome(tester, engine: FakeEngineBridge(EngineStatus.initial));
 
-    expect(find.text('developer.amd.com.cn / Hy4.1-flash'), findsOneWidget);
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
   });
 
   testWidgets('登录后首页模型 chip 显示账号与账号默认模型', (WidgetTester tester) async {
@@ -118,9 +122,61 @@ void main() {
         'accountActive': true,
       },
     );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{'configured': false},
+    );
     await pumpHome(tester, engine: FakeEngineBridge(EngineStatus.initial));
 
-    expect(find.text('账号：星辰远征客 / GLM-5.4'), findsOneWidget);
+    expect(find.text('账号 · GLM-5.4'), findsOneWidget);
+  });
+
+  testWidgets('真实回合跑在 BYOK：首页模型行显示 BYOK 并提示账号不可用', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+      },
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{
+        'configured': true,
+        'hasKey': true,
+        'externalImport': false,
+        'providerId': 'byok-developer-amd-com-cn',
+        'providerName': 'developer.amd.com.cn',
+        'defaultModelId': 'Hy4.1-flash',
+        'modelIds': <String>['Hy4.1-flash'],
+      },
+    );
+    final DateTime now = DateTime.now();
+    final ChatSession session = ChatSession(
+      id: 'sess_real',
+      createdAt: now,
+      updatedAt: now,
+      title: '真实回合',
+      actualProviderId: 'byok-developer-amd-com-cn',
+      actualModelId: 'Hy4.1-flash',
+      requestedProviderId: 'account:zai-start-plan',
+      requestedModelId: 'GLM-5.4',
+    );
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(EngineStatus.initial),
+      storedSessions: <ChatSession>[session],
+    );
+
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    expect(find.textContaining('ZCode 账号当前不可用（无可用套餐/未授权）'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-switch')), findsOneWidget);
+    expect(find.byKey(const Key('home-model-relogin')), findsOneWidget);
   });
 
   testWidgets('账号凭据读取失败时不退回 BYOK 误导', (WidgetTester tester) async {

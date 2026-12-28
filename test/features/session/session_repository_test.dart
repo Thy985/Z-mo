@@ -79,6 +79,48 @@ void main() {
     expect(loaded.blocks.single.text, '半截回答');
   });
 
+  test('冷启动空闲但仍有流式块：统一回落 interrupted，与首页同源', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    final ChatSession session = repository.create()..runState = SessionRunState.idle;
+    session.blocks.add(
+      ChatBlock(
+        id: 'a1',
+        kind: ChatBlockKind.assistant,
+        text: '没收尾的回答',
+        status: ChatBlockStatus.streaming,
+      ),
+    );
+    await repository.save(session);
+
+    final LocalSessionRepository reopened = LocalSessionRepository(store: store);
+    final ChatSession? loaded = await reopened.load(session.id);
+    expect(loaded!.runState, SessionRunState.interrupted);
+    expect(loaded.lastError, contains('上次运行中断'));
+    expect(loaded.blocks.single.status, ChatBlockStatus.interrupted);
+    // 首页摘要读的是同一份 runState。
+    final summaries = await reopened.recent();
+    expect(summaries.single.state, SessionRunState.interrupted);
+  });
+
+  test('真实回合的 provider/model 与回退标记随会话持久化', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    final ChatSession session = repository.create()
+      ..actualProviderId = 'byok-developer-amd-com-cn'
+      ..actualModelId = 'Hy4.1-flash'
+      ..requestedProviderId = 'account:zai-start-plan'
+      ..requestedModelId = 'GLM-5.4';
+    await repository.save(session);
+
+    final LocalSessionRepository reopened = LocalSessionRepository(store: store);
+    final ChatSession? loaded = await reopened.load(session.id);
+    expect(loaded!.actualModelId, 'Hy4.1-flash');
+    expect(loaded.actualProviderId, 'byok-developer-amd-com-cn');
+    expect(loaded.requestedModelId, 'GLM-5.4');
+    expect(loaded.modelFallbackDetected, isTrue);
+  });
+
   test('损坏 JSON 不崩溃，按无会话处理', () async {
     final MemorySessionStore store = MemorySessionStore('{not-json');
     final LocalSessionRepository repository = LocalSessionRepository(store: store);

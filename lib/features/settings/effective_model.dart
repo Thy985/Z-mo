@@ -1,0 +1,246 @@
+import 'package:flutter/foundation.dart';
+
+import '../session/chat_models.dart';
+import '../session/session_repository.dart';
+import 'auth_channel.dart';
+import 'byok_channel.dart';
+
+/// 模型来源：真实回合落在账号 Provider、BYOK Provider，或暂时无法判定。
+enum ModelSource { account, byok, unknown }
+
+/// 生效模型口径：首页模型行、对话模型 chip、设置页「当前使用/默认」共用。
+///
+/// 有真实回合元数据（引擎 assistant 行的 model / 请求的 modelSelection）时以它为准；
+/// 账号已登录却跑到 BYOK 上说明账号未生效，必须显式提示，不能静默显示账号模型。
+@immutable
+class EffectiveModel {
+  const EffectiveModel({
+    this.providerId,
+    this.modelId,
+    this.source = ModelSource.unknown,
+    this.observed = false,
+    this.accountLabel,
+    this.accountSignedIn = false,
+    this.byokConfigured = false,
+    this.fallback = false,
+    this.note,
+  });
+
+  final String? providerId;
+  final String? modelId;
+  final ModelSource source;
+
+  /// 是否来自真实回合（而不是配置推测）。
+  final bool observed;
+  final String? accountLabel;
+  final bool accountSignedIn;
+  final bool byokConfigured;
+
+  /// 账号已登录但实际回合没用上账号模型（静默回退到 BYOK）。
+  final bool fallback;
+
+  /// 无法给出模型时的明确状态（如账号凭据读取失败），优先于模型名展示。
+  final String? note;
+
+  /// 模型 chip / 设置页模型行文案。
+  String get chipLabel {
+    final String? status = note?.trim();
+    if (status != null && status.isNotEmpty) return status;
+    final String model = (modelId ?? '').trim();
+    if (model.isEmpty) return '未配置模型';
+    return switch (source) {
+      ModelSource.account => '账号 · $model',
+      ModelSource.byok => 'BYOK · $model',
+      ModelSource.unknown => model,
+    };
+  }
+
+  String get summary => chipLabel;
+
+  /// 账号不可用时的提示条；可用时为空，不打扰。
+  String? get fallbackNotice {
+    if (!fallback) return null;
+    final String model = (modelId ?? '').trim();
+    return 'ZCode 账号当前不可用（无可用套餐/未授权），已使用 BYOK'
+        '${model.isEmpty ? '' : ' · $model'}';
+  }
+
+  /// 设置页账号卡第二行：账号未生效要说清楚，不把账号模型当成生效模型。
+  String? get accountNote {
+    if (!fallback) return null;
+    final String who = (accountLabel ?? '').trim();
+    final String prefix = who.isEmpty ? 'ZCode 账号' : '账号：$who';
+    return '$prefix · 当前未生效（已回退 BYOK）';
+  }
+}
+
+/// 根据账号状态、BYOK 状态与真实回合元数据裁决当前生效模型。
+EffectiveModel resolveEffectiveModel({
+  AuthStatus? account,
+  ByokStatus? byok,
+  String? actualProviderId,
+  String? actualModelId,
+  String? requestedProviderId,
+  String? requestedModelId,
+}) {
+  final String? accountModel = _trim(account?.defaultModelId);
+  final String? accountLabel = _trim(account?.accountLabel);
+  final bool signedIn = account?.signedIn ?? false;
+  final bool readFailed = (account?.accountError ?? '').trim().isNotEmpty;
+  final bool byokReady = byok?.configured == true;
+  final String? byokProvider = _trim(byok?.providerId);
+  final String? byokModel =
+      _trim(byok?.defaultModelId) ??
+      (byok != null && byok.modelIds.isNotEmpty ? _trim(byok.modelIds.first) : null);
+  final String? actualModel = _trim(actualModelId);
+  final String? actualProvider = _trim(actualProviderId);
+  final String? requestedProvider = _trim(requestedProviderId);
+  final String? requestedModel = _trim(requestedModelId);
+  final bool requestedByok = requestedProvider != null && requestedProvider.startsWith('byok');
+  final bool requestedAccount = requestedProvider != null && requestedProvider.startsWith('account');
+
+  if (actualModel != null) {
+    final bool accountTurn =
+        !requestedByok &&
+        ((actualProvider != null && actualProvider.startsWith('account')) ||
+            (requestedAccount && requestedModel == actualModel) ||
+            (actualProvider == null && accountModel == actualModel));
+    final bool byokTurn =
+        !accountTurn &&
+        (requestedByok ||
+            (actualProvider != null && actualProvider.startsWith('byok')) ||
+            (actualProvider != null && byokProvider != null && actualProvider == byokProvider) ||
+            (byokReady &&
+                (actualModel == byokModel || (byok?.modelIds.contains(actualModel) ?? false))));
+    final ModelSource source = accountTurn
+        ? ModelSource.account
+        : byokTurn
+        ? ModelSource.byok
+        : ModelSource.unknown;
+    // 请求的是账号模型却跑在别处，或账号已登录却明确落在 BYOK：都算账号未生效。
+    final bool accountMismatch =
+        signedIn && requestedAccount && requestedModel != null && requestedModel != actualModel;
+    final bool fallback =
+        accountMismatch || (signedIn && byokReady && source == ModelSource.byok && !requestedByok);
+    return EffectiveModel(
+      providerId: actualProvider ?? (source == ModelSource.byok ? byokProvider : null),
+      modelId: actualModel,
+      source: source,
+      observed: true,
+      accountLabel: accountLabel,
+      accountSignedIn: signedIn,
+      byokConfigured: byokReady,
+      fallback: fallback,
+    );
+  }
+
+  // 账号凭据存在却读不出来：明确报错，不以 BYOK 冒充当前账号模型。
+  if (readFailed && !signedIn && actualModel == null) {
+    return EffectiveModel(
+      accountLabel: accountLabel,
+      byokConfigured: byokReady,
+      note: '账号状态读取失败',
+    );
+  }
+
+  // 没有真实回合：账号默认选择确实指向账号时才账号优先；否则按 BYOK 展示。
+  if (signedIn &&
+      accountModel != null &&
+      (account?.accountActive ?? false) &&
+      !readFailed &&
+      !requestedByok) {
+    return EffectiveModel(
+      providerId: _trim(account?.providerId),
+      modelId: accountModel,
+      source: ModelSource.account,
+      accountLabel: accountLabel,
+      accountSignedIn: true,
+      byokConfigured: byokReady,
+    );
+  }
+  if (byokReady && byokModel != null) {
+    return EffectiveModel(
+      providerId: byokProvider,
+      modelId: byokModel,
+      source: ModelSource.byok,
+      accountLabel: accountLabel,
+      accountSignedIn: signedIn,
+      byokConfigured: true,
+    );
+  }
+  if (signedIn && accountModel != null) {
+    return EffectiveModel(
+      providerId: _trim(account?.providerId),
+      modelId: accountModel,
+      source: ModelSource.account,
+      accountLabel: accountLabel,
+      accountSignedIn: true,
+    );
+  }
+  return EffectiveModel(accountLabel: accountLabel, accountSignedIn: signedIn, byokConfigured: byokReady);
+}
+
+String? _trim(String? value) {
+  final String text = value?.trim() ?? '';
+  return text.isEmpty ? null : text;
+}
+
+/// 读取账号/BYOK 状态，并结合真实回合元数据裁决生效模型。
+///
+/// 显式传入的回合元数据优先；没有时回看最近一条带模型元数据的本地会话。
+Future<EffectiveModel> loadEffectiveModel({
+  ByokChannel? byokChannel,
+  AuthBackend? authBackend,
+  SessionRepository? repository,
+  String? actualProviderId,
+  String? actualModelId,
+  String? requestedProviderId,
+  String? requestedModelId,
+}) async {
+  AuthStatus? account;
+  ByokStatus? byok;
+  try {
+    account = await (authBackend ?? AuthChannel()).status();
+  } on Object {
+    // 账号通道不存在（桌面/测试）时按无账号处理，仍可用 BYOK。
+  }
+  try {
+    byok = await (byokChannel ?? ByokChannel()).status();
+  } on Object {
+    // 读不到 BYOK 就不要伪造供应商/模型名。
+  }
+
+  String? provider = actualProviderId;
+  String? model = actualModelId;
+  String? requestedProvider = requestedProviderId;
+  String? requestedModel = requestedModelId;
+  if ((model ?? '').trim().isEmpty && repository != null) {
+    final ChatSession? latest = await _latestObservedSession(repository);
+    provider = latest?.actualProviderId;
+    model = latest?.actualModelId;
+    requestedProvider ??= latest?.requestedProviderId;
+    requestedModel ??= latest?.requestedModelId;
+  }
+  return resolveEffectiveModel(
+    account: account,
+    byok: byok,
+    actualProviderId: provider,
+    actualModelId: model,
+    requestedProviderId: requestedProvider,
+    requestedModelId: requestedModel,
+  );
+}
+
+Future<ChatSession?> _latestObservedSession(SessionRepository repository) async {
+  try {
+    final List<ChatSession> sessions = await repository.list();
+    ChatSession? latest;
+    for (final ChatSession session in sessions) {
+      if (!session.hasObservedModel) continue;
+      if (latest == null || session.updatedAt.isAfter(latest.updatedAt)) latest = session;
+    }
+    return latest;
+  } on Object {
+    return null;
+  }
+}

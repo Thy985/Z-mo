@@ -108,6 +108,10 @@ class ChatSession {
     this.lastPreview = '',
     this.lastError,
     this.pendingApprovals = 0,
+    this.actualProviderId,
+    this.actualModelId,
+    this.requestedProviderId,
+    this.requestedModelId,
   }) : blocks = blocks ?? <ChatBlock>[];
 
   final String id;
@@ -127,6 +131,28 @@ class ChatSession {
   /// 待审批数（由 ChatController 写入，供列表状态使用；审批本身不持久化）。
   int pendingApprovals;
 
+  /// 真实回合实际使用的 Provider/模型（来自引擎行元数据），用于展示生效模型。
+  String? actualProviderId;
+  String? actualModelId;
+
+  /// 该回合提交时请求的 Provider/模型；与 [actualModelId] 不一致即说明发生了回退。
+  String? requestedProviderId;
+  String? requestedModelId;
+
+  /// 有真实回合元数据时才谈「生效模型」，否则界面不得冒充。
+  bool get hasObservedModel => (actualModelId ?? '').trim().isNotEmpty;
+
+  /// 请求的是账号模型却实际跑在别的 Provider 上：账号未生效，需要明示回退。
+  bool get modelFallbackDetected {
+    final String? actual = actualModelId?.trim();
+    final String? requested = requestedProviderId?.trim();
+    if (actual == null || actual.isEmpty) return false;
+    if (requested == null || requested.isEmpty) return false;
+    if (!requested.startsWith('account')) return false;
+    final String? requestedModel = requestedModelId?.trim();
+    return requestedModel != null && requestedModel.isNotEmpty && requestedModel != actual;
+  }
+
   ChatSession copy({bool deep = true}) => ChatSession(
     id: id,
     engineSessionId: engineSessionId,
@@ -142,21 +168,32 @@ class ChatSession {
     lastPreview: lastPreview,
     lastError: lastError,
     pendingApprovals: pendingApprovals,
+    actualProviderId: actualProviderId,
+    actualModelId: actualModelId,
+    requestedProviderId: requestedProviderId,
+    requestedModelId: requestedModelId,
   );
 
-  /// 冷启动时仍标 running 的会话说明进程已离开，标为 interrupted，不伪造还在跑。
+  /// 冷启动时进程已离开：running/pending 以及仍标流式/运行中的块统一回落
+  /// interrupted，首页与对话页读到同一份状态，不伪造还在跑。
   void normalizeAfterLoad() {
-    if (runState == SessionRunState.running) {
+    bool streamingText = false;
+    for (final ChatBlock block in blocks) {
+      if (block.status == ChatBlockStatus.streaming) {
+        block.status = ChatBlockStatus.interrupted;
+        streamingText = true;
+      } else if (block.status == ChatBlockStatus.running) {
+        // 已完成/失败的回合里残留的运行中工具行不再代表还在跑。
+        block.status = runState == SessionRunState.failed
+            ? ChatBlockStatus.failed
+            : ChatBlockStatus.cancelled;
+      }
+    }
+    if (runState == SessionRunState.running ||
+        runState == SessionRunState.pending ||
+        (runState == SessionRunState.idle && streamingText)) {
       runState = SessionRunState.interrupted;
       lastError ??= '上次运行中断，已保留内容';
-    } else if (runState == SessionRunState.pending) {
-      runState = SessionRunState.interrupted;
-      lastError ??= '等待确认的回合已中断，需重新发起';
-    }
-    for (final ChatBlock block in blocks) {
-      if (block.status == ChatBlockStatus.streaming || block.status == ChatBlockStatus.running) {
-        block.status = ChatBlockStatus.interrupted;
-      }
     }
     pendingApprovals = 0;
   }
@@ -215,6 +252,10 @@ class ChatSession {
     'lastPreview': lastPreview,
     if (lastError != null) 'lastError': lastError,
     'pendingApprovals': pendingApprovals,
+    if (actualProviderId != null) 'actualProviderId': actualProviderId,
+    if (actualModelId != null) 'actualModelId': actualModelId,
+    if (requestedProviderId != null) 'requestedProviderId': requestedProviderId,
+    if (requestedModelId != null) 'requestedModelId': requestedModelId,
   };
 
   static ChatSession? fromMap(Map<Object?, Object?> map) {
@@ -249,6 +290,16 @@ class ChatSession {
       pendingApprovals: map['pendingApprovals'] is num
           ? (map['pendingApprovals']! as num).toInt()
           : 0,
+      actualProviderId: map['actualProviderId'] is String
+          ? map['actualProviderId']! as String
+          : null,
+      actualModelId: map['actualModelId'] is String ? map['actualModelId']! as String : null,
+      requestedProviderId: map['requestedProviderId'] is String
+          ? map['requestedProviderId']! as String
+          : null,
+      requestedModelId: map['requestedModelId'] is String
+          ? map['requestedModelId']! as String
+          : null,
     );
     session.normalizeAfterLoad();
     return session;
@@ -262,8 +313,20 @@ class ChatApprovalOption {
   const ChatApprovalOption({required this.optionId, required this.label, required this.kind});
 
   final String optionId;
+
+  /// 引擎原始文案（可能为 `Allow once` 等英文），仅作兜底展示。
   final String label;
   final String kind;
+
+  /// 界面统一中文文案：按 `kind` 映射，未知 kind 才回落到引擎文案。
+  ///
+  /// 提交仍用原始 [optionId]，映射只影响展示，不改变审批语义。
+  String get displayLabel => switch (kind) {
+    'allowOnce' => '允许一次',
+    'allowAlways' || 'allowSession' => '本会话允许',
+    'deny' => '拒绝',
+    _ => label,
+  };
 }
 
 class ChatApproval {

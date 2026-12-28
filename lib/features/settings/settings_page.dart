@@ -13,6 +13,7 @@ import '../../ui/components/zmo_list_row.dart';
 import '../onboarding/device_check_channel.dart';
 import '../onboarding/device_check_page.dart';
 import '../selfcheck/selfcheck_page.dart';
+import '../session/session_repository.dart';
 import '../shell/zmo_engine_sheet.dart';
 import 'account_display.dart';
 import 'appearance/appearance_controller.dart';
@@ -20,6 +21,7 @@ import 'appearance/appearance_page.dart';
 import 'appearance/appearance_scope.dart';
 import 'auth_channel.dart';
 import 'byok_channel.dart';
+import 'effective_model.dart';
 import 'model_settings_page.dart';
 
 /// 设置：外观入口 + 账号、模型、设备与自检；会话统一走 B1 对话页。
@@ -30,6 +32,7 @@ class SettingsPage extends StatefulWidget {
     this.deviceCheckChannel,
     this.byokChannel,
     this.authBackend,
+    this.sessionRepository,
     this.workspaceClient,
   });
 
@@ -37,6 +40,7 @@ class SettingsPage extends StatefulWidget {
   final DeviceCheckChannel? deviceCheckChannel;
   final ByokChannel? byokChannel;
   final AuthBackend? authBackend;
+  final SessionRepository? sessionRepository;
   final EngineWorkspaceClient? workspaceClient;
 
   @override
@@ -51,6 +55,7 @@ class _SettingsPageState extends State<SettingsPage> {
   StreamSubscription<EngineStatus>? _subscription;
   String _modelSummary = '读取中…';
   String _accountMessage = '读取中…';
+  String? _modelFallbackNotice;
   String? _workspacePath;
 
   @override
@@ -70,31 +75,30 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _loadAccount() async {
-    String summary = '未配置模型';
-    String account = '未登录（可登录 ZCode 账号，默认使用账号模型）';
+    EffectiveModel model;
+    try {
+      model = await loadEffectiveModel(
+        byokChannel: widget.byokChannel,
+        authBackend: widget.authBackend,
+        repository: widget.sessionRepository ?? LocalSessionRepository(),
+      );
+    } on Object {
+      model = const EffectiveModel();
+    }
+    String account;
     try {
       final AuthStatus status = await (widget.authBackend ?? AuthChannel()).status();
       final AccountDisplay display = AccountDisplay.from(status);
-      account = display.cardMessage;
-      if (display.signedIn || display.readFailed) {
-        summary = display.homeSummary ?? '账号状态读取失败';
-      } else {
-        final ByokStatus saved = await (widget.byokChannel ?? ByokChannel()).status();
-        if (saved.configured) {
-          final String provider = saved.providerName ?? saved.providerId ?? '自定义供应商';
-          final String model =
-              saved.defaultModelId ?? (saved.modelIds.isNotEmpty ? saved.modelIds.first : '—');
-          summary = '$provider / $model';
-        }
-      }
+      // 账号未生效时优先说明回退事实，不把账号模型冒充成当前使用。
+      account = model.accountNote ?? display.cardMessage;
     } on Object {
-      summary = '模型状态读取失败';
       account = '账号状态读取失败';
     }
     if (!mounted) return;
     setState(() {
-      _modelSummary = summary;
+      _modelSummary = model.summary;
       _accountMessage = account;
+      _modelFallbackNotice = model.fallbackNotice;
     });
   }
 
@@ -214,6 +218,49 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
+          if (_modelFallbackNotice != null) ...<Widget>[
+            const SizedBox(height: 8),
+            Container(
+              key: const Key('settings-model-fallback'),
+              padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+              decoration: BoxDecoration(
+                color: tokens.warningSoft,
+                borderRadius: BorderRadius.circular(tokens.radiusSm),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(Icons.info_outline, size: 15, color: tokens.warning),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      _modelFallbackNotice!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('settings-model-switch'),
+                    onPressed: _openModels,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: const Text('切换模型'),
+                  ),
+                  TextButton(
+                    key: const Key('settings-relogin'),
+                    onPressed: _openModels,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: const Text('重新登录'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           const ZmoSectionLabel('偏好'),
           ZmoListGroup(

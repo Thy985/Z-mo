@@ -23,6 +23,7 @@ class ChatController extends ChangeNotifier {
     required this.session,
     ChatTransportFactory? transportFactory,
     this.initialText,
+    this.stopTimeout = const Duration(seconds: 3),
   }) : _factory = transportFactory ?? const L2ChatTransportFactory();
 
   final EngineBridge engine;
@@ -30,6 +31,9 @@ class ChatController extends ChangeNotifier {
   final ChatSession session;
   final ChatTransportFactory _factory;
   final String? initialText;
+
+  /// 手动停止后等引擎终态帧的上限；超时立即回落中断，避免「正在停止」永久卡住。
+  final Duration stopTimeout;
 
   ChatConnectionState connection = ChatConnectionState.offline;
   String? error;
@@ -42,12 +46,23 @@ class ChatController extends ChangeNotifier {
   StreamSubscription<EngineStatus>? _engineSub;
   ChatTransport? _transport;
   Timer? _saveTimer;
+  Timer? _stopWatchdog;
   bool _disposed = false;
   bool _connectWhenReady = false;
   String? _optimisticUserId;
   bool _awaitingTurn = false;
   int? _retryRowId;
   String? _retryEntityId;
+
+  /// 引擎 control.phase 的最近一次权威值；未知时按「可能活跃」处理。
+  String? _enginePhase;
+
+  /// 只有非终态相位才允许把本地状态重新推回 running，防止迟到帧复活死回合。
+  bool get _phaseAllowsRunning =>
+      _enginePhase == null ||
+      _enginePhase == 'running' ||
+      _enginePhase == 'draft' ||
+      _enginePhase == 'prewarming';
 
   bool get connected => connection == ChatConnectionState.ready;
 
@@ -67,7 +82,9 @@ class ChatController extends ChangeNotifier {
   int get pendingApprovalCount =>
       approvals.where((ChatApproval approval) => approval.actionable).length;
 
+  /// 继续/重试只在回合真的停下后出现；运行中隐藏，避免并行回合。
   bool get canRetry =>
+      !turnActive &&
       _retryRowId != null &&
       _retryEntityId != null &&
       (session.runState == SessionRunState.failed ||
@@ -104,6 +121,8 @@ class ChatController extends ChangeNotifier {
     }
     connection = ChatConnectionState.connecting;
     error = null;
+    // 重连后重复订阅会先收到权威 snapshot，先清空本地相位，避免沿用旧判断。
+    _enginePhase = null;
     _notify();
     try {
       final ChatTransport transport = await _factory.connect(
@@ -123,6 +142,11 @@ class ChatController extends ChangeNotifier {
           }
           _retryRowId = null;
           _retryEntityId = null;
+          // 旧引擎会话的模型元数据不再代表当前生效模型。
+          session.actualProviderId = null;
+          session.actualModelId = null;
+          session.requestedProviderId = null;
+          session.requestedModelId = null;
         }
         session.engineSessionId = transport.engineSessionId;
         _scheduleSave();
@@ -201,6 +225,8 @@ class ChatController extends ChangeNotifier {
     session.refreshPreview();
     sending = true;
     error = null;
+    // 新回合开始，上一次的失败/中断提示不再挂在输入区。
+    session.lastError = null;
     _notify();
     _scheduleSave();
     try {
@@ -228,6 +254,21 @@ class ChatController extends ChangeNotifier {
     _notify();
     try {
       await _transport!.stop();
+      // 停止指令已被引擎受理，但终态帧可能丢失/延迟：给一个上限，
+      // 到点仍无确认就按中断收口，绝不把「正在停止」永久挂在界面上。
+      _stopWatchdog?.cancel();
+      _stopWatchdog = Timer(stopTimeout, () {
+        if (_disposed || !stopping) return;
+        // 引擎没有回终态帧：本地收口，并把相位钉在中断，避免迟到 delta 复活。
+        _enginePhase = 'completedInterrupted';
+        _settleTurn(
+          SessionRunState.interrupted,
+          message: '已停止，已保留内容',
+          staleReason: '回合已停止，确认已失效',
+        );
+        _notify();
+        _saveNow();
+      });
     } on Object catch (failure) {
       stopping = false;
       error = '停止失败：$failure';
@@ -246,6 +287,7 @@ class ChatController extends ChangeNotifier {
     }
     retrying = true;
     error = null;
+    session.lastError = null;
     _notify();
     try {
       await _transport!.retry(rowId: rowId, entityId: entityId);
@@ -283,7 +325,8 @@ class ChatController extends ChangeNotifier {
         return;
       }
       current.status = ChatApprovalStatus.resolved;
-      current.resolvedLabel = option.label;
+      // 回执展示统一中文；提交仍用引擎原始 optionId。
+      current.resolvedLabel = option.displayLabel;
       current.resolvedAt = DateTime.now();
       current.error = null;
       _syncPendingCount();
@@ -305,14 +348,13 @@ class ChatController extends ChangeNotifier {
 
   void _onEngineStatus(EngineStatus status) {
     if (status.state != EngineState.ready) {
-      if (session.runState == SessionRunState.running || _awaitingTurn) {
-        session.runState = SessionRunState.interrupted;
-        session.lastError = '引擎已停止，回合中断，已保留内容';
-      }
-      _awaitingTurn = false;
-      stopping = false;
-      sending = false;
-      _staleApprovals('引擎已停止，确认已失效');
+      final bool wasActive = session.runState == SessionRunState.running || turnActive;
+      _enginePhase = null;
+      _settleTurn(
+        wasActive ? SessionRunState.interrupted : session.runState,
+        message: wasActive ? '引擎已停止，回合中断，已保留内容' : null,
+        staleReason: '引擎已停止，确认已失效',
+      );
       if (connection == ChatConnectionState.ready || connection == ChatConnectionState.connecting) {
         connection = ChatConnectionState.offline;
       }
@@ -332,18 +374,34 @@ class ChatController extends ChangeNotifier {
     if (_disposed) return;
     _transport = null;
     connection = ChatConnectionState.offline;
-    if (session.runState == SessionRunState.running || _awaitingTurn) {
-      session.runState = SessionRunState.interrupted;
-      session.lastError = '引擎连接已断开，回合中断，已保留内容';
-    }
+    final bool wasActive = session.runState == SessionRunState.running || turnActive;
+    _enginePhase = null;
+    _settleTurn(
+      wasActive ? SessionRunState.interrupted : session.runState,
+      message: wasActive ? '引擎连接已断开，回合中断，已保留内容' : null,
+      staleReason: '引擎连接已断开，确认已失效',
+    );
+    error = '引擎连接已断开，已保留已生成内容';
+    _notify();
+    _saveNow();
+  }
+
+  /// 回合收口：发送/停止/等待/重试标记一起复位，runState 以引擎终态或回落裁决为准。
+  void _settleTurn(
+    SessionRunState state, {
+    String? message,
+    String? staleReason,
+  }) {
+    _stopWatchdog?.cancel();
+    _stopWatchdog = null;
     sending = false;
     stopping = false;
     retrying = false;
     _awaitingTurn = false;
-    _staleApprovals('引擎连接已断开，确认已失效');
-    error = '引擎连接已断开，已保留已生成内容';
-    _notify();
-    _saveNow();
+    session.runState = state;
+    final String? text = message?.trim();
+    if (text != null && text.isNotEmpty) session.lastError = text;
+    if (staleReason != null) _staleApprovals(staleReason);
   }
 
   void _onFrame(ConversationFrame frame) {
@@ -355,14 +413,19 @@ class ChatController extends ChangeNotifier {
         final Map<String, Object?> snapshot = Map<String, Object?>.from(rawSnapshot);
         final Object? rows = snapshot['rows'];
         final Object? window = rows is Map ? rows['window'] : null;
+        bool activeRow = false;
         if (window is List) {
           for (final Object? item in window) {
-            if (item is Map) _upsertRow(Map<String, Object?>.from(item));
+            if (item is! Map) continue;
+            final Map<String, Object?> row = Map<String, Object?>.from(item);
+            _upsertRow(row);
+            if (_rowIsActive(row)) activeRow = true;
           }
         }
         final Object? control = snapshot['control'];
         if (control is Map) _applyControl(Map<String, Object?>.from(control));
         _syncApprovals(snapshot['pendingInteractions']);
+        _reconcileSnapshot(activeRow);
       }
     } else if (kind == 'deltas') {
       final Object? rawDeltas = frame.payload['deltas'];
@@ -374,6 +437,35 @@ class ChatController extends ChangeNotifier {
     }
     _notify();
     _scheduleSave();
+  }
+
+  static bool _rowIsActive(Map<String, Object?> row) {
+    final String kind = '${row['kind'] ?? ''}';
+    final String state = '${row['state'] ?? row['status'] ?? ''}';
+    return switch (kind) {
+      'assistantText' || 'reasoning' => state == 'streaming',
+      'toolCall' => state == 'running' || state == 'inputStreaming' || state == 'pendingApproval',
+      'turnHeader' => state == 'running',
+      _ => false,
+    };
+  }
+
+  /// 重连/重开时以引擎 snapshot 为准：没有活跃行且 control 不在 running，
+  /// 本地却仍以为在执行，就回落 interrupted，绝不凭本地 turnActive 假装运行。
+  void _reconcileSnapshot(bool activeRow) {
+    if (sending) return;
+    final bool engineActive = activeRow || _enginePhase == 'running';
+    if (engineActive) {
+      _awaitingTurn = false;
+      return;
+    }
+    if (stopping || _awaitingTurn || session.runState == SessionRunState.running) {
+      _settleTurn(
+        SessionRunState.interrupted,
+        message: '引擎当前没有活跃回合，已按中断处理，已保留内容',
+        staleReason: '引擎已收口，确认已失效',
+      );
+    }
   }
 
   void _applyDelta(Map<String, Object?> delta) {
@@ -399,8 +491,10 @@ class ChatController extends ChangeNotifier {
           block.status = ChatBlockStatus.streaming;
         }
         _awaitingTurn = false;
-        if (session.runState != SessionRunState.running) {
-          session.runState = SessionRunState.running;
+        if (!stopping && _phaseAllowsRunning) {
+          if (session.runState != SessionRunState.running) {
+            session.runState = SessionRunState.running;
+          }
         }
       case 'row.removed':
         final int? from = delta['fromRowId'] is num ? (delta['fromRowId']! as num).toInt() : null;
@@ -467,6 +561,7 @@ class ChatController extends ChangeNotifier {
             ..text = text;
         }
         _observeRetryTarget(row);
+        _observeRequestedModel(row);
         session.updateTitleFromFirstUser();
       case 'assistantText':
         final String state = '${row['state'] ?? 'complete'}';
@@ -479,10 +574,13 @@ class ChatController extends ChangeNotifier {
           turnId: turnId,
         );
         block.detail = row['model'] is String ? row['model']! as String : block.detail;
+        _observeActualModel(row);
         if (state == 'streaming') {
           _awaitingTurn = false;
-          if (session.runState != SessionRunState.running) {
-            session.runState = SessionRunState.running;
+          if (!stopping && _phaseAllowsRunning) {
+            if (session.runState != SessionRunState.running) {
+              session.runState = SessionRunState.running;
+            }
           }
         }
         _observeRetryTarget(row);
@@ -529,27 +627,60 @@ class ChatController extends ChangeNotifier {
         switch (state) {
           case 'running':
             _awaitingTurn = false;
-            if (session.runState != SessionRunState.running) {
+            if (!stopping && session.runState != SessionRunState.running) {
               session.runState = SessionRunState.running;
             }
           case 'completedSuccess':
-            session.runState = SessionRunState.idle;
-            _awaitingTurn = false;
+            _settleTurn(
+              SessionRunState.idle,
+              staleReason: '回合已结束，确认已失效',
+            );
             _addSummary(finishedTurnId, row);
-            _staleApprovals('回合已结束，确认已失效');
           case 'completedInterrupted':
-            session.runState = SessionRunState.interrupted;
-            session.lastError = '回合已中断，已保留内容';
-            _awaitingTurn = false;
+            _settleTurn(
+              SessionRunState.interrupted,
+              message: '回合已中断，已保留内容',
+              staleReason: '回合已停止，确认已失效',
+            );
             _addSummary(finishedTurnId, row);
-            _staleApprovals('回合已停止，确认已失效');
           case 'failed':
-            session.runState = SessionRunState.failed;
-            session.lastError = '本回合执行失败，可重试';
-            _awaitingTurn = false;
+            _settleTurn(
+              SessionRunState.failed,
+              message: '本回合执行失败，可重试',
+              staleReason: '回合已失败，确认已失效',
+            );
             _addSummary(finishedTurnId, row);
-            _staleApprovals('回合已失败，确认已失效');
         }
+    }
+  }
+
+  /// userInput 行携带该回合提交时请求的 provider/model，用于识别静默回退。
+  void _observeRequestedModel(Map<String, Object?> row) {
+    final Object? selection = row['modelSelection'];
+    if (selection is! Map) return;
+    final Object? provider = selection['providerId'];
+    final Object? model = selection['modelId'];
+    if (provider is String && provider.trim().isNotEmpty) {
+      session.requestedProviderId = provider.trim();
+    }
+    if (model is String && model.trim().isNotEmpty) {
+      session.requestedModelId = model.trim();
+    }
+  }
+
+  /// assistantText 行是真实回合的模型事实：只有它能覆盖本地展示。
+  void _observeActualModel(Map<String, Object?> row) {
+    final Object? model = row['model'];
+    if (model is! String || model.trim().isEmpty) return;
+    session.actualModelId = model.trim();
+    final Object? provider = row['providerId'];
+    if (provider is String && provider.trim().isNotEmpty) {
+      session.actualProviderId = provider.trim();
+    } else if (session.actualProviderId == null &&
+        session.requestedProviderId != null &&
+        session.requestedModelId == session.actualModelId) {
+      // 行里没有 providerId 时，只有「请求模型 = 实际模型」才能沿用请求方 Provider。
+      session.actualProviderId = session.requestedProviderId;
     }
   }
 
@@ -619,27 +750,41 @@ class ChatController extends ChangeNotifier {
 
   void _applyControl(Map<String, Object?> control) {
     final String phase = '${control['phase'] ?? ''}';
+    if (phase.isNotEmpty) _enginePhase = phase;
     switch (phase) {
       case 'draft':
       case 'prewarming':
+      case 'idle':
+        // draft/prewarming 只表示会话可接收输入，不是活跃回合；本地还在 running
+        // 说明引擎侧回合已经收口，按中断回落，不继续显示「执行中」。
+        if (stopping || session.runState == SessionRunState.running) {
+          _settleTurn(
+            SessionRunState.interrupted,
+            message: '引擎当前没有活跃回合，已按中断处理，已保留内容',
+            staleReason: '引擎已收口，确认已失效',
+          );
+        }
       case 'running':
-        if (session.runState != SessionRunState.running) {
+        if (!stopping && session.runState != SessionRunState.running) {
           session.runState = SessionRunState.running;
         }
         _awaitingTurn = false;
       case 'completedSuccess':
-        session.runState = SessionRunState.idle;
-        _awaitingTurn = false;
-        _staleApprovals('回合已结束，确认已失效');
+        _settleTurn(
+          SessionRunState.idle,
+          staleReason: '回合已结束，确认已失效',
+        );
       case 'completedInterrupted':
-        session.runState = SessionRunState.interrupted;
-        session.lastError ??= '回合已中断，已保留内容';
-        _awaitingTurn = false;
-        _staleApprovals('回合已停止，确认已失效');
+        _settleTurn(
+          SessionRunState.interrupted,
+          message: (session.lastError ?? '').trim().isEmpty ? '回合已中断，已保留内容' : null,
+          staleReason: '回合已停止，确认已失效',
+        );
       case 'error':
-        session.runState = SessionRunState.failed;
-        _awaitingTurn = false;
-        _staleApprovals('回合已失败，确认已失效');
+        _settleTurn(
+          SessionRunState.failed,
+          staleReason: '回合已失败，确认已失效',
+        );
     }
     final Object? lastError = control['lastError'];
     if (lastError is Map && lastError['message'] is String) {
@@ -684,9 +829,8 @@ class ChatController extends ChangeNotifier {
           );
         }
       }
-      final bool turnEnded =
-          session.runState == SessionRunState.interrupted ||
-          session.runState == SessionRunState.failed;
+      // 回合已收口（完成/中断/失败/空闲）后到达的审批不能回到待处理。
+      final bool turnEnded = session.runState != SessionRunState.running;
       approvals.add(
         ChatApproval(
           interactionId: id,
@@ -818,6 +962,7 @@ class ChatController extends ChangeNotifier {
   @override
   void dispose() {
     _saveTimer?.cancel();
+    _stopWatchdog?.cancel();
     session.updatedAt = DateTime.now();
     session.refreshPreview();
     unawaited(repository.save(session));
