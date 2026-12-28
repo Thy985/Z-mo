@@ -121,7 +121,7 @@ p{margin:0}
 .tb-r{display:flex;align-items:center;gap:2px;margin-left:auto}
 .tb-title{font-size:calc(15px * var(--f));font-weight:650;letter-spacing:-.01em;padding:0 4px;min-width:0;flex:1 1 auto;text-align:center}
 .tb-h{white-space:nowrap}
-.wordmark{display:inline-flex;align-items:center;gap:7px;padding:0 4px;font-size:calc(16px * var(--f));letter-spacing:-.02em}
+.wordmark{display:inline-flex;align-items:center;gap:7px;padding:0 4px;font-size:calc(16px * var(--f));letter-spacing:-.02em;flex:0 0 auto}
 .wordmark b{font-weight:750;letter-spacing:-.03em}
 .wm-d{color:var(--accent);font-weight:600}
 .logo{
@@ -527,7 +527,7 @@ p{margin:0}
   --ga:.48;background:rgba(var(--glass-tint),calc(var(--ga) + var(--glass-a-add)));
   border-right:1px solid var(--glass-border);
   -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));
-  box-shadow:inset -1px 0 0 var(--glass-highlight);
+  box-shadow:inset 1px 0 0 var(--glass-border),inset -1px 0 0 var(--glass-highlight);
 }
 [data-glass="off"] .drawer::after{background:var(--surface);backdrop-filter:none}
 .layer.on .drawer{transform:translateX(0)}
@@ -564,7 +564,7 @@ p{margin:0}
   border-top:1px solid var(--glass-border);max-height:88%;display:flex;flex-direction:column;
   --ga:.90;background:rgba(var(--glass-tint),calc(var(--ga) + var(--glass-a-add)));
   -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));backdrop-filter:blur(var(--glass-blur)) saturate(var(--glass-sat));
-  box-shadow:inset 0 1px 0 var(--glass-highlight),0 8px 22px rgba(0,0,0,.08);
+  box-shadow:inset 0 0 0 1px var(--glass-border),inset 0 1px 0 var(--glass-highlight),0 8px 22px rgba(0,0,0,.08);
   transform:translateY(102%);transition:transform 260ms var(--ease);
 }
 .layer.on .sheet{transform:translateY(0)}
@@ -713,7 +713,6 @@ body.embed .phone{height:100dvh;max-width:100%;border:0;border-radius:0;box-shad
 @media (min-width:820px){
   .con-toggle{left:14px;transform:none;bottom:14px;height:34px;background:var(--text);color:var(--bg);border-color:transparent;box-shadow:var(--shadow-2)}
 }
-[data-fs="lg"] .wordmark b{display:none}
 [data-fs="lg"] .hf-k,[data-fs="lg"] .hf-n{display:none}
 .hero-foot .trunc{min-width:0}
 .console{
@@ -743,6 +742,18 @@ body.con-open .console{transform:translateX(0)}
   .t-display{font-size:calc(min(29px,8.4vw) * var(--f))}
   .topbar{gap:2px}
   .wb-b .wb-k{display:none}
+}
+@media (max-width:400px){
+  [data-fs="lg"] .cmp-head{display:none}
+  [data-fs="lg"] .cmp{gap:6px}
+  [data-fs="lg"] .composer{padding-top:6px}
+  [data-fs="lg"] .hero{padding:9px;gap:4px}
+  [data-fs="lg"] .hero-input{min-height:58px}
+  [data-fs="lg"] .hero-foot{padding-top:6px}
+  [data-fs="lg"] .hero-tools .chip{max-width:56%}
+  [data-fs="lg"] .cmp-foot{gap:4px}
+  [data-fs="lg"] .cmp-foot .chip{max-width:47%}
+  [data-fs="lg"] .cmp-foot .chip .trunc{max-width:74px}
 }
 @media (max-height:700px){
   .hero-input{min-height:58px}
@@ -4035,8 +4046,19 @@ async function selfTestBody() {
   setGlassMode('std'); await wait(80);
   P(parseGlassMode('off') === 'off' && parseGlassMode('weak') === 'weak' && parseGlassMode('x') === 'std', 'p230/url-param', '');
   closeOverlay(true); await wait(40);
-  S.font = 1.3; applyTheme();
+  S.font = 1.3; applyTheme(); await wait(160);
   P(document.documentElement.scrollWidth <= W + 1, 'font/1.3-no-overflow', 'scrollW=' + document.documentElement.scrollWidth);
+  const cmp13 = $('.composer') ? $('.composer').getBoundingClientRect().height / innerHeight : 0;
+  S.sessions.forEach((x) => { if (x.turn && x.turn.status === 'interrupted') x.updatedAt = Date.now() - 40 * MIN; });
+  navTo('home'); await wait(180);
+  const hero13 = $('.hero') ? $('.hero').getBoundingClientRect().height / innerHeight : 0;
+  P(W > 400 || (hero13 <= .25 && cmp13 <= .25), 'p231/main-360-lg', W + '|' + hero13.toFixed(3) + '|' + cmp13.toFixed(3));
+  const wm = $('.wordmark'), wb = $('.wordmark b');
+  P(!!wm && wm.textContent.replace(/\s/g, '').indexOf('Z-mo') >= 0 && !!wb && getComputedStyle(wb).display !== 'none' && wm.getBoundingClientRect().width >= 56, 'p231/wordmark', wm ? Math.round(wm.getBoundingClientRect().width) + '|' + wm.textContent.trim() : 'none');
+  P(document.documentElement.scrollWidth <= W + 1 && (!$('.screen') || $('.screen').scrollWidth <= $('.screen').clientWidth + 1), 'p231/no-hscroll', document.documentElement.scrollWidth + '/' + W);
+  const cssAll = [...document.styleSheets].map((sh) => { try { return [...sh.cssRules].map((r) => r.cssText).join('\n'); } catch (e) { return ''; } }).join('\n');
+  const fourSel = ['.composer', '.cap', '.drawer::after', '.sheet'].filter((sel) => new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[^{]*\\{[^}]*backdrop-filter:\\s*blur').test(cssAll));
+  P(fourSel.length === 4, 'p231/glass-4-lg', fourSel.join(','));
   S.font = 1; applyTheme();
   P(errs.length === 0, 'runtime/no-js-errors', errs.join('|'));
   const pre = $('#selftest');

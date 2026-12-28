@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Z-mo 设计基线 v2.2 · 石墨纸工作站 + 局部玻璃</title>
+<title>Z-mo 设计基线 v2.3 · 石墨纸工作站 + 局部玻璃</title>
 <style>
 :root{
   --paper:#F1EEE7; --paper-2:#E6E2D7; --card:#FAF8F3; --card-2:#EFEBE1;
@@ -94,16 +94,16 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
   <div class="top-in">
     <div>
       <div class="brand"><div class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5H20V8L8.6 16H20V19H4V16L15.4 8H4Z"/></svg></div><div>
-        <h1>Z-mo 设计基线 <span class="d">v2.2</span></h1>
+        <h1>Z-mo 设计基线 <span class="d">v2.3</span></h1>
         <div class="sub">石墨纸工作站 / 终端夜班 · Tokens / 组件 / 首页构图 / 页面稿</div>
       </div></div>
     </div>
-    <div class="meta">v2.2 · 2026-12-28<br>配套预览：内嵌 zmo-demo.html（v9）<br>口径：390dp 基准，360–460 自适应<br>快照键：zmo.snapshot.demo.v6</div>
+    <div class="meta">v2.3 · 2026-12-28<br>配套预览：内嵌 zmo-demo.html（v10）<br>口径：390dp 基准，360–460 自适应<br>快照键：zmo.snapshot.demo.v6</div>
   </div>
 </header>
 
 <nav class="toc"><div class="toc-in">
-  <a href="#changes">v2.2 变更</a>
+  <a href="#changes">v2.3 变更</a>
   <a href="#position">设计定位</a>
   <a href="#tokens">Tokens</a>
   <a href="#components">组件</a>
@@ -116,16 +116,26 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
 <div class="wrap">
 
 <section id="changes">
-  <h2><span class="n">00</span>v2.2 变更摘要</h2>
-  <p class="lead">v2.0 换掉「蓝白底 + AI 模板」的整套视觉语言（浅色 A「石墨纸工作站」+ C 的网格刻度，深色 B「终端夜班」），复验 P0/P1 归零。v2.1 做了 5 个 P2 收尾。v2.2 按「哑光底 + 局部玻璃」只给 4 类层加玻璃：底部输入条、引擎读数、抽屉右缘 14px、弹层；背景仍是暖纸与点阵，不做整屏模糊。逐条证据见 <code>zmo-design-baseline.md</code> §2.8 / §10。</p>
+  <h2><span class="n">00</span>v2.3 变更摘要</h2>
+  <p class="lead">v2.0 换掉「蓝白底 + AI 模板」的整套视觉语言（浅色 A「石墨纸工作站」+ C 的网格刻度，深色 B「终端夜班」），复验 P0/P1 归零。v2.1 做了 5 个 P2 收尾。v2.2 按「哑光底 + 局部玻璃」只给 4 类层加玻璃。v2.3 只修 1.3@360：首页主位 191/780=24.5%、对话输入条 18.6%，字标 90px 不再被压缩，玻璃只加 1px 内侧描边/高光。逐条证据见 <code>zmo-design-baseline.md</code> §2.3 / §2.8 / §10。</p>
   <div class="grid cols-3" style="margin-top:14px">
     <div class="card"><h4>去掉 AI 符号</h4><p>删除 <code>#i-spark</code>；空态改终端光标，思考块 <code>cpu</code>，减少动态 <code>monitor</code>。全文 <code>spark</code> / <code>✦</code> 计数 0。</p></div>
     <div class="card"><h4>引导页贴底</h4><p>内容区独立滚动，CTA 固定安全区 + 1px 顶线；设备/准备/工作区/权限各补一组状态读数。390×844 空白 6–77px。</p></div>
     <div class="card"><h4>浮钮减重</h4><p>「跳到最新」改 1px 线 + <code>0 4 12 @8%</code>；弹层阴影在 v2.2 进一步降到 <code>0 8 22 @8%</code>，并改用 90% tint + blur。</p></div>
     <div class="card"><h4>点阵降噪</h4><p>桌面点阵 alpha 5.5% → <code>0.8%</code>（深色 1.5%）；底色 230→228，L 差 1.5%，呈纸纹而非米点。</p></div>
     <div class="card"><h4>大字号行值</h4><p>1.3 字号下右值允许两行右对齐；引导页卡片不再被 flex 压缩裁切。</p></div>
-    <div class="card"><h4>不变项</h4><p>136 行基础自检 + 8 条玻璃断言（共 143 条）、全部 <code>data-act</code> / id、快照键 <code>zmo.snapshot.demo.v6</code>、v2.0 构图与 token。</p></div>
+    <div class="card"><h4>不变项</h4><p>136 行基础自检 + 12 条新增（共 147 条）、全部 <code>data-act</code> / id、快照键 <code>zmo.snapshot.demo.v6</code>、v2.0 构图与 token。</p></div>
   </div>
+  <h3 style="margin-top:22px">v2.3 窄屏大字号修正</h3>
+  <div class="grid cols-3">
+    <div class="card"><h4>首页主位</h4><p>1.3@360：hero padding 9 / gap 4 / 脚注 6，输入域 68；<b>191/780 = 24.5%</b>（原 27.0–28.3%）。</p></div>
+    <div class="card"><h4>对话输入条</h4><p>≤400 且 1.3：隐藏工作区/上下文行，模型 chip 47% 截断仍可点；<b>145/780 = 18.6%</b>；发送模式、附件、44dp 不变。</p></div>
+    <div class="card"><h4>字标</h4><p><code>flex:0 0 auto</code>，取消 1.3 隐藏文字；360 下宽 <b>90px</b>（标记 24 + “Z-mo” 51），无横滚。</p></div>
+    <div class="card"><h4>玻璃存在感</h4><p>sheet 四边、抽屉边只加 <b>1px 内侧描边/高光</b>；alpha、blur、阴影不变，正文可读性不变。</p></div>
+    <div class="card"><h4>自检</h4><p>144→<b>148 行 / 147 条</b>（+4：主位≤25%、字标完整、无横滚、玻璃 4 类）；5 视口 + 深色 + off 全 PASS。</p></div>
+    <div class="card"><h4>不变</h4><p>视觉方向、四类玻璃、琥珀信号、圆角、全部 <code>data-act</code>、快照键、136 行基础断言。</p></div>
+  </div>
+
   <h3 style="margin-top:22px">v2.2 局部玻璃（正好 4 类层）</h3>
   <div class="grid cols-3">
     <div class="card"><h4>1 · 底部输入条</h4><p>整条 tint .80 + blur 22；滚动内容经过时 .66；输入框本体保持不透明（正文 16.7:1）；高度 18.4%（390）≤25%。</p></div>
@@ -133,7 +143,7 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
     <div class="card"><h4>3 · 抽屉右缘</h4><p>抽屉本体实底，只右侧 14px 玻璃边（tint .48 + blur 22 + 1px 高光），不整屉玻璃。</p></div>
     <div class="card"><h4>4 · 弹层</h4><p>模型/引擎/上下文/附件/发送方式：tint .90 + blur 22 + 1px 高光边；内容卡不透明；阴影降到 <code>0 8 22 @8%</code>。</p></div>
     <div class="card"><h4>三档与退实底</h4><p>控制台标准 / 弱（blur 12、alpha +7%）/ 关，写入快照；<code>?glass=off</code> 优先；<code>@supports not</code> 与 reduced-transparency 自动实底。</p></div>
-    <div class="card"><h4>验收</h4><p>4 层计数 = 4；背景 <code>backdrop-filter:none</code>；composer ≤25%；输入对比 ≥4.5:1；标准/弱/关切换 + 持久化；144 行自检全 PASS。</p></div>
+    <div class="card"><h4>验收</h4><p>4 层计数 = 4；背景 <code>backdrop-filter:none</code>；composer ≤25%；输入对比 ≥4.5:1；标准/弱/关切换 + 持久化；148 行自检全 PASS。</p></div>
   </div>
   <div class="grid cols-3" style="margin-top:14px">
     <div class="card"><h4>背景与材质</h4><p>删除 stage / phone / hero 全部蓝紫环境光与淡紫舞台；暖纸 <code>#F1EEE7</code>、深色暖黑 <code>#131110</code>；1280 改中性点阵工作台 + 顶部刻度。</p></div>
@@ -415,6 +425,8 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
         <li>引导页空白 ≤80，CTA 常驻安全区</li>
         <li>浮层阴影 0 12 28 @10% + 1px 线</li>
         <li>桌面点阵 L 差 ≤2%，手机不铺点阵</li>
+        <li>1.3@360 首页主位 ≤25%、输入条 ≤25%、无横滚</li>
+        <li>1.3@360 字标完整（“Z-mo” 可见，宽 ≥56）</li>
         <li>玻璃层正好 4 类；背景/正文无 blur</li>
         <li>composer ≤25%，输入正文 ≥4.5:1</li>
         <li>标准/弱/关切换并持久化；off 全实底</li>
@@ -467,8 +479,8 @@ footer{border-top:1px solid var(--rule);margin-top:50px;padding:18px 0;font:11.5
 </section>
 
 <footer>
-  <span>Z-mo Design Baseline v2.2 · 2026-12-28</span>
-  <span>配套 demo：zmo-demo.html（v9）· 单文件 · 无外链 · 144 行自检</span>
+  <span>Z-mo Design Baseline v2.3 · 2026-12-28</span>
+  <span>配套 demo：zmo-demo.html（v10）· 单文件 · 无外链 · 148 行自检</span>
 </footer>
 
 </div>
