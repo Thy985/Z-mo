@@ -1,10 +1,10 @@
-# Z-mo 设计基线 v2.1
+# Z-mo 设计基线 v2.2
 
 > 适用：Z-mo（ZCode Android 本机版，`com.zcode.mobile`），P0 / M2 主路径开发。
 > 依据：《ZCode Android 本机版 P0 产品方案 v1.3》第 6、7、10、11 章；《DSH Go 产品调研与 ZCode 复刻参考》第 3、4 节；官方桌面端 `DESIGN.md`（只取视觉语言与层级规则）；`critique-visual.md`（v6 视觉批判）。
 > 平台：Flutter + Material 3，Android 竖屏 360–430dp，minSdk 按首启门禁（API 29+）。
 > 配套高保真预览：`design/zmo-design-baseline.html`（内嵌 `zmo-demo.html` 的真实渲染，可离线打开）。
-> 版本：v2.1（2026-12-28）。**视觉语言重写 + 收尾**：方向 A「石墨纸工作站」+ C「工程蓝图」的网格/刻度（浅色）、B「终端夜班」（深色）。功能与交互语义不变，v1.6 的功能规格继续有效；v2.0 变更与保留/推翻清单见第 10 节。
+> 版本：v2.2（2026-12-28）。**视觉语言重写 + 收尾 + 局部玻璃**：方向 A「石墨纸工作站」+ C「工程蓝图」的网格/刻度（浅色）、B「终端夜班」（深色）。功能与交互语义不变，v1.6 的功能规格继续有效；v2.0 变更与保留/推翻清单见第 10 节。
 
 ---
 
@@ -227,7 +227,7 @@
 | L0 页面底 | `bg`，无描边 | `bg`，无描边 |
 | L1 区块 / 列表 | 透明底 + 1px `line`，无阴影；行间 1px 线 | 同左 |
 | L2 纸面块 | `surfaceSubtle` / `surface` + 1px `line`（代码、命令、diff、工具行） | `surfaceSubtle` + 1px `line` |
-| L3 浮层（抽屉/弹层/对话框/toast） | `surface` + 1px `lineStrong` + 阴影 `0 12px 28px rgba(0,0,0,.10)` | `surface` + 1px `lineStrong` + 阴影 `0 12px 28px rgba(0,0,0,.32)` |
+| L3 浮层（抽屉/弹层/对话框/toast） | 弹层 90% tint + blur 22 + 1px `glassBorder` + `0 8px 22px rgba(0,0,0,.08)`；抽屉本体实底，仅右缘 14px 玻璃 | 同左（深色 tint/描边换深色 token） |
 | 焦点 | 外环 2px `accent` 26% + 1px `accent` | 同左 |
 | 按下 | 底色降一级（`surfaceSubtle`）/ `accentPressed`，**不缩放** | 同左 |
 
@@ -288,6 +288,77 @@
 - 红线：无弹跳、无视差、无循环装饰（流式光标除外）、动画不引起布局抖动。
 
 ---
+
+
+### 2.8 玻璃材质（v2.2）
+
+**原则**：底仍是哑光暖纸 + 纸纹点阵，不做整屏玻璃、不做模糊壁纸、不做蓝紫。玻璃只是**四类局部层**的材质，用来提示"这层浮在内容之上"，不承担层级的主要表达（层级仍靠 1px 线与留白）。
+
+| token | 浅色 | 深色 | 说明 |
+|---|---|---|---|
+| `glassTint` | `250,248,243`（surface 的 RGB） | `28,26,22` | 玻璃底色，只用暖中性 |
+| `glassBorder` | `rgba(255,255,255,.62)` | `rgba(255,248,235,.16)` | 1px 边框 / 分界高光 |
+| `glassHighlight` | `rgba(255,255,255,.80)` | `rgba(255,248,235,.22)` | 内侧 1px 顶高光 |
+| `glassBlur` | `22px`（标准）/ `12px`（弱） | 同左 | 背景模糊半径，范围 18–24 |
+| `glassSaturate` | `1.12`（标准）/ `1.04`（弱） | 同左 | 背景饱和度，范围 1.08–1.15 |
+| `glassAlpha` | 分层：composer .80（滚动中 .66）/ 胶囊 .70 / 抽屉边 .48 / 弹层 .90 | 同左 | 标准档；弱档各 +7%；关档实底 |
+| `glassShadow` | `0 8px 22px rgba(0,0,0,.08)` | `0 8px 22px rgba(0,0,0,.30)` | 只给弹层，不再用 12/28 重阴影 |
+
+**四类层（正好 4 类，不多不少）**
+
+| # | 层 | 玻璃范围 | 规格 | 禁止 |
+|---|---|---|---|---|
+| 1 | 底部输入条 `composer` | 整条 | `glassAlpha .80`，滚动内容经过时降到 `.66`；顶部 1px `glassHighlight`；输入框 `.cmp-input` **保持不透明** surface，正文 16.7:1；主位高度 ≤25% 屏高（实测 390 下 18.4%） | 不给输入框本体加玻璃/半透明；不放大主位 |
+| 2 | 引擎状态读数 `cap` | 小面积胶囊 | tint .70 + blur 22；状态灯与文字保持实色；进行中/异常用 74–80% 语义色混合 | 不做成大面板；不加呼吸 |
+| 3 | 抽屉边缘 `drawer edge` | 右侧 14px 条 | 抽屉本体仍是实底 `surface`；边缘条 tint .48 + blur 22，右侧 1px `glassBorder`，内侧高光 | 不把整个抽屉变玻璃；不加宽到 >16px |
+| 4 | 弹层 `sheet`（模型 / 引擎 / 上下文 / 附件 / 发送方式） | 整张 sheet | tint .90 + blur 22 + 1px `glassBorder` + 内侧高光；内容卡仍为不透明 `surface-2`；阴影只 `0 8 22 @8%` | 不用低透明度；不做整屏玻璃；不叠第二层 blur |
+
+**三档与退实底**
+
+| 档 | 行为 | 入口 |
+|---|---|---|
+| 标准 | blur 22 / saturate 1.12 / 分层 alpha 如上 | 默认；控制台 › 玻璃材质 › 标准 |
+| 弱 | blur 12 / saturate 1.04 / alpha +7%，文字更实 | 控制台 › 玻璃材质 › 弱 |
+| 关 | `backdrop-filter:none`，composer 回 `bg`、其余回 `surface`，阴影降为 1px 线 | 控制台 › 玻璃材质 › 关；`?glass=off` |
+
+- 选择持久化到快照（`glass: std | weak | off`），二次启动沿用；URL `?glass=off|weak|std` 优先于快照，便于评审与截图。
+- `@supports not (backdrop-filter)` 与 `prefers-reduced-transparency: reduce` 自动退实底（不依赖 JS）；`prefers-reduced-motion` 不影响静态玻璃，只影响过渡时长。
+- 玻璃层只允许出现在上述 4 类选择器；背景、卡片、列表、正文、toast、控制台一律不加 `backdrop-filter`。
+
+**Flutter 实现建议**
+
+```dart
+// 仅 4 类层；每层一个 BackdropFilter，禁止嵌套、禁止整屏
+ClipRRect(
+  borderRadius: BorderRadius.circular(12),
+  child: BackdropFilter(
+    filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22), // 弱档 12；关档不建这层
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: ZmoGlass.tint(context).withOpacity(.90), // sheet
+        border: Border.all(color: ZmoGlass.border(context)),
+      ),
+      child: child,
+    ),
+  ),
+)
+```
+
+- 饱和度：`ImageFilter.compose(outer: ImageFilter.blur(...), inner: ImageFilter.matrix(saturateMatrix(1.12)))`（Flutter 3.x），或退化为在 tint 上叠 2–3% 暖色，不额外加一层 `ColorFiltered` 以免多一次合成。
+- 高光：`Container` 的 `Border(top: BorderSide(color: glassHighlight))` 或 `BoxShadow(inset)` 模拟 1px 内高光；不要用渐变铺底。
+- 圆角必须 `ClipRRect` 包住 `BackdropFilter`，否则模糊溢出到方角。
+- 弹层内容里的卡片/代码块保持不透明 `surfaceContainer`，保证正文对比度；玻璃只管容器。
+- 滚动中的 composer：把 `BackdropFilter` 放在 `RepaintBoundary` 内，避免整条消息列表重绘；滚动惯性期间可临时切到 `glassAlpha .86`（更实）再回落，减少每帧重模糊。
+
+**Android 低端机与退实底策略**
+
+1. 默认标准档；首次启动读取 `ActivityManager.isLowRamDevice`（通过平台通道）或设备内存 ≤3GB 时，默认 **弱档**（sigma 12、alpha +7%）。
+2. `MediaQuery.disableAnimations` / 系统"移除动画"开启时不改变玻璃，但把过渡时长归 1ms；系统"减少透明"（Android 12+ 的 reduced transparency，若可读）与 `prefers-reduced-transparency` 一律退 **关**。
+3. 应用内设置提供 标准 / 弱 / 关；评审与截图用 `?glass=off`。
+4. 性能预算：单屏最多 **4** 个 `BackdropFilter`，同屏可见不超过 **2** 个（抽屉打开时弹层不共存）；sigma ≤24；1080p 中端机目标 60fps，低端机 ≥30fps；连续 3 帧 >16ms 时自动降弱档并 toast 一次（仅实现层，不改视觉 token）。
+5. 禁止：整屏 `BackdropFilter`、壁纸模糊、列表项逐个 blur、玻璃上再叠玻璃、彩虹/渐变/气泡扭曲。
+
+**验收**：4 类层计数 = 4；背景 `backdrop-filter:none` 且无 blur 背景图；composer 高度 ≤25%；输入正文对比 ≥4.5:1（实测 16.7:1）；标准/弱/关可切换并持久化；`?glass=off` 全部实底；136 行自检扩展到 144 行全 PASS。
 
 ## 3. 基础组件规格
 
@@ -855,7 +926,7 @@ abstract final class ZmoColors {
 - `textTheme` 按 2.2 表逐项覆写；等宽用 `ZmoType.mono` 常量，不依赖系统 `monospace` 之外的字体。
 - `CardTheme`：`elevation: 0`、`color: Colors.transparent`、`shape: RoundedRectangleBorder(radius 8, side border 1px line)`、`margin: EdgeInsets.zero`（间距由布局给）。
 - `FilledButtonTheme` / `OutlinedButtonTheme` / `TextButtonTheme`：最小高度 48/40、`radius 4`、文字 `type.label` 提到 14.5/600、`padding` 水平 16。
-- `BottomSheetTheme`：`shape` 顶部 12、`backgroundColor: surface`、`showDragHandle: true`（把手 28×2）、`elevation` 仅浮层层级。
+- `BottomSheetTheme`：`shape` 顶部 12、`backgroundColor: transparent`（由 `ZmoGlassSheet` 提供 90% tint + blur）、`showDragHandle: true`（把手 28×2）、`elevation: 0`（阴影由玻璃容器给 `0 8 22 @8%`）。
 - 全局 `MaterialTapTargetSize.padded`，`visualDensity: VisualDensity.standard`（手机不做 compact）。
 - 动效时长集中为 `ZmoMotion` 常量，并在 `MediaQuery.disableAnimations` 为真时统一置零（可用一个 `ZmoMotion.of(context)`）。
 
@@ -957,6 +1028,24 @@ abstract final class ZmoColors {
 ---
 
 ## 10. 变更记录
+
+### v2.2（2026-12-28）哑光底 + 局部玻璃
+
+| 项 | v2.1 | v2.2 |
+|---|---|---|
+| 材质 | 所有层实底，无 blur | 暖纸/暖黑底不变；仅 4 类层加玻璃：composer、引擎读数、抽屉右缘 14px、弹层；其余保持实底 |
+| Token | 无 | `glassTint / glassBorder / glassHighlight / glassBlur(22, 弱 12) / glassSaturate(1.12, 弱 1.04)`，明暗两套；alpha 分层 0.48–0.90 |
+| 输入条 | 实底、与屏幕上下分栏 | 改为覆盖在内容之上（`position:absolute` + `#screen` 预留 `--cmp-h`），滚动内容从下方经过时可见；滚动中 alpha .80→.66；输入框本体保持不透明；高度 18.4%（390）≤25% |
+| 读数 | 实底胶囊 | 小面积 tint .70 + blur 22，状态灯/文字实色 |
+| 抽屉 | 整体实底 + 1px 右线 | 本体仍实底，仅右侧 14px 玻璃边，不整屉玻璃 |
+| 弹层 | 实底 + 12/28 阴影 | 90% tint + blur 22 + 1px 高光边，阴影降到 `0 8 22 @8%` |
+| 控制 | 无 | 控制台「玻璃材质：标准/弱/关」；写入快照 `glass`；`?glass=off` 优先，便于评审 |
+| 退实底 | 无 | `@supports not (backdrop-filter)` 与 `prefers-reduced-transparency: reduce` 自动实底；reduced-motion 不影响静态玻璃 |
+| 自检 | 136 行 | 144 行（+8 条玻璃断言：4 层计数、背景哑光、composer 占比、输入对比、弱/关、参数与 ?glass=off 实底），5 视口 + 深色 + ?glass=off 全 PASS |
+
+**Flutter**：`ClipRRect` + `BackdropFilter(ImageFilter.blur(22))`，只用于这 4 类层；饱和度用 `ImageFilter.compose` 或 tint 近似；低端机默认弱档，减少透明度/不支持时退实底；单屏 ≤4 个 BackdropFilter、同屏 ≤2 个，详见 §2.8。
+**保留**：哑光底与点阵、琥珀信号、4/8/12 圆角、136 项行为断言、全部 `data-act`、快照键 `zmo.snapshot.demo.v6`。
+
 
 ### v2.1（2026-12-28）视觉收尾：去 sparkle / 引导页贴底 / 阴影与点阵减重
 
@@ -1089,5 +1178,6 @@ abstract final class ZmoColors {
 `design/zmo-design-baseline.html` —— 单文件、无外网依赖，包含：设计定位、tokens（明/暗）、字阶样张、间距与圆角、图标角色、组件库、8 个页面高保真稿（含关键变体）、验收清单。右上角可切换明暗主题查看两套 token 下的组件与页面。
 
 - [ ] 视觉 v2.0：单屏琥珀填充面积 ≤5%、999 胶囊只出现在头像/单选；白卡数 ≤2；关掉阴影仍能分层；数字/端口/token/行号/耗时统一等宽（见 `critique-visual.md` P0/P1）。
-- [ ] 视觉 v2.1：全文 `spark` / `✦` 计数为 0；引导页 390×844 内容末行到 CTA ≤80；`.jump` 阴影为 `0 4 12 @8%`；抽屉/弹层阴影为 `0 12 28 @10%`（深色 32%）+ 1px 描边；桌面点阵 L 差 ≤2%。
+- [ ] 视觉 v2.1：全文 `spark` / `✦` 计数为 0；引导页 390×844 内容末行到 CTA ≤80；`.jump` 阴影为 `0 4 12 @8%`；桌面点阵 L 差 ≤2%。
+- [ ] 玻璃 v2.2：玻璃层正好 4 类（composer / cap / drawer edge / sheet）；背景与正文无 `backdrop-filter`；composer ≤25% 屏高且输入正文 ≥4.5:1；标准/弱/关切换并持久化；`?glass=off` 全实底；`@supports not` 与 reduced-transparency 退实底。
 - [ ] 首页 390dp 主位占屏 24–30%（不为 51% 白卡）；错误态只有一个填充按钮且为语义色；空态为虚线块且动作唯一。
