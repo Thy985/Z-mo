@@ -31,7 +31,7 @@ enum SessionRunState {
   idle('已完成'),
   running('执行中'),
   pending('待确认'),
-  interrupted('上次运行中断'),
+  interrupted('已中断'),
   failed('上次执行失败');
 
   const SessionRunState(this.label);

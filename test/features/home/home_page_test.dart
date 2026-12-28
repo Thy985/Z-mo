@@ -136,6 +136,24 @@ void main() {
     expect(find.text('账号 · GLM-5.4'), findsOneWidget);
   });
 
+  testWidgets('首页最近任务：中断会话显示已中断而不是已完成', (WidgetTester tester) async {
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(EngineStatus.initial),
+      sessions: <SessionSummary>[
+        SessionSummary(
+          id: 'sess_interrupted',
+          title: '修个 bug',
+          updatedAt: DateTime.now().subtract(const Duration(minutes: 1)),
+          state: SessionRunState.interrupted,
+        ),
+      ],
+    );
+
+    expect(find.textContaining('已中断'), findsOneWidget);
+    expect(find.textContaining('已完成'), findsNothing);
+  });
+
   testWidgets('冷启动直接显示最近实际 BYOK 模型，不等重连', (WidgetTester tester) async {
     await pumpHome(
       tester,
@@ -183,6 +201,10 @@ void main() {
       createdAt: now,
       updatedAt: now,
       title: '真实回合',
+      blocks: <ChatBlock>[
+        ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '你好', createdAt: now),
+        ChatBlock(id: 'a', kind: ChatBlockKind.assistant, text: '你好', createdAt: now),
+      ],
       actualProviderId: 'byok-developer-amd-com-cn',
       actualModelId: 'Hy4.1-flash',
       requestedProviderId: 'account:zai-start-plan',

@@ -152,9 +152,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       final List<ChatSession> all = await _sessions.list();
       // 没有用户消息、没有内容的空会话（极早期强杀遗留）直接清掉，不算历史任务。
       for (final ChatSession session in all) {
-        if (session.firstUserText == null &&
-            session.blocks.isEmpty &&
-            !session.hasObservedModel) {
+        if (session.blocks.isEmpty) {
+          // 零消息会话（含旧版本遗留的「新会话」）无条件清掉，抽屉里不留空条目。
           await _sessions.delete(session.id);
         }
       }
@@ -171,6 +170,22 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (!_canSend) return;
     final String text = _draft.text.trim();
     final ChatSession session = _sessions.create();
+    final DateTime now = DateTime.now();
+    // 发送动作开始就把首条用户消息落盘：0.9s 内强杀也保留可恢复回合。
+    session.blocks.add(
+      ChatBlock(
+        id: 'local-user-${now.microsecondsSinceEpoch}',
+        kind: ChatBlockKind.user,
+        text: text,
+        status: ChatBlockStatus.complete,
+        createdAt: now,
+      ),
+    );
+    session.updateTitleFromFirstUser();
+    session.draft = '';
+    session.runState = SessionRunState.running;
+    session.updatedAt = now;
+    session.refreshPreview();
     await _sessions.save(session);
     if (!mounted) return;
     _draft.clear();
@@ -181,6 +196,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           repository: _sessions,
           engine: _engine,
           initialText: text,
+          initialMessagePersisted: true,
+          initialModel: _modelDisplay,
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
           onOpenModel: _openModel,
@@ -209,6 +226,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           session: session,
           repository: _sessions,
           engine: _engine,
+          initialModel: _modelDisplay,
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
           onOpenModel: _openModel,

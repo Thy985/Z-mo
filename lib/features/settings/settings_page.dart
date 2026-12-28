@@ -10,6 +10,7 @@ import '../../engine/engine_status_view.dart';
 import '../../engine/platform_engine_bridge.dart';
 import '../../ui/components/zmo_card.dart';
 import '../../ui/components/zmo_list_row.dart';
+import '../../ui/components/zmo_model_fallback.dart';
 import '../onboarding/device_check_channel.dart';
 import '../onboarding/device_check_page.dart';
 import '../selfcheck/selfcheck_page.dart';
@@ -60,12 +61,14 @@ class _SettingsPageState extends State<SettingsPage> {
   late String _modelSummary;
   String _accountMessage = '读取中…';
   late String? _modelFallbackNotice;
+  EffectiveModel _effective = const EffectiveModel();
   String? _workspacePath;
   @override
   void initState() {
     super.initState();
     _modelSummary = widget.initialModel?.chipLabel ?? '读取中…';
     _modelFallbackNotice = widget.initialModel?.fallbackNotice;
+    _effective = widget.initialModel ?? const EffectiveModel();
     _subscription = _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _status = status);
     });
@@ -105,6 +108,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     if (!mounted) return;
     setState(() {
+      _effective = model;
       _modelSummary = model.summary;
       _accountMessage = account;
       _modelFallbackNotice = model.fallbackNotice;
@@ -133,6 +137,8 @@ class _SettingsPageState extends State<SettingsPage> {
           engineBridge: widget.engineBridge,
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
+          sessionRepository: widget.sessionRepository ?? LocalSessionRepository(),
+          initialModel: _effective,
         ),
       ),
     );
@@ -229,45 +235,13 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           if (_modelFallbackNotice != null) ...<Widget>[
             const SizedBox(height: 8),
-            Container(
+            ZmoModelFallbackNotice(
               key: const Key('settings-model-fallback'),
-              padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
-              decoration: BoxDecoration(
-                color: tokens.warningSoft,
-                borderRadius: BorderRadius.circular(tokens.radiusSm),
-              ),
-              child: Row(
-                children: <Widget>[
-                  Icon(Icons.info_outline, size: 15, color: tokens.warning),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      _modelFallbackNotice!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: ZmoType.caption.copyWith(color: tokens.textSecondary),
-                    ),
-                  ),
-                  TextButton(
-                    key: const Key('settings-model-switch'),
-                    onPressed: _openModels,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    child: const Text('切换模型'),
-                  ),
-                  TextButton(
-                    key: const Key('settings-relogin'),
-                    onPressed: _openModels,
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    child: const Text('重新登录'),
-                  ),
-                ],
-              ),
+              text: _modelFallbackNotice!,
+              onSwitch: _openModels,
+              onRelogin: _openModels,
+              switchKey: const Key('settings-model-switch'),
+              reloginKey: const Key('settings-relogin'),
             ),
           ],
           const SizedBox(height: 20),

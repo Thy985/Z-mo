@@ -5,6 +5,7 @@ import '../../core/theme/zmo_type.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../ui/components/zmo_composer.dart';
+import '../../ui/components/zmo_model_fallback.dart';
 import '../../ui/components/zmo_state_view.dart';
 import '../session/session_summary.dart';
 
@@ -107,12 +108,14 @@ class HomePage extends StatelessWidget {
         ),
         if (modelFallbackNotice != null) ...<Widget>[
           const SizedBox(height: 8),
-          _ModelFallbackNotice(
+          ZmoModelFallbackNotice(
+            key: const Key('home-model-fallback'),
             text: modelFallbackNotice!,
-            onOpenModel: onOpenModel,
+            onSwitch: onOpenModel,
             onRelogin: onRelogin,
-          ),
-        ],
+            switchKey: const Key('home-model-switch'),
+            reloginKey: const Key('home-model-relogin'),
+          ),        ],
         SizedBox(height: tokens.homeGap),
         Row(
           children: <Widget>[
@@ -325,65 +328,6 @@ class _WorkbenchHeader extends StatelessWidget {
           ),
         );
       },
-    );
-  }
-}
-
-/// 账号未生效（回退 BYOK）提示：说明真实生效模型，并给出切换/重新登录入口。
-class _ModelFallbackNotice extends StatelessWidget {
-  const _ModelFallbackNotice({
-    required this.text,
-    required this.onOpenModel,
-    this.onRelogin,
-  });
-
-  final String text;
-  final VoidCallback onOpenModel;
-  final VoidCallback? onRelogin;
-
-  @override
-  Widget build(BuildContext context) {
-    final ZmoTokens tokens = ZmoTokens.of(context);
-    return Container(
-      key: const Key('home-model-fallback'),
-      padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
-      decoration: BoxDecoration(
-        color: tokens.warningSoft,
-        borderRadius: BorderRadius.circular(tokens.radiusSm),
-      ),
-      child: Row(
-        children: <Widget>[
-          Icon(Icons.info_outline, size: 15, color: tokens.warning),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              text,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: ZmoType.caption.copyWith(color: tokens.textSecondary),
-            ),
-          ),
-          TextButton(
-            key: const Key('home-model-switch'),
-            onPressed: onOpenModel,
-            style: TextButton.styleFrom(
-              minimumSize: const Size(0, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-            ),
-            child: const Text('切换模型'),
-          ),
-          if (onRelogin != null)
-            TextButton(
-              key: const Key('home-model-relogin'),
-              onPressed: onRelogin,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 32),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              child: const Text('重新登录'),
-            ),
-        ],
-      ),
     );
   }
 }

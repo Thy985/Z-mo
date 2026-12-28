@@ -511,8 +511,26 @@ void main() {
     );
     await resumed.initialize();
     expect(resumed.canRetry, isTrue);
+    // 首页摘要读同一状态源：中断而不是已完成。
+    expect((await reopened.recent()).single.state, SessionRunState.interrupted);
     await resumed.retry();
     expect(factory.transport.sent, <String>['修个 bug']);
+
+    // 继续后回答追加，用户消息仍 1 条。
+    factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.appended', 'row': userRow(9, '修个 bug')},
+      <String, Object?>{'op': 'row.appended', 'row': assistantRow(10, '已修好')},
+    ]);
+    expect(
+      resumed.session.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.user).length,
+      1,
+    );
+    expect(
+      resumed.session.blocks
+          .firstWhere((ChatBlock block) => block.kind == ChatBlockKind.assistant)
+          .text,
+      '已修好',
+    );
     resumed.dispose();
     controller.dispose();
   });

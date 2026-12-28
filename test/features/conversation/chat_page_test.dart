@@ -11,6 +11,7 @@ import 'package:zcode_mobile/features/session/session_store.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
 import 'package:zcode_mobile/features/settings/auth_channel.dart';
 import 'package:zcode_mobile/features/settings/byok_channel.dart';
+import 'package:zcode_mobile/features/settings/effective_model.dart';
 
 import '../../support/chat_fakes.dart';
 import '../../support/fakes.dart';
@@ -24,6 +25,10 @@ _pumpChat(
   void Function(ChatSession session)? prepare,
   ByokChannel? byokChannel,
   AuthBackend? authBackend,
+  EffectiveModel? initialModel,
+  String? initialText,
+  bool initialMessagePersisted = false,
+  bool settle = true,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -50,10 +55,13 @@ _pumpChat(
         transportFactory: factory,
         byokChannel: byokChannel,
         authBackend: authBackend,
+        initialModel: initialModel,
+        initialText: initialText,
+        initialMessagePersisted: initialMessagePersisted,
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (settle) await tester.pumpAndSettle();
   return (factory: factory, repository: repository, session: session);
 }
 
@@ -179,6 +187,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(result.factory.transport.resolved, <String>['int-1:once-1']);
     expect(find.textContaining('已处理：允许一次'), findsOneWidget);
+  });
+
+  testWidgets('发送即落盘的首条用户消息只显示一次，连接后发出', (WidgetTester tester) async {
+    final result = await _pumpChat(
+      tester,
+      initialText: '修个 bug',
+      initialMessagePersisted: true,
+      prepare: (ChatSession session) {
+        session.blocks.add(
+          ChatBlock(
+            id: 'local-user-1',
+            kind: ChatBlockKind.user,
+            text: '修个 bug',
+            status: ChatBlockStatus.complete,
+            createdAt: DateTime.now(),
+          ),
+        );
+        session.runState = SessionRunState.running;
+      },
+    );
+
+    expect(result.factory.transport.sent, <String>['修个 bug']);
+    expect(
+      result.session.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.user).length,
+      1,
+    );
+  });
+
+  testWidgets('新会话首帧就显示全局 BYOK，不闪账号默认模型', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      initialModel: const EffectiveModel(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        source: ModelSource.byok,
+        observed: true,
+        byokConfigured: true,
+        fallback: true,
+      ),
+      settle: false,
+    );
+
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('账号 · GLM-5.4'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
   });
 
   testWidgets('旧中断会话直接显示继续，不依赖停止状态', (WidgetTester tester) async {

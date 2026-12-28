@@ -23,6 +23,7 @@ class ChatController extends ChangeNotifier {
     required this.session,
     ChatTransportFactory? transportFactory,
     this.initialText,
+    this.initialMessagePersisted = false,
     this.stopTimeout = const Duration(seconds: 3),
   }) : _factory = transportFactory ?? const L2ChatTransportFactory();
 
@@ -31,6 +32,9 @@ class ChatController extends ChangeNotifier {
   final ChatSession session;
   final ChatTransportFactory _factory;
   final String? initialText;
+
+  /// 首条用户消息已由调用方先行落盘（发送即创建可恢复回合），这里只发不重复加气泡。
+  final bool initialMessagePersisted;
 
   /// 手动停止后等引擎终态帧的上限；超时立即回落中断，避免「正在停止」永久卡住。
   final Duration stopTimeout;
@@ -157,8 +161,12 @@ class ChatController extends ChangeNotifier {
       _clearTransportNotice();
       _notify();
       final String? text = initialText?.trim();
-      if (text != null && text.isNotEmpty && session.blocks.isEmpty && !sending) {
-        await sendText(text);
+      if (text != null && text.isNotEmpty && !sending && !_awaitingTurn) {
+        if (initialMessagePersisted) {
+          await _submit(text, addOptimistic: false, restartPersisted: true);
+        } else if (session.blocks.isEmpty) {
+          await sendText(text);
+        }
       }
     } on Object catch (failure) {
       connection = ChatConnectionState.failed;
@@ -197,7 +205,11 @@ class ChatController extends ChangeNotifier {
 
   Future<void> sendText(String raw) => _submit(raw.trim(), addOptimistic: true);
 
-  Future<void> _submit(String text, {required bool addOptimistic}) async {
+  Future<void> _submit(
+    String text, {
+    required bool addOptimistic,
+    bool restartPersisted = false,
+  }) async {
     if (text.isEmpty) return;
     if (engine.status.state != EngineState.ready) {
       error = '引擎未就绪，无法发送';
@@ -209,7 +221,7 @@ class ChatController extends ChangeNotifier {
       _notify();
       return;
     }
-    if (sending || _awaitingTurn || session.runState == SessionRunState.running) {
+    if (sending || _awaitingTurn || (!restartPersisted && session.runState == SessionRunState.running)) {
       return;
     }
     final DateTime now = DateTime.now();

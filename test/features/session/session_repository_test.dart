@@ -111,6 +111,9 @@ void main() {
       ..actualModelId = 'Hy4.1-flash'
       ..requestedProviderId = 'account:zai-start-plan'
       ..requestedModelId = 'GLM-5.4';
+    session.blocks.add(
+      ChatBlock(id: 'u1', kind: ChatBlockKind.user, text: '你好', status: ChatBlockStatus.complete),
+    );
     await repository.save(session);
 
     final LocalSessionRepository reopened = LocalSessionRepository(store: store);
@@ -126,6 +129,29 @@ void main() {
     final LocalSessionRepository repository = LocalSessionRepository(store: store);
     final ChatSession empty = repository.create();
     await repository.save(empty);
+
+    final LocalSessionRepository reopened = LocalSessionRepository(store: store);
+    expect(await reopened.list(), isEmpty);
+    expect(await reopened.recent(), isEmpty);
+  });
+
+  test('旧版本遗留的零消息会话迁移时无条件清掉', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    final DateTime now = DateTime.now();
+    await store.write(
+      jsonEncode(<String, Object?>{
+        'version': 1,
+        'sessions': <Object?>[
+          <String, Object?>{
+            'id': 'legacy-empty',
+            'title': '新会话',
+            'createdAt': now.millisecondsSinceEpoch,
+            'updatedAt': now.millisecondsSinceEpoch,
+            'blocks': <Object?>[],
+          },
+        ],
+      }),
+    );
 
     final LocalSessionRepository reopened = LocalSessionRepository(store: store);
     expect(await reopened.list(), isEmpty);

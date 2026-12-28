@@ -114,5 +114,13 @@ void main() {
     expect(find.byKey(const Key('settings-model-switch')), findsOneWidget);
     expect(find.byKey(const Key('settings-relogin')), findsOneWidget);
     expect(find.textContaining('账号 · GLM-5.4'), findsNothing);
+
+    // 从设置进入模型页：必须继承全局 effective model，不能又变回账号 GLM。
+    await tester.tap(find.byKey(const Key('settings-model-switch')));
+    await tester.pumpAndSettle();
+    expect(find.text('模型配置：BYOK 生效'), findsOneWidget);
+    expect(find.text('当前使用：BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('当前使用：账号 · GLM-5.4'), findsNothing);
+    expect(find.byKey(const Key('model-fallback')), findsOneWidget);
   });
 }

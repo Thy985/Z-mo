@@ -229,11 +229,8 @@ class LocalSessionRepository implements SessionRepository {
           _lastModel = LastModelRecord.fromMap(Map<Object?, Object?>.from(rawLast));
         }
       }
-      // 没有用户消息、没有任何内容的空会话不留在首页/抽屉里。
-      _sessions.removeWhere(
-        (ChatSession session) =>
-            session.firstUserText == null && session.blocks.isEmpty && !session.hasObservedModel,
-      );
+      // 零消息会话（含旧版本遗留的「新会话」）迁移时无条件清理，抽屉不留空条目。
+      _sessions.removeWhere((ChatSession session) => session.blocks.isEmpty);
     } on Object {
       // 损坏/旧格式不阻塞启动，按无会话处理，下一轮保存覆盖为新格式。
       _sessions.clear();

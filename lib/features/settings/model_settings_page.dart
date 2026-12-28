@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/zmo_tokens.dart';
+import '../../ui/components/zmo_model_fallback.dart';
 
 import '../../engine/engine_bridge.dart';
 import '../../engine/platform_engine_bridge.dart';
@@ -472,10 +473,13 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
             _StatusCard(status: _status, engine: _engineStatus, effective: _effective),
             if (_effective.fallbackNotice != null) ...<Widget>[
               const SizedBox(height: 12),
-              _ModelFallbackCard(
+              ZmoModelFallbackNotice(
+                key: const Key('model-fallback'),
                 text: _effective.fallbackNotice!,
                 onSwitch: _scrollToModels,
                 onRelogin: _account?.login,
+                switchKey: const Key('model-switch'),
+                reloginKey: const Key('model-relogin'),
               ),
             ],
             const SizedBox(height: 20),
@@ -806,54 +810,6 @@ class _StatusCard extends StatelessWidget {
             ],
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// 账号未生效（回退 BYOK）提示：本页给出切换模型与重新登录入口。
-class _ModelFallbackCard extends StatelessWidget {
-  const _ModelFallbackCard({
-    required this.text,
-    required this.onSwitch,
-    this.onRelogin,
-  });
-
-  final String text;
-  final VoidCallback onSwitch;
-  final VoidCallback? onRelogin;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return Container(
-      key: const Key('model-fallback'),
-      padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
-      decoration: BoxDecoration(
-        color: ZmoTokens.of(context).warningSoft,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(text, style: theme.textTheme.bodySmall),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: <Widget>[
-              TextButton(
-                key: const Key('model-switch'),
-                onPressed: onSwitch,
-                child: const Text('切换模型'),
-              ),
-              if (onRelogin != null)
-                TextButton(
-                  key: const Key('model-relogin'),
-                  onPressed: onRelogin,
-                  child: const Text('重新登录'),
-                ),
-            ],
-          ),
-        ],
       ),
     );
   }
