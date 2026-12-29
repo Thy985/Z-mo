@@ -144,7 +144,10 @@ class AccountEntitlementTest {
             credentialError = "",
         )
         assertEquals(AccountEntitlement.Status.UNKNOWN, noAccount.status)
-        assertEquals("account_provider_missing", noAccount.reason)
+        assertEquals(
+            "account_provider_missing:account:zai-start-plan",
+            noAccount.reason,
+        )
     }
 
     @Test
@@ -281,5 +284,136 @@ class AccountEntitlementTest {
 
         assertEquals(AccountEntitlement.Status.UNKNOWN, facts.status)
         assertEquals("oauth_provider_inactive", facts.reason)
+    }
+
+    @Test
+    fun `account zai-individual-coding-plan 且 entitled=false：no_plan`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = """{"providers":[{
+                "id":"account:zai-individual-coding-plan",
+                "enabled":true,
+                "access":{"type":"zhipu-account","family":"zai","mode":"individual-coding-plan","entitled":false}
+            }]}""",
+            providerConfigJson = config("account:zai-individual-coding-plan"),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.NO_PLAN, facts.status)
+        assertEquals("access_not_entitled", facts.reason)
+        assertEquals("account:zai-individual-coding-plan", facts.providerId)
+    }
+
+    @Test
+    fun `account zai-start-plan 且 coding_plan_not_entitled：no_plan`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = providers(
+                accountRule(providerId = "account:zai-start-plan", enabled = false, reason = "coding_plan_not_entitled"),
+            ),
+            providerConfigJson = config("account:zai-start-plan"),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.NO_PLAN, facts.status)
+        assertEquals("coding_plan_not_entitled", facts.reason)
+    }
+
+    @Test
+    fun `provider id 为 map key 时也能命中权益`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = """{
+                "account:zai-individual-coding-plan":{
+                    "enabled":true,
+                    "access":{"type":"zhipu-account","entitled":false}
+                }
+            }""",
+            providerConfigJson = config("account:zai-individual-coding-plan"),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.NO_PLAN, facts.status)
+        assertEquals("access_not_entitled", facts.reason)
+        assertEquals("account:zai-individual-coding-plan", facts.providerId)
+    }
+
+    @Test
+    fun `去掉 account 前缀的 zai-individual-coding-plan 规则同样命中`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = """{"providers":[{
+                "id":"zai-individual-coding-plan",
+                "enabled":true,
+                "access":{"type":"zhipu-account","entitled":false}
+            }]}""",
+            providerConfigJson = config("account:zai-individual-coding-plan"),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.NO_PLAN, facts.status)
+    }
+
+    @Test
+    fun `老内置 id builtin zai-coding-plan 归一后命中 individual 计划`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = providers(
+                accountRule(providerId = "builtin:zai-coding-plan", enabled = true),
+            ),
+            providerConfigJson = config("account:zai-individual-coding-plan"),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.ACTIVE, facts.status)
+        assertEquals("builtin:zai-coding-plan", facts.providerId)
+    }
+
+    @Test
+    fun `默认账号 Provider 没有对应规则：unknown 且原因带 id，不拿别的套餐顶替`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = providers(
+                accountRule(providerId = "account:zai-start-plan", enabled = true),
+            ),
+            providerConfigJson = config("account:zai-individual-coding-plan"),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.UNKNOWN, facts.status)
+        assertEquals(
+            "account_provider_rule_missing:account:zai-individual-coding-plan",
+            facts.reason,
+        )
+        assertEquals("account:zai-individual-coding-plan", facts.providerId)
+    }
+
+    @Test
+    fun `provider_config 的 providerRules 为 map 时也能读到嵌套 config`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = null,
+            providerConfigJson = """{
+                "config":{
+                    "defaultModelSelection":{
+                        "providerId":"account:zai-individual-coding-plan",
+                        "modelId":"GLM-5.4"
+                    },
+                    "providerConfigRules":{
+                        "providerRules":{
+                            "account:zai-individual-coding-plan":{
+                                "config":{
+                                    "enabled":true,
+                                    "access":{"type":"zhipu-account","entitled":true}
+                                }
+                            }
+                        }
+                    }
+                }
+            }""",
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.ACTIVE, facts.status)
     }
 }
