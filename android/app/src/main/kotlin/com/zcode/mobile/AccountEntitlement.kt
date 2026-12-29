@@ -1,9 +1,12 @@
 package com.zcode.mobile
 
-import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
 
 /**
  * 账号权益事实：只离线读官方落盘文件，不请求任何网络端点。
@@ -30,8 +33,27 @@ internal object AccountEntitlement {
         ACTIVE("active"),
         NO_PLAN("no_plan"),
         UNKNOWN("unknown"),
-        AUTH_FAILED("auth_failed"),
+        AUTH_FAILED("auth_failed");
+
+        companion object {
+            fun fromWire(value: String?): Status? = when (value?.trim()?.lowercase()) {
+                "active" -> ACTIVE
+                "no_plan" -> NO_PLAN
+                "auth_failed" -> AUTH_FAILED
+                "unknown" -> UNKNOWN
+                else -> null
+            }
+        }
     }
+
+    data class HttpResult(val statusCode: Int, val body: String?)
+
+    /** 便于 JVM 单测注入 fake HTTP；实现只允许 HTTPS。 */
+    fun interface HttpGetter {
+        fun get(url: String, headers: Map<String, String>, timeoutMs: Int): HttpResult
+    }
+
+    data class NetworkResult(val status: Status, val reason: String)
 
     data class Facts(
         val status: Status,
@@ -40,8 +62,6 @@ internal object AccountEntitlement {
     )
 
     private data class ProviderRule(val key: String?, val json: JSONObject)
-
-    private const val TAG = "ZmoAuth"
 
     private const val NO_PLAN_REASON = "coding_plan_not_entitled"
 
@@ -152,125 +172,131 @@ internal object AccountEntitlement {
     }
 
     /**
-     * 只读诊断入口：行为与 [resolve] 完全一致，仅额外把候选文件与规则判定写到 logcat。
-     * 所有日志都是 best-effort，任何解析/打印异常都不影响返回结果。
+     * 官方个人订阅接口：`GET /api/biz/subscription/list`。
+     * - Z.AI：`https://api.z.ai/api/biz/subscription/list`
+     * - BigModel：`https://bigmodel.cn/api/biz/subscription/list`
+     *
+     * `Authorization` 直接放登录凭据里的业务 token，官方明确要求不要加 `Bearer`。
+     * 只允许 HTTPS；超时由调用方传 8s；不做重试。
      */
-    fun diagnose(
-        modelProvidersFile: File?,
-        providerConfigFile: File?,
-        modelProvidersJson: String?,
-        providerConfigJson: String?,
-        credentialsPresent: Boolean,
-        credentialError: String,
-    ): Facts {
-        val facts = resolve(
-            modelProvidersJson = modelProvidersJson,
-            providerConfigJson = providerConfigJson,
-            credentialsPresent = credentialsPresent,
-            credentialError = credentialError,
-        )
-        runCatching {
-            logDiagnostics(
-                modelProvidersFile = modelProvidersFile,
-                providerConfigFile = providerConfigFile,
-                modelProvidersJson = modelProvidersJson,
-                providerConfigJson = providerConfigJson,
-                credentialsPresent = credentialsPresent,
-                facts = facts,
+    fun fetchSubscription(
+        family: String,
+        authorization: String,
+        defaultProviderId: String?,
+        http: HttpGetter = UrlConnectionHttpGetter,
+        timeoutMs: Int = 8_000,
+    ): NetworkResult {
+        if (authorization.isBlank()) return NetworkResult(Status.UNKNOWN, "credentials_missing")
+        val url = when (family) {
+            "zai" -> "https://api.z.ai/api/biz/subscription/list"
+            "bigmodel" -> "https://bigmodel.cn/api/biz/subscription/list"
+            else -> return NetworkResult(Status.UNKNOWN, "unsupported_family_$family")
+        }
+        val response = try {
+            http.get(
+                url,
+                mapOf(
+                    "Authorization" to authorization,
+                    "Accept" to "application/json",
+                ),
+                timeoutMs,
             )
+        } catch (_: SocketTimeoutException) {
+            return NetworkResult(Status.UNKNOWN, "network_timeout")
+        } catch (_: IOException) {
+            return NetworkResult(Status.UNKNOWN, "network_error")
+        } catch (_: Exception) {
+            return NetworkResult(Status.UNKNOWN, "network_error")
         }
-        return facts
+        if (response.statusCode == 401 || response.statusCode == 403) {
+            return NetworkResult(Status.AUTH_FAILED, "http_${response.statusCode}")
+        }
+        if (response.statusCode !in 200..299) {
+            return NetworkResult(Status.UNKNOWN, "http_${response.statusCode}")
+        }
+        return parseSubscription(response.body, defaultProviderId)
     }
 
-    private fun logDiagnostics(
-        modelProvidersFile: File?,
-        providerConfigFile: File?,
-        modelProvidersJson: String?,
-        providerConfigJson: String?,
-        credentialsPresent: Boolean,
-        facts: Facts,
-    ) {
-        Log.i(TAG, "[entitlement] credentialsPresent=$credentialsPresent")
-        logCandidate("model-providers.json", modelProvidersFile, modelProvidersJson)
-        logCandidate("provider_config.json", providerConfigFile, providerConfigJson)
-        Log.i(TAG, "[entitlement] defaultProviderId=${defaultProviderId(providerConfigJson) ?: "-"}")
-        logRules("model-providers.json", providerRules(modelProvidersJson))
-        logRules("provider_config.json", providerRules(providerConfigJson))
-        Log.i(
-            TAG,
-            "[entitlement] selectedProviderId=${facts.providerId ?: "-"} " +
-                "planStatus=${facts.status.wire} reason=${facts.reason.ifEmpty { "-" }}",
-        )
-    }
-
-    private fun logCandidate(label: String, file: File?, json: String?) {
-        val exists = file?.isFile == true
-        val size = if (exists) runCatching { file.length() }.getOrDefault(-1L) else -1L
-        Log.i(
-            TAG,
-            "[entitlement] candidate=$label path=${file?.absolutePath ?: "-"} " +
-                "exists=$exists sizeBytes=$size readable=${json != null}",
-        )
-        if (json.isNullOrBlank()) {
-            Log.i(TAG, "[entitlement] source=$label shape=missing rules=0")
-            return
-        }
-        val text = json.trim()
-        val shape = when {
-            text.startsWith("[") -> "array"
-            text.startsWith("{") -> "object"
-            else -> "invalid"
-        }
-        val detail = if (shape == "object") {
-            val root = runCatching { JSONObject(text) }.getOrNull()
-            if (root == null) {
-                "parseError=JSONObject"
-            } else {
-                "topKeys=${keysOf(root)}"
-            }
-        } else if (shape == "array") {
-            val array = runCatching { JSONArray(text) }.getOrNull()
-            if (array == null) {
-                "parseError=JSONArray"
-            } else {
-                "length=${array.length()} firstKeys=${array.optJSONObject(0)?.let(::keysOf) ?: "[]"}"
-            }
+    private fun parseSubscription(body: String?, defaultProviderId: String?): NetworkResult {
+        val text = body?.trim().orEmpty()
+        if (text.isEmpty()) return NetworkResult(Status.UNKNOWN, "empty_body")
+        val root = runCatching { JSONObject(text) }.getOrNull()
+            ?: return NetworkResult(Status.UNKNOWN, "invalid_json")
+        val code = if (root.has("code") && !root.isNull("code")) {
+            root.optInt("code", -1)
         } else {
-            "parseError=not_json"
+            null
         }
-        Log.i(TAG, "[entitlement] source=$label shape=$shape $detail")
-    }
-
-    private fun keysOf(json: JSONObject): String {
-        val keys = json.keys()
-        val values = mutableListOf<String>()
-        while (keys.hasNext() && values.size < 20) values += keys.next()
-        val suffix = if (keys.hasNext()) ",..." else ""
-        return values.joinToString(prefix = "[", postfix = "$suffix]")
-    }
-
-    private fun logRules(label: String, rules: List<ProviderRule>?) {
-        if (rules == null) {
-            Log.i(TAG, "[entitlement] source=$label parsedRules=0")
-            return
+        val success = if (root.has("success") && !root.isNull("success")) {
+            root.optBoolean("success", true)
+        } else {
+            true
         }
-        Log.i(TAG, "[entitlement] source=$label parsedRules=${rules.size}")
-        rules.forEachIndexed { index, rule ->
-            val access = access(rule)
-            val config = providerConfig(rule)
-            val type = access?.optString("type")?.trim().orEmpty().ifEmpty { "-" }
-            val enabled = nullableBoolean(config, "enabled")?.toString() ?: "missing"
-            val reason = config.optString("systemDisabledReason").trim().ifEmpty { "-" }
-            val entitled = nullableBoolean(access, "entitled")?.toString() ?: "missing"
-            val (account, why) = accountDecision(rule)
-            Log.i(
-                TAG,
-                "[entitlement] rule[$label][$index] id=${providerId(rule) ?: "-"} " +
-                    "access.type=$type config.enabled=$enabled " +
-                    "config.systemDisabledReason=$reason access.entitled=$entitled " +
-                    "accountProvider=$account why=$why",
+        if (!success || (code != null && code != 0 && code != 200)) {
+            if (code == 401 || code == 403) {
+                return NetworkResult(Status.AUTH_FAILED, "business_$code")
+            }
+            return NetworkResult(
+                Status.UNKNOWN,
+                if (code == null) "business_failed" else "business_$code",
             )
         }
+        when (root.optString("unavailableReason").trim().lowercase()) {
+            "no_plan" -> return NetworkResult(Status.NO_PLAN, "unavailable_no_plan")
+            "not_authenticated" -> return NetworkResult(Status.AUTH_FAILED, "not_authenticated")
+            "unavailable" -> return NetworkResult(Status.UNKNOWN, "unavailable")
+        }
+        when (root.optString("planStatus").trim().lowercase()) {
+            "coding_plan", "start_plan" ->
+                return NetworkResult(Status.ACTIVE, "plan_status_coding_plan")
+            "no_plan" -> return NetworkResult(Status.NO_PLAN, "plan_status_no_plan")
+            "unknown" -> return NetworkResult(Status.UNKNOWN, "plan_status_unknown")
+        }
+        val data = root.optJSONArray("data")
+            ?: return NetworkResult(Status.UNKNOWN, "data_missing")
+        var sawPlanProduct = false
+        var malformedPlan = false
+        for (index in 0 until data.length()) {
+            val item = data.optJSONObject(index) ?: continue
+            val name = buildString {
+                append(item.optString("productId").trim())
+                append(' ')
+                append(item.optString("productName").trim())
+            }.lowercase()
+            // 官方个人订阅同时承载 Coding Plan / Start Plan，两者都算账号套餐。
+            if (!name.contains("coding") && !name.contains("start")) continue
+            sawPlanProduct = true
+            val status = item.optString("status").trim().uppercase()
+            val inCurrentPeriod = if (
+                item.has("inCurrentPeriod") && !item.isNull("inCurrentPeriod")
+            ) {
+                item.optBoolean("inCurrentPeriod", false)
+            } else {
+                null
+            }
+            if (status.isEmpty() || inCurrentPeriod == null) {
+                malformedPlan = true
+                continue
+            }
+            if (status == "VALID" && inCurrentPeriod) {
+                return NetworkResult(Status.ACTIVE, "coding_plan")
+            }
+        }
+        if (malformedPlan) return NetworkResult(Status.UNKNOWN, "subscription_malformed")
+        val noPlanSupported = supportsNoPlan(defaultProviderId)
+        return if (sawPlanProduct || noPlanSupported) {
+            NetworkResult(Status.NO_PLAN, "subscription_not_active")
+        } else {
+            // 默认是 Start Plan 时，subscription/list 不能证明无权益。
+            NetworkResult(Status.UNKNOWN, "start_plan_unverified")
+        }
+    }
+
+    private fun supportsNoPlan(defaultProviderId: String?): Boolean {
+        if (defaultProviderId.isNullOrBlank()) return true
+        val canonical = canonicalProviderId(defaultProviderId) ?: return true
+        if (canonical.startsWith("byok-")) return true
+        return canonical.contains("coding-plan")
     }
 
     /** 兼容官方可能出现的几种容器形态，始终只取 provider 规则列表。 */
@@ -460,5 +486,48 @@ internal object AccountEntitlement {
             lower.contains("unauthorized") ||
             lower.contains("token_expired") ||
             lower.contains("token_invalid")
+    }
+}
+
+/** 默认 HTTPS GET；不跟随跨域跳转，避免 Authorization 被带到非官方地址。 */
+internal object UrlConnectionHttpGetter : AccountEntitlement.HttpGetter {
+    private const val MAX_BODY_CHARS = 1_000_000
+
+    override fun get(
+        url: String,
+        headers: Map<String, String>,
+        timeoutMs: Int,
+    ): AccountEntitlement.HttpResult {
+        require(url.startsWith("https://")) { "only https is allowed" }
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
+            useCaches = false
+            instanceFollowRedirects = false
+            setRequestProperty("Accept", "application/json")
+            headers.forEach { (key, value) -> setRequestProperty(key, value) }
+        }
+        return try {
+            val code = connection.responseCode
+            val stream: InputStream? = if (code in 200..299) {
+                connection.inputStream
+            } else {
+                connection.errorStream
+            }
+            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                val buffer = CharArray(8_192)
+                val builder = StringBuilder()
+                while (builder.length < MAX_BODY_CHARS) {
+                    val read = reader.read(buffer)
+                    if (read <= 0) break
+                    builder.append(buffer, 0, read)
+                }
+                builder.toString()
+            }
+            AccountEntitlement.HttpResult(code, body)
+        } finally {
+            connection.disconnect()
+        }
     }
 }

@@ -136,4 +136,69 @@ class AccountProfileTest {
         assertFalse(AccountProfile.providerSelection(null).accountActive)
         assertFalse(AccountProfile.providerSelection("{broken").accountActive)
     }
+
+    @Test
+    fun `accessToken：按 active provider 读取业务 token`() {
+        val raw = """
+            {"oauth:active_provider":"zai","oauth:zai:access_token":"zai-business-token"}
+        """.trimIndent()
+
+        val result = AccountProfile.accessToken(raw, null)
+
+        assertEquals("", result.error)
+        assertEquals("zai", result.token?.family)
+        assertEquals("zai-business-token", result.token?.value())
+    }
+
+    @Test
+    fun `accessToken：加密 token 按 credential-secret 解密`() {
+        val token = "zai-business-token-encrypted"
+        val raw = org.json.JSONObject()
+            .put("oauth:active_provider", "zai")
+            .put("oauth:zai:access_token", encrypt(token, secret))
+            .toString()
+
+        val result = AccountProfile.accessToken(raw, secret)
+
+        assertEquals("", result.error)
+        assertEquals(token, result.token?.value())
+    }
+
+    @Test
+    fun `accessToken：zai_cn 没有已核实端点，不返回 token`() {
+        val raw = """
+            {"oauth:active_provider":"zai_cn","oauth:zai_cn:access_token":"cn-token"}
+        """.trimIndent()
+
+        val result = AccountProfile.accessToken(raw, null)
+
+        assertNull(result.token)
+        assertEquals("", result.error)
+    }
+
+    @Test
+    fun `accessToken：active provider 缺失且两家 token 都在时不猜渠道`() {
+        val raw = """
+            {"oauth:zai:access_token":"zai-token","oauth:bigmodel:access_token":"bm-token"}
+        """.trimIndent()
+
+        val result = AccountProfile.accessToken(raw, null)
+
+        assertNull(result.token)
+        assertTrue(result.error.contains("无法确定"))
+    }
+
+    @Test
+    fun `accessToken：解密失败只回错误，不回显 token`() {
+        val raw = org.json.JSONObject()
+            .put("oauth:active_provider", "zai")
+            .put("oauth:zai:access_token", encrypt("secret-token", secret))
+            .toString()
+
+        val result = AccountProfile.accessToken(raw, "wrong-secret-wrong-secret-wrong-secret")
+
+        assertNull(result.token)
+        assertTrue(result.error.contains("凭据解析失败"))
+        assertFalse(result.error.contains("secret-token"))
+    }
 }

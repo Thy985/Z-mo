@@ -45,10 +45,38 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
     /** 登录流程代次：事件只对当前代次生效，旧进程的终态不能污染新流程。 */
     @Volatile private var flowId = 0
 
+    /** 账号权益：离线快速路径 + 官方订阅查询；网络只在后台线程执行。 */
+    private val planCoordinator: PlanEntitlementCoordinator by lazy {
+        PlanEntitlementCoordinator(
+            cache = PlanEntitlementCache(
+                File(context.filesDir, "zmo-plan-entitlement-cache.json"),
+            ),
+            fetcher = { token ->
+                val personalJson = providerConfigFile()
+                    .takeIf { it.isFile }
+                    ?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+                val providerId = runCatching {
+                    AccountProfile.providerSelection(personalJson).providerId
+                }.getOrNull()
+                AccountEntitlement.fetchSubscription(
+                    family = token.family,
+                    authorization = token.value(),
+                    defaultProviderId = providerId,
+                )
+            },
+            onChanged = { emitState() },
+        )
+    }
+
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "start" -> start(result)
-            "status" -> result.success(status())
+            "status" -> result.success(status(force = call.argument<Boolean>("force") == true))
+            "refreshPlan" -> {
+                // 显式刷新：立即返回旧值，网络结果通过 authEvent 推送。
+                worker.execute { status(force = true) }
+                result.success(true)
+            }
             "cancel" -> {
                 cancel()
                 result.success(true)
@@ -144,6 +172,8 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
         }
         if (ok) {
             lastMessage = "登录成功"
+            // 登录成功强制刷新权益；网络结果完成后通过 authEvent 推送。
+            worker.execute { status(force = true) }
         } else if (cancelled) {
             lastMessage = "已取消登录"
         } else if (timedOut) {
@@ -214,45 +244,61 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
         return if (detail.isNullOrBlank()) "登录超时（timeout）" else "登录超时（timeout）：$detail"
     }
 
-    private fun status(): Map<String, Any?> {
+    private fun status(force: Boolean = false): Map<String, Any?> {
         val credentials = credentialsFile()
-        val identity = if (credentials.isFile) {
-            runCatching {
-                AccountProfile.identity(credentials.readText(), credentialSecret())
+        val credentialsText = if (credentials.isFile) {
+            runCatching { credentials.readText(Charsets.UTF_8) }.getOrNull()
+        } else {
+            null
+        }
+        val secret = credentialSecret()
+        val identity = when {
+            credentialsText != null -> runCatching {
+                AccountProfile.identity(credentialsText, secret)
             }.getOrElse {
                 AccountProfile.Identity(null, false, "读取凭据失败：${it.javaClass.simpleName}")
             }
-        } else {
-            AccountProfile.Identity(null, false, "")
+            credentials.isFile -> AccountProfile.Identity(null, false, "读取凭据失败：IOException")
+            else -> AccountProfile.Identity(null, false, "")
         }
-        val selection = runCatching {
-            AccountProfile.providerSelection(
-                providerConfigFile().takeIf { it.isFile }?.readText(Charsets.UTF_8),
-            )
-        }.getOrElse { AccountProfile.ProviderSelection(null, null, false) }
-        val modelProviders = modelProvidersFile()
         val personalConfig = providerConfigFile()
-        val entitlement = runCatching {
-            AccountEntitlement.diagnose(
-                modelProvidersFile = modelProviders,
-                providerConfigFile = personalConfig,
-                modelProvidersJson = modelProviders
-                    .takeIf { it.isFile }
-                    ?.readText(Charsets.UTF_8),
-                providerConfigJson = personalConfig
-                    .takeIf { it.isFile }
-                    ?.readText(Charsets.UTF_8),
+        val personalJson = personalConfig
+            .takeIf { it.isFile }
+            ?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+        val selection = runCatching {
+            AccountProfile.providerSelection(personalJson)
+        }.getOrElse { AccountProfile.ProviderSelection(null, null, false) }
+        val modelProvidersJson = modelProvidersFile()
+            .takeIf { it.isFile }
+            ?.let { runCatching { it.readText(Charsets.UTF_8) }.getOrNull() }
+        var offline = runCatching {
+            AccountEntitlement.resolve(
+                modelProvidersJson = modelProvidersJson,
+                providerConfigJson = personalJson,
                 credentialsPresent = credentials.isFile,
                 credentialError = identity.error,
             )
         }.getOrElse {
             AccountEntitlement.Facts(AccountEntitlement.Status.UNKNOWN, "entitlement_read_failed")
         }
+        val tokenResult = if (credentialsText != null) {
+            AccountProfile.accessToken(credentialsText, secret)
+        } else {
+            AccountProfile.TokenResult(null, "")
+        }
+        if (tokenResult.error.isNotEmpty() && identity.signedIn) {
+            offline = offline.copy(
+                status = AccountEntitlement.Status.AUTH_FAILED,
+                reason = tokenResult.error,
+            )
+        }
+        val entitlement = tokenResult.token?.let { token ->
+            planCoordinator.snapshot(offline, token, force)
+        } ?: offline
         if (selection.accountActive && selection.providerId != null) {
             // 内部 provider id 只留在日志，UI 用账号身份展示。
             Log.i(TAG, "[account] 当前 Provider=${selection.providerId} model=${selection.defaultModelId}")
         }
-        Log.i(TAG, "[account] planStatus=${entitlement.status.wire} reason=${entitlement.reason}")
         return mapOf(
             "state" to when (state) {
                 State.IDLE -> "idle"

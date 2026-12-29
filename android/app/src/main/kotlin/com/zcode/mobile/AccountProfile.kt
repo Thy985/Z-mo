@@ -30,6 +30,18 @@ internal object AccountProfile {
         val accountActive: Boolean,
     )
 
+    /** 只读账号业务 token；禁止日志/URL/持久化输出。 */
+    class AccessToken internal constructor(
+        val family: String,
+        private val token: String,
+    ) {
+        fun value(): String = token
+
+        override fun toString(): String = "AccessToken(family=$family, token=<redacted>)"
+    }
+
+    data class TokenResult(val token: AccessToken?, val error: String)
+
     private val identityFields = listOf("name", "displayName", "username", "email", "user_id", "id")
     private val userInfoKeys = listOf(
         "oauth:zai:user_info",
@@ -68,6 +80,49 @@ internal object AccountProfile {
         }
         // 有 token 但还没有可读的 user_info：仍算已登录，只是身份未知。
         return Identity(null, true, lastError ?: "")
+    }
+
+    /**
+     * 读取当前登录渠道的业务 access token：只读、不解密以外不处理。
+     * `zai` 的 `oauth:zai:access_token` 已是官方业务 token；`zai_cn` 尚无已核实业务端点，
+     * 返回空 token 让上层保持离线判定，不猜端点。
+     */
+    fun accessToken(credentialsJson: String, secretText: String?): TokenResult {
+        val record = runCatching { JSONObject(credentialsJson) }.getOrElse {
+            return TokenResult(null, "凭据文件不是合法 JSON")
+        }
+        val active = runCatching {
+            decryptIfNeeded(record.optString("oauth:active_provider").trim(), secretText).trim()
+        }.getOrElse {
+            return TokenResult(null, "凭据解析失败：${it.javaClass.simpleName}")
+        }
+        val families = when (active) {
+            "zai" -> listOf("zai")
+            "bigmodel" -> listOf("bigmodel")
+            "zai_cn" -> return TokenResult(null, "")
+            "" -> listOf("zai", "bigmodel")
+            else -> return TokenResult(null, "")
+        }
+        val present = families.filter { family ->
+            record.optString("oauth:$family:access_token").trim().isNotEmpty()
+        }
+        if (present.isEmpty()) return TokenResult(null, "")
+        // 没有 active_provider 时，两家 token 同时存在不能猜渠道。
+        if (active.isEmpty() && present.size > 1) {
+            return TokenResult(null, "无法确定当前账号渠道")
+        }
+        val family = present.first()
+        val raw = record.optString("oauth:$family:access_token").trim()
+        return try {
+            val token = decryptIfNeeded(raw, secretText).trim()
+            if (token.isEmpty()) {
+                TokenResult(null, "凭据为空")
+            } else {
+                TokenResult(AccessToken(family, token), "")
+            }
+        } catch (error: Exception) {
+            TokenResult(null, "凭据解析失败：${error.javaClass.simpleName}")
+        }
     }
 
     /** 官方 v2 凭据密文：AES-256-GCM，key = sha256(credential-secret 原文)。 */
