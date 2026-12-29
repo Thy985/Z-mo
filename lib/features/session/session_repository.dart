@@ -1,0 +1,291 @@
+import 'dart:async';
+import 'dart:convert';
+
+import '../../core/model/effective_model_store.dart' show ModelObservationSource;
+import '../../core/model/model_observation.dart';
+import 'chat_models.dart';
+import 'session_store.dart';
+import 'session_summary.dart';
+
+/// 会话列表来源；A 的首页/抽屉只读 [recent]，B1 对话页通过 [load]/[save] 读写全文。
+///
+/// 全局「当前生效模型」只由 [saveModelObservation] 单写者维护：保存/打开会话不再顺带改它。
+abstract interface class SessionRepository implements ModelObservationSource {
+  Future<List<SessionSummary>> recent({int limit = 3});
+
+  Future<List<ChatSession>> list();
+
+  Future<ChatSession?> load(String id);
+
+  Future<void> save(ChatSession session);
+
+  Future<void> delete(String id);
+
+  ChatSession create();
+
+  /// 全局最近实际模型（冷启动首帧模型展示的唯一来源）。
+  @override
+  Future<ModelObservation?> lastModel();
+
+  /// 唯一写者：真实回合观测落盘并广播给 [EffectiveModelStore]。
+  ///
+  /// 传 null 表示清除（用户切回账号默认：无可信实际模型，交回账号/registry 重新裁决）。
+  Future<void> saveModelObservation(ModelObservation? observation);
+}
+
+/// 无持久化实现：测试/平台缺失时保持 A 的真空态，绝不放假会话。
+class EmptySessionRepository implements SessionRepository {
+  const EmptySessionRepository();
+
+  @override
+  Future<List<SessionSummary>> recent({int limit = 3}) async => const <SessionSummary>[];
+
+  @override
+  Future<List<ChatSession>> list() async => const <ChatSession>[];
+
+  @override
+  Future<ChatSession?> load(String id) async => null;
+
+  @override
+  Future<void> save(ChatSession session) async {}
+
+  @override
+  Future<void> delete(String id) async {}
+
+  @override
+  Future<ModelObservation?> lastModel() async => null;
+
+  @override
+  Stream<ModelObservation?> get observations => const Stream<ModelObservation?>.empty();
+
+  @override
+  Future<void> saveModelObservation(ModelObservation? observation) async {}
+
+  @override
+  ChatSession create() => _newSession();
+}
+
+/// 本地 JSON 快照仓库：启动加载、按 updatedAt 倒序、保存时整份写回。
+///
+/// v2 起会话模型字段收敛为 `turnModel`，全局模型单独存 `modelObservation`；
+/// v1 快照做幂等迁移：缺字段的记录标记 needsRefresh，由当前账号/registry 重新裁决。
+class LocalSessionRepository implements SessionRepository {
+  LocalSessionRepository({SessionStore? store}) : _store = store ?? const ChannelSessionStore();
+
+  static const int _schemaVersion = 2;
+
+  final SessionStore _store;
+  final List<ChatSession> _sessions = <ChatSession>[];
+  final StreamController<ModelObservation?> _observationEvents =
+      StreamController<ModelObservation?>.broadcast();
+  ModelObservation? _observation;
+  Future<void>? _loading;
+  Future<void> _writeChain = Future<void>.value();
+  bool _loaded = false;
+
+  @override
+  Future<ModelObservation?> lastModel() async {
+    await _ensureLoaded();
+    return _observation;
+  }
+
+  @override
+  Stream<ModelObservation?> get observations => _observationEvents.stream;
+
+  @override
+  Future<void> saveModelObservation(ModelObservation? observation) async {
+    await _ensureLoaded();
+    if (observation == null) {
+      if (_observation == null) return;
+      _observation = null;
+      await _persist();
+      if (!_observationEvents.isClosed) _observationEvents.add(null);
+      return;
+    }
+    // 只接受真实回合观测：缺字段/needsRefresh 的记录不得成为全局事实。
+    if (!observation.hasModel || observation.needsRefresh) return;
+    if (_sameObservation(observation, _observation)) return;
+    _observation = observation;
+    await _persist();
+    if (!_observationEvents.isClosed) _observationEvents.add(observation);
+  }
+
+  @override
+  Future<List<SessionSummary>> recent({int limit = 3}) async {
+    await _ensureLoaded();
+    _sort();
+    return _sessions
+        .take(limit)
+        .map((ChatSession session) => session.toSummary())
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<ChatSession>> list() async {
+    await _ensureLoaded();
+    _sort();
+    return _sessions.map((ChatSession session) => session.copy()).toList(growable: false);
+  }
+
+  @override
+  Future<ChatSession?> load(String id) async {
+    await _ensureLoaded();
+    for (final ChatSession session in _sessions) {
+      if (session.id == id) {
+        // 打开会话只清未读：不改 updatedAt、不写全局模型、不落盘。
+        session.unread = false;
+        return session.copy();
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<void> save(ChatSession session) async {
+    await _ensureLoaded();
+    final int index = _sessions.indexWhere((ChatSession item) => item.id == session.id);
+    if (index >= 0) {
+      _sessions[index] = session.copy();
+    } else {
+      _sessions.add(session.copy());
+    }
+    _sort();
+    await _persist();
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    await _ensureLoaded();
+    _sessions.removeWhere((ChatSession session) => session.id == id);
+    await _persist();
+  }
+
+  @override
+  ChatSession create() => _newSession();
+
+  Future<void> _ensureLoaded() {
+    if (_loaded) return Future<void>.value();
+    return _loading ??= _load();
+  }
+
+  Future<void> _load() async {
+    bool migrated = false;
+    try {
+      final String? raw = await _store.read();
+      if (raw != null && raw.trim().isNotEmpty) {
+        final Object? decoded = jsonDecode(raw);
+        final int version = decoded is Map && decoded['version'] is num
+            ? (decoded['version']! as num).toInt()
+            : 1;
+        final Object? list = decoded is Map ? decoded['sessions'] : decoded;
+        if (list is List) {
+          for (final Object? item in list) {
+            if (item is! Map) continue;
+            final ChatSession? session = ChatSession.fromMap(Map<Object?, Object?>.from(item));
+            if (session == null) continue;
+            if (version < _schemaVersion) {
+              // v1 会话的模型字段（含平铺 actualProviderId/actualModelId）一律不可信：
+              // 有 model 也要标 needsRefresh，由当前账号/registry 重新裁决。
+              session.turnModel = session.turnModel.toMap().isEmpty
+                  ? TurnModel.unknown
+                  : session.turnModel.copyWith(needsRefresh: true);
+              migrated = true;
+            }
+            _sessions.add(session);
+          }
+        }
+        if (decoded is Map) {
+          final Object? rawObservation = decoded['modelObservation'] ?? decoded['lastModel'];
+          if (rawObservation is Map) {
+            final ModelObservation? parsed = ModelObservation.fromMap(
+              Map<Object?, Object?>.from(rawObservation),
+            );
+            if (parsed != null) {
+              // v1 记录没有 registryFallback/observedAt：标 needsRefresh，交给当前账号重新裁决。
+              _observation = _migrateObservation(
+                parsed,
+                version: version,
+                raw: Map<Object?, Object?>.from(rawObservation),
+              );
+              // v2 早期版本缺选择来源：补写一次，二次加载不再改写。
+              if (!rawObservation.containsKey('selectionSource')) migrated = true;
+            }
+          }
+          if (version < _schemaVersion) migrated = true;
+        }
+      }
+      // 零消息会话（含旧版本遗留的「新会话」）迁移时无条件清理，抽屉不留空条目。
+      _sessions.removeWhere((ChatSession session) => session.blocks.isEmpty);
+    } on Object {
+      // 损坏/旧格式不阻塞启动，按无会话处理，下一轮保存覆盖为新格式。
+      _sessions.clear();
+    } finally {
+      _loaded = true;
+    }
+    if (migrated) {
+      // 幂等：迁移后写成 v2，再次打开看到 version=2 就不再改写。
+      await _persist();
+    }
+  }
+
+  Future<void> _persist() {
+    final String json = jsonEncode(<String, Object?>{
+      'version': _schemaVersion,
+      'sessions': _sessions.map((ChatSession session) => session.toMap()).toList(),
+      if (_observation != null) 'modelObservation': _observation!.toMap(),
+    });
+    _writeChain = _writeChain.then((_) => _store.write(json));
+    return _writeChain;
+  }
+
+  /// 去重只看稳定字段；observedAt 每次都新，不能参与比较。
+  /// 旧观测迁移：
+  /// - v1 记录标记 needsRefresh（不默认可信）；
+  /// - 缺 selectionSource 且实际落点 BYOK 的旧 v2 记录，保守视为 fallback，
+  ///   不能继续当作「用户主动选择 BYOK」（真机回退来源丢失的根因）。
+  static ModelObservation _migrateObservation(
+    ModelObservation parsed, {
+    required int version,
+    required Map<Object?, Object?> raw,
+  }) {
+    final bool missingSource = !raw.containsKey('selectionSource');
+    final bool byokActual = (parsed.providerId ?? '').startsWith('byok');
+    final ModelSelectionSource source = missingSource && byokActual
+        ? ModelSelectionSource.fallback
+        : parsed.selectionSource;
+    return ModelObservation(
+      providerId: parsed.providerId,
+      modelId: parsed.modelId,
+      requestedProviderId: parsed.requestedProviderId,
+      requestedModelId: parsed.requestedModelId,
+      registryFallback: parsed.registryFallback,
+      selectionSource: source,
+      observedAt: parsed.observedAt,
+      needsRefresh: version < 2 || parsed.needsRefresh,
+    );
+  }
+
+  static bool _sameObservation(ModelObservation? a, ModelObservation? b) =>
+      a != null &&
+      b != null &&
+      a.providerId == b.providerId &&
+      a.modelId == b.modelId &&
+      a.requestedProviderId == b.requestedProviderId &&
+      a.requestedModelId == b.requestedModelId &&
+      a.registryFallback == b.registryFallback &&
+      a.selectionSource == b.selectionSource;
+
+  void _sort() {
+    _sessions.sort((ChatSession a, ChatSession b) => b.updatedAt.compareTo(a.updatedAt));
+  }
+}
+
+ChatSession _newSession() {
+  final DateTime now = DateTime.now();
+  return ChatSession(
+    id: 'sess_${now.microsecondsSinceEpoch}',
+    createdAt: now,
+    updatedAt: now,
+    title: '新会话',
+  );
+}

@@ -2,17 +2,21 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/model/effective_model_store.dart';
+import '../../core/model/model_observation.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../engine/platform_engine_bridge.dart';
-import '../conversation/conversation_probe_page.dart';
+import '../conversation/chat_page.dart';
 import '../home/home_page.dart';
-import '../home/model_summary.dart';
 import '../onboarding/device_check.dart';
 import '../onboarding/device_check_channel.dart';
+import '../session/chat_models.dart';
+import '../session/session_repository.dart';
 import '../session/session_summary.dart';
 import '../settings/auth_channel.dart';
 import '../settings/byok_channel.dart';
+import '../settings/model_facts.dart';
 import '../settings/model_settings_page.dart';
 import '../settings/settings_page.dart';
 import 'zmo_engine_sheet.dart';
@@ -22,7 +26,7 @@ import 'zmo_top_bar.dart';
 /// 应用壳：顶栏 + 左抽屉 + 首页。
 ///
 /// 引擎生命周期、账号模型摘要、工作区与空间读数都收在这里，页面只拿结果渲染；
-/// 首页发送走既有 E4 验证页，不在 A 阶段扩展对话能力。
+/// 首页发送与最近会话进入 B1 对话页；E4 仍保留在设置里做诊断。
 class AppShell extends StatefulWidget {
   const AppShell({
     super.key,
@@ -31,6 +35,7 @@ class AppShell extends StatefulWidget {
     this.byokChannel,
     this.authBackend,
     this.sessionRepository,
+    this.initialLastModel,
     this.workspaceClient,
   });
 
@@ -39,6 +44,9 @@ class AppShell extends StatefulWidget {
   final ByokChannel? byokChannel;
   final AuthBackend? authBackend;
   final SessionRepository? sessionRepository;
+
+  /// main() 冷启动预读的最近实际模型，保证首帧模型行就是 BYOK。
+  final ModelObservation? initialLastModel;
   final EngineWorkspaceClient? workspaceClient;
 
   @override
@@ -50,8 +58,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   late final DeviceCheckChannel _deviceChannel = widget.deviceCheckChannel ?? DeviceCheckChannel();
   late final EngineWorkspaceClient _workspaceClient =
       widget.workspaceClient ?? const EngineWorkspaceClient();
-  late final SessionRepository _sessions =
-      widget.sessionRepository ?? const EmptySessionRepository();
+  late final SessionRepository _sessions = widget.sessionRepository ?? LocalSessionRepository();
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _draft = TextEditingController();
@@ -59,7 +66,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   late EngineStatus _status = _engine.status;
   StreamSubscription<EngineStatus>? _subscription;
-  String _modelSummary = '未配置模型';
+  late final EffectiveModelStore _models = EffectiveModelStore(
+    observations: _sessions,
+    account: AuthAccountFactsSource(backend: widget.authBackend),
+    registry: ByokRegistryFactsSource(channel: widget.byokChannel),
+    engine: _engine,
+    seed: widget.initialLastModel,
+  );
   String? _workspacePath;
   int? _availableBytes;
   List<SessionSummary> _recentSessions = const <SessionSummary>[];
@@ -68,12 +81,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // 全局模型只有一个来源：账号事实、engine 状态与持久化观测都汇到 store.refresh()。
+    _models.addListener(_onModelChanged);
+    _models.start();
     _draft.addListener(_onDraftChanged);
     _subscription = _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _status = status);
     });
     unawaited(_bootstrapEngine());
-    unawaited(_loadModelSummary());
     unawaited(_loadWorkspace());
     unawaited(_loadDeviceFacts());
     unawaited(_loadSessions());
@@ -83,10 +98,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _subscription?.cancel();
+    _models.removeListener(_onModelChanged);
+    _models.dispose();
     _draft.removeListener(_onDraftChanged);
     _draft.dispose();
     _composerFocus.dispose();
     super.dispose();
+  }
+
+  void _onModelChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onDraftChanged() {
@@ -109,19 +130,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _autoStartOnResume() async {
+    // 回到前台补齐账号/BYOK 通道：仍只触发同一个 refresh。
+    unawaited(_models.refresh());
     final EngineStatus current = await _engine.refresh();
     final bool canAutoStart =
         current.state == EngineState.prepared ||
         (current.state == EngineState.stopped && current.autoStartAllowed);
     if (canAutoStart) await _engine.start();
-  }
-
-  Future<void> _loadModelSummary() async {
-    final String summary = await loadModelSummaryText(
-      byokChannel: widget.byokChannel,
-      authBackend: widget.authBackend,
-    );
-    if (mounted) setState(() => _modelSummary = summary);
   }
 
   Future<void> _loadWorkspace() async {
@@ -142,6 +157,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   Future<void> _loadSessions() async {
     try {
+      final List<ChatSession> all = await _sessions.list();
+      // 没有用户消息、没有内容的空会话（极早期强杀遗留）直接清掉，不算历史任务。
+      for (final ChatSession session in all) {
+        if (session.blocks.isEmpty) {
+          // 零消息会话（含旧版本遗留的「新会话」）无条件清掉，抽屉里不留空条目。
+          await _sessions.delete(session.id);
+        }
+      }
       final List<SessionSummary> sessions = await _sessions.recent(limit: 50);
       if (mounted) setState(() => _recentSessions = sessions);
     } on Object {
@@ -154,13 +177,73 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Future<void> _send() async {
     if (!_canSend) return;
     final String text = _draft.text.trim();
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext context) =>
-            ConversationProbePage(status: _status, initialDraft: text),
+    final ChatSession session = _sessions.create();
+    final DateTime now = DateTime.now();
+    // 发送动作开始就把首条用户消息落盘：0.9s 内强杀也保留可恢复回合。
+    session.blocks.add(
+      ChatBlock(
+        id: 'local-user-${now.microsecondsSinceEpoch}',
+        kind: ChatBlockKind.user,
+        text: text,
+        status: ChatBlockStatus.complete,
+        createdAt: now,
       ),
     );
-    if (mounted) _draft.clear();
+    session.updateTitleFromFirstUser();
+    session.draft = '';
+    session.runState = SessionRunState.running;
+    // 回退态创建的新会话：requested 仍记账号默认，显式标记 fallback，
+    // 避免后续把它误认成「用户主动选择 BYOK」。
+    session.turnModel = sessionTurnModelFor(_models.value);
+    session.pendingInitialSend = TurnIntent(
+      attemptId: 'att_${now.microsecondsSinceEpoch}',
+      text: text,
+    );
+    session.updatedAt = now;
+    session.refreshPreview();
+    await _sessions.save(session);
+    if (!mounted) return;
+    _draft.clear();
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => ChatPage(
+          session: session,
+          repository: _sessions,
+          engine: _engine,
+          modelStore: _models,
+          onOpenModel: _openModel,
+          onRelogin: _openModel,
+        ),
+      ),
+    );
+    if (session.blocks.isEmpty && session.draft.trim().isEmpty) {
+      // 连接失败就退回，不留下空白假会话。
+      await _sessions.delete(session.id);
+    }
+    unawaited(_loadSessions());
+  }
+
+  Future<void> _openSession(SessionSummary summary) async {
+    final ChatSession? session = await _sessions.load(summary.id);
+    if (!mounted) return;
+    if (session == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('会话不存在或已被移除')));
+      unawaited(_loadSessions());
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => ChatPage(
+          session: session,
+          repository: _sessions,
+          engine: _engine,
+          modelStore: _models,
+          onOpenModel: _openModel,
+          onRelogin: _openModel,
+        ),
+      ),
+    );
+    unawaited(_loadSessions());
   }
 
   void _focusComposer() {
@@ -175,11 +258,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           deviceCheckChannel: widget.deviceCheckChannel,
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
+          sessionRepository: _sessions,
+          modelStore: _models,
           workspaceClient: widget.workspaceClient,
         ),
       ),
     );
-    unawaited(_loadModelSummary());
     unawaited(_loadWorkspace());
     unawaited(_loadSessions());
   }
@@ -191,10 +275,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           engineBridge: widget.engineBridge,
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
+          sessionRepository: _sessions,
+          modelStore: _models,
         ),
       ),
     );
-    unawaited(_loadModelSummary());
   }
 
   @override
@@ -208,13 +293,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         freeSpaceLabel: formatSpaceBytes(_availableBytes),
         onNewSession: _focusComposer,
         onSettings: _openSettings,
-        onSessionTap: (SessionSummary session) {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (BuildContext context) => ConversationProbePage(status: _status),
-            ),
-          );
-        },
+        onSessionTap: _openSession,
       ),
       appBar: ZmoTopBar(
         status: _status,
@@ -224,7 +303,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       ),
       body: HomePage(
         status: _status,
-        modelSummary: _modelSummary,
+        modelSummary: _models.value.chipLabel,
+        modelFallbackNotice: _models.value.fallbackNotice,
         workspacePath: _workspacePath,
         availableBytes: _availableBytes,
         sessions: recent,
@@ -237,14 +317,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         },
         onOpenEngine: () => showZmoEngineSheet(context, engine: _engine, initialStatus: _status),
         onOpenModel: _openModel,
+        onRelogin: _openModel,
         onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
-        onSessionTap: (SessionSummary session) {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (BuildContext context) => ConversationProbePage(status: _status),
-            ),
-          );
-        },
+        onSessionTap: _openSession,
         onExample: (String text) {
           _draft.text = text;
           _draft.selection = TextSelection.collapsed(offset: text.length);

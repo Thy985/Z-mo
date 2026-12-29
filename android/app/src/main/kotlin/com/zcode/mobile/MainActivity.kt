@@ -52,6 +52,11 @@ class MainActivity : FlutterActivity() {
         val appearance = AppearanceStore(applicationContext)
         appearanceChannel.setMethodCallHandler(appearance::handle)
 
+        // 会话快照：本地 JSON 存 SharedPreferences，B1 对话/首页/抽屉共用。
+        val sessionChannel = MethodChannel(messenger, SessionStore.CHANNEL)
+        val sessionStore = SessionStore(applicationContext)
+        sessionChannel.setMethodCallHandler(sessionStore::handle)
+
         // 应用内模型配置：Key 走 Keystore 加密，配置文件写到 serverRoot 下。
         val byokChannel = MethodChannel(messenger, ByokStore.CHANNEL)
         val byok = ByokStore(applicationContext)

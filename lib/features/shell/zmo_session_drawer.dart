@@ -222,14 +222,32 @@ class _DrawerSessionRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Text(
-                        session.title,
-                        style: ZmoType.label.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: tokens.text,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      Row(
+                        children: <Widget>[
+                          if (session.unread) ...<Widget>[
+                            Container(
+                              key: Key('drawer-unread-${session.id}'),
+                              width: 5,
+                              height: 5,
+                              decoration: BoxDecoration(
+                                color: tokens.accent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Expanded(
+                            child: Text(
+                              session.title,
+                              style: ZmoType.label.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: tokens.text,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(

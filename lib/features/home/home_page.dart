@@ -5,6 +5,7 @@ import '../../core/theme/zmo_type.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../ui/components/zmo_composer.dart';
+import '../../ui/components/zmo_model_fallback.dart';
 import '../../ui/components/zmo_state_view.dart';
 import '../session/session_summary.dart';
 
@@ -16,6 +17,7 @@ class HomePage extends StatelessWidget {
     super.key,
     required this.status,
     required this.modelSummary,
+    this.modelFallbackNotice,
     required this.workspacePath,
     required this.availableBytes,
     required this.sessions,
@@ -26,6 +28,7 @@ class HomePage extends StatelessWidget {
     required this.onStartEngine,
     required this.onOpenEngine,
     required this.onOpenModel,
+    this.onRelogin,
     required this.onOpenDrawer,
     required this.onSessionTap,
     required this.onExample,
@@ -33,6 +36,9 @@ class HomePage extends StatelessWidget {
 
   final EngineStatus status;
   final String modelSummary;
+
+  /// 账号不可用、已回退 BYOK 时的提示条；为空表示无需提示。
+  final String? modelFallbackNotice;
   final String? workspacePath;
   final int? availableBytes;
   final List<SessionSummary> sessions;
@@ -45,6 +51,7 @@ class HomePage extends StatelessWidget {
   final VoidCallback onStartEngine;
   final VoidCallback onOpenEngine;
   final VoidCallback onOpenModel;
+  final VoidCallback? onRelogin;
   final VoidCallback onOpenDrawer;
   final ValueChanged<SessionSummary> onSessionTap;
   final ValueChanged<String> onExample;
@@ -86,6 +93,18 @@ class HomePage extends StatelessWidget {
         SizedBox(height: tokens.homeGap),
         if (_banner(context) != null) ...<Widget>[
           _banner(context)!,
+          SizedBox(height: tokens.homeGap),
+        ],
+        // 回退提示放在主位之前：360dp + 大字号下 ListView 懒构建时也不会被挤到屏幕外。
+        if (modelFallbackNotice != null) ...<Widget>[
+          ZmoModelFallbackNotice(
+            key: const Key('home-model-fallback'),
+            text: modelFallbackNotice!,
+            onSwitch: onOpenModel,
+            onRelogin: onRelogin,
+            switchKey: const Key('home-model-switch'),
+            reloginKey: const Key('home-model-relogin'),
+          ),
           SizedBox(height: tokens.homeGap),
         ],
         ZmoHeroComposer(
@@ -315,8 +334,7 @@ class _WorkbenchHeader extends StatelessWidget {
   }
 }
 
-class _Banner extends StatelessWidget {
-  const _Banner({
+class _Banner extends StatelessWidget {  const _Banner({
     required this.icon,
     required this.color,
     required this.text,
@@ -407,15 +425,30 @@ class _RecentRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Text(
-                      session.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ZmoType.body.copyWith(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.text,
-                      ),
+                    Row(
+                      children: <Widget>[
+                        if (session.unread) ...<Widget>[
+                          Container(
+                            key: Key('unread-${session.id}'),
+                            width: 5,
+                            height: 5,
+                            decoration: BoxDecoration(color: tokens.accent, shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: Text(
+                            session.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ZmoType.body.copyWith(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.text,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 2),
                     Text(

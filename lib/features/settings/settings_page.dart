@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/model/effective_model.dart';
+import '../../core/model/effective_model_store.dart';
 import '../../core/theme/zmo_tokens.dart';
 import '../../core/theme/zmo_type.dart';
 import '../../engine/engine_bridge.dart';
@@ -10,12 +12,12 @@ import '../../engine/engine_status_view.dart';
 import '../../engine/platform_engine_bridge.dart';
 import '../../ui/components/zmo_card.dart';
 import '../../ui/components/zmo_list_row.dart';
-import '../conversation/conversation_probe_page.dart';
+import '../../ui/components/zmo_model_fallback.dart';
 import '../onboarding/device_check_channel.dart';
 import '../onboarding/device_check_page.dart';
 import '../selfcheck/selfcheck_page.dart';
+import '../session/session_repository.dart';
 import '../shell/zmo_engine_sheet.dart';
-import 'account_display.dart';
 import 'appearance/appearance_controller.dart';
 import 'appearance/appearance_page.dart';
 import 'appearance/appearance_scope.dart';
@@ -23,7 +25,7 @@ import 'auth_channel.dart';
 import 'byok_channel.dart';
 import 'model_settings_page.dart';
 
-/// 设置：外观入口 + 既有账号、模型、设备、自检与 E4 入口，不扩展新功能。
+/// 设置：外观入口 + 账号、模型、设备与自检；会话统一走 B1 对话页。
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
@@ -31,6 +33,8 @@ class SettingsPage extends StatefulWidget {
     this.deviceCheckChannel,
     this.byokChannel,
     this.authBackend,
+    this.sessionRepository,
+    required this.modelStore,
     this.workspaceClient,
   });
 
@@ -38,6 +42,10 @@ class SettingsPage extends StatefulWidget {
   final DeviceCheckChannel? deviceCheckChannel;
   final ByokChannel? byokChannel;
   final AuthBackend? authBackend;
+  final SessionRepository? sessionRepository;
+
+  /// app 级生效模型：设置页只监听它，不再自己读账号/BYOK 做裁决。
+  final EffectiveModelStore modelStore;
   final EngineWorkspaceClient? workspaceClient;
 
   @override
@@ -50,53 +58,28 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.workspaceClient ?? const EngineWorkspaceClient();
   late EngineStatus _status = _engine.status;
   StreamSubscription<EngineStatus>? _subscription;
-  String _modelSummary = '读取中…';
-  String _accountMessage = '读取中…';
+  EffectiveModel get _effective => widget.modelStore.value;
   String? _workspacePath;
-
   @override
   void initState() {
     super.initState();
     _subscription = _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _status = status);
     });
-    unawaited(_loadAccount());
+    widget.modelStore.addListener(_onModelChanged);
+    unawaited(widget.modelStore.refresh());
     unawaited(_loadWorkspace());
   }
 
   @override
   void dispose() {
+    widget.modelStore.removeListener(_onModelChanged);
     _subscription?.cancel();
     super.dispose();
   }
 
-  Future<void> _loadAccount() async {
-    String summary = '未配置模型';
-    String account = '未登录（可登录 ZCode 账号，默认使用账号模型）';
-    try {
-      final AuthStatus status = await (widget.authBackend ?? AuthChannel()).status();
-      final AccountDisplay display = AccountDisplay.from(status);
-      account = display.cardMessage;
-      if (display.signedIn || display.readFailed) {
-        summary = display.homeSummary ?? '账号状态读取失败';
-      } else {
-        final ByokStatus saved = await (widget.byokChannel ?? ByokChannel()).status();
-        if (saved.configured) {
-          final String provider = saved.providerName ?? saved.providerId ?? '自定义供应商';
-          final String model =
-              saved.defaultModelId ?? (saved.modelIds.isNotEmpty ? saved.modelIds.first : '—');
-          summary = '$provider / $model';
-        }
-      }
-    } on Object {
-      summary = '模型状态读取失败';
-      account = '账号状态读取失败';
-    }
-    if (!mounted) return;
-    setState(() {
-      _modelSummary = summary;
-      _accountMessage = account;
-    });
+  void _onModelChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _loadWorkspace() async {
@@ -121,10 +104,12 @@ class _SettingsPageState extends State<SettingsPage> {
           engineBridge: widget.engineBridge,
           byokChannel: widget.byokChannel,
           authBackend: widget.authBackend,
+          sessionRepository: widget.sessionRepository ?? LocalSessionRepository(),
+          modelStore: widget.modelStore,
         ),
       ),
     );
-    unawaited(_loadAccount());
+    unawaited(widget.modelStore.refresh());
   }
 
   void _openAppearance(AppearanceController controller) {
@@ -195,7 +180,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       Text('账号与模型', style: ZmoType.title.copyWith(color: tokens.text)),
                       const SizedBox(height: 2),
                       Text(
-                        _accountMessage,
+                        _effective.accountCardMessage,
                         style: ZmoType.caption.copyWith(color: tokens.textTertiary),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -215,13 +200,24 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
+          if (_effective.fallbackNotice != null) ...<Widget>[
+            const SizedBox(height: 8),
+            ZmoModelFallbackNotice(
+              key: const Key('settings-model-fallback'),
+              text: _effective.fallbackNotice!,
+              onSwitch: _openModels,
+              onRelogin: _openModels,
+              switchKey: const Key('settings-model-switch'),
+              reloginKey: const Key('settings-relogin'),
+            ),
+          ],
           const SizedBox(height: 20),
           const ZmoSectionLabel('偏好'),
           ZmoListGroup(
             children: <Widget>[
               ZmoListRow(
                 title: '账号与模型',
-                subtitle: _modelSummary,
+                subtitle: _effective.summary,
                 icon: Icons.tune,
                 chevron: true,
                 onTap: _openModels,
@@ -275,17 +271,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 chevron: true,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (BuildContext context) => const SelfCheckPage()),
-                ),
-              ),
-              ZmoListRow(
-                title: '会话验证（E4）',
-                subtitle: '本机引擎连通性与回帧',
-                icon: Icons.forum_outlined,
-                chevron: true,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (BuildContext context) => ConversationProbePage(status: _status),
-                  ),
                 ),
               ),
             ],

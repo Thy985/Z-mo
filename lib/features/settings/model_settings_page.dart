@@ -3,10 +3,15 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/model/effective_model.dart';
+import '../../core/model/effective_model_store.dart';
+import '../../core/model/model_observation.dart';
 import '../../core/theme/zmo_tokens.dart';
+import '../../ui/components/zmo_model_fallback.dart';
 
 import '../../engine/engine_bridge.dart';
 import '../../engine/platform_engine_bridge.dart';
+import '../session/session_repository.dart';
 import 'account_display.dart';
 import 'account_login_controller.dart';
 import 'auth_channel.dart';
@@ -25,6 +30,8 @@ class ModelSettingsPage extends StatefulWidget {
     this.byokChannel,
     this.connectionTester,
     this.authBackend,
+    this.sessionRepository,
+    required this.modelStore,
   });
 
   final EngineBridge? engineBridge;
@@ -33,6 +40,12 @@ class ModelSettingsPage extends StatefulWidget {
 
   /// 账号登录后端（测试注入点）；缺省用 `zmo/auth` 通道。
   final AuthBackend? authBackend;
+
+  /// 全局最近实际模型的读取来源。
+  final SessionRepository? sessionRepository;
+
+  /// app 级生效模型：模型页只监听它，不再自己读账号/BYOK 做裁决。
+  final EffectiveModelStore modelStore;
 
   @override
   State<ModelSettingsPage> createState() => _ModelSettingsPageState();
@@ -62,7 +75,12 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   String? _noticeError;
   AccountLoginController? _account;
   AccountSnapshot _accountSnapshot = const AccountSnapshot();
+
+  /// 账号卡的基础文案（不含回退说明）：回退消失后要能恢复。
+  String? _accountBaseMessage;
   AuthStatus _authStatus = AuthStatus.idle;
+  EffectiveModel get _effective => widget.modelStore.value;
+  final GlobalKey _modelsKey = GlobalKey();
 
   @override
   void initState() {
@@ -72,8 +90,30 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
     _engine.statusStream.listen((EngineStatus status) {
       if (mounted) setState(() => _engineStatus = EngineViewStatus.of(status));
     });
+    widget.modelStore.addListener(_onModelChanged);
+    unawaited(widget.modelStore.refresh());
     unawaited(_loadStatus());
     unawaited(_initAccount());
+  }
+
+  void _onModelChanged() {
+    if (!mounted) return;
+    setState(_syncAccountCardMessage);
+  }
+
+  /// 账号卡文案跟随当前裁决：回退时说明回退，回退清除后恢复账号身份文案。
+  void _syncAccountCardMessage() {
+    if (_accountSnapshot.phase != AccountPhase.success) return;
+    final String? note = widget.modelStore.value.fallback
+        ? widget.modelStore.value.accountNote
+        : null;
+    final String? message = note ?? _accountBaseMessage;
+    if (message == null || message == _accountSnapshot.message) return;
+    _accountSnapshot = AccountSnapshot(
+      phase: AccountPhase.success,
+      message: message,
+      accountLabel: _accountSnapshot.accountLabel,
+    );
   }
 
   /// 回到前台时补做「登录成功但当时在后台」欠下的引擎重启。
@@ -91,9 +131,49 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   }
 
   /// ZCode 账号卡片：状态机与备份都在 Dart 侧，原生只跑登录进程。
+  /// 用户在模型页显式保存 BYOK：记录选择来源，清除回退提示。
+  /// 记录用户显式选择 BYOK。
+  ///
+  /// provider/model 直接取本次保存写入的值，不依赖 `_loadStatus()`：
+  /// 首次配置前状态为空、账号切 BYOK 时还是旧账号值，读取失败更会写错事实。
+  Future<void> _recordUserByokSelection({
+    required String providerId,
+    required String modelId,
+  }) async {
+    final SessionRepository? repository = widget.sessionRepository;
+    if (repository == null) return;
+    final String savedProvider = providerId.trim();
+    final String savedModel = modelId.trim();
+    if (savedProvider.isEmpty || savedModel.isEmpty) return;
+    await repository.saveModelObservation(
+      ModelObservation(
+        providerId: savedProvider,
+        modelId: savedModel,
+        requestedProviderId: savedProvider,
+        requestedModelId: savedModel,
+        selectionSource: ModelSelectionSource.userSelected,
+        observedAt: DateTime.now(),
+      ),
+    );
+    await widget.modelStore.refresh();
+  }
+
+  /// 账号默认重新生效（登录/回到账号 Provider）：清掉「用户选了 BYOK」的旧事实，
+  /// 让回退提示按账号是否真正生效重新裁决。
+  Future<void> _clearUserByokSelectionIfAccountDefault(AuthStatus status) async {
+    if (!status.signedIn || !status.accountActive) return;
+    final SessionRepository? repository = widget.sessionRepository;
+    if (repository == null) return;
+    final ModelObservation? current = await repository.lastModel();
+    if (current?.selectionSource != ModelSelectionSource.userSelected) return;
+    await repository.saveModelObservation(null);
+    await widget.modelStore.refresh();
+  }
+
   Future<void> _initAccount() async {
     try {
       final AuthStatus status = await _authBackend.status();
+      unawaited(_clearUserByokSelectionIfAccountDefault(status));
       final String path = await _authBackend.providerConfigPath();
       if (path.isEmpty) throw StateError('未拿到 provider_config.json 路径');
       // 账号默认模型：优先原生读 provider_config；读不到再退回 BYOK 摘要（只读，不写）。
@@ -140,9 +220,12 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
         _authStatus = status;
         _account = controller;
         if (display.signedIn) {
+          _accountBaseMessage = display.cardMessage;
           _accountSnapshot = AccountSnapshot(
             phase: AccountPhase.success,
-            message: display.cardMessage,
+            message: _effective.fallback
+                ? (_effective.accountNote ?? display.cardMessage)
+                : display.cardMessage,
             accountLabel: display.label,
           );
         } else if (display.readFailed) {
@@ -170,6 +253,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   Future<String?> _readDefaultModelId() async {
     try {
       final AuthStatus status = await _authBackend.status();
+      unawaited(_clearUserByokSelectionIfAccountDefault(status));
       if ((status.defaultModelId ?? '').isNotEmpty) return status.defaultModelId;
     } on Object {
       // 原生通道不可用时继续走 BYOK 摘要。
@@ -222,6 +306,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.modelStore.removeListener(_onModelChanged);
     _account?.dispose();
     _baseUrl.dispose();
     _apiKey.dispose();
@@ -230,10 +315,23 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
     super.dispose();
   }
 
+  /// 「切换模型」：滚动到 BYOK 模型列表，不另开页面（这里就是模型页）。
+  Future<void> _scrollToModels() async {
+    final BuildContext? target = _modelsKey.currentContext;
+    if (target == null) return;
+    await Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 250),
+      alignment: 0.15,
+    );
+  }
+
   Future<void> _loadStatus() async {
     try {
       final ByokStatus status = await _byok.status();
+      await widget.modelStore.refresh();
       if (!mounted) return;
+      final EffectiveModel effective = widget.modelStore.value;
       final ProviderPrefill prefill = prefillFromSaved(
         baseUrl: status.baseUrl,
         providerName: status.providerName,
@@ -254,6 +352,14 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
           // 账号生效时不能把 BYOK 的第一个模型标成默认（默认以 provider_config 为准）。
           _defaultModel = _authStatus.accountActive ? null : prefill.defaultModelId;
         }
+        // 账号未生效、实际跑在 BYOK：默认标记必须跟实际模型走，不能挂账号的 GLM。
+        final String? actual = effective.modelId;
+        if (effective.source == ModelSource.byok &&
+            actual != null &&
+            _models.contains(actual)) {
+          _defaultModel = actual;
+        }
+        _syncAccountCardMessage();
       });
     } on Object catch (error) {
       if (!mounted) return;
@@ -362,6 +468,16 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
         defaultModelId: _defaultModel,
       );
       final ByokWriteResult saved = await _byok.writeConfig(encodeProviderConfig(config));
+      // 本次保存实际写入的 provider/model：记录选择来源时只认这份事实。
+      final List<String> savedModels = _models;
+      final String savedProviderId = deriveProviderId(
+        providerName: _providerName.text,
+        baseUrl: _baseUrl.text,
+      );
+      final String savedModelId =
+          _defaultModel != null && savedModels.contains(_defaultModel)
+          ? _defaultModel!
+          : savedModels.first;
       final String cleanup = externalCleanupNote(
         existed: saved.externalExisted,
         removed: saved.externalRemoved,
@@ -383,7 +499,13 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
         if (result.state == EngineState.ready) {
           _notice = '已保存并生效：${_models.length} 个模型（默认 $_defaultModel），引擎已就绪$cleanup';
           _noticeError = null;
-          unawaited(_loadStatus());
+          // 记为「用户主动选择 BYOK」，回退提示应消失；provider/model 用本次保存值。
+          unawaited(
+            _recordUserByokSelection(
+              providerId: savedProviderId,
+              modelId: savedModelId,
+            ),
+          );
         } else {
           _notice = null;
           _noticeError = '已保存，但重启引擎失败：${result.detail.isEmpty ? '未知错误' : result.detail}$cleanup';
@@ -402,10 +524,6 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final AccountDisplay account = AccountDisplay.from(
-      _authStatus,
-      fallbackModelId: _status.defaultModelId,
-    );
     return Scaffold(
       appBar: AppBar(title: const Text('模型设置')),
       body: SafeArea(
@@ -421,7 +539,18 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
               onCancel: _accountSnapshot.canCancel ? _account?.cancel : null,
             ),
             const SizedBox(height: 16),
-            _StatusCard(status: _status, engine: _engineStatus, account: account),
+            _StatusCard(status: _status, engine: _engineStatus, effective: _effective),
+            if (_effective.fallbackNotice != null) ...<Widget>[
+              const SizedBox(height: 12),
+              ZmoModelFallbackNotice(
+                key: const Key('model-fallback'),
+                text: _effective.fallbackNotice!,
+                onSwitch: _scrollToModels,
+                onRelogin: _account?.login,
+                switchKey: const Key('model-switch'),
+                reloginKey: const Key('model-relogin'),
+              ),
+            ],
             const SizedBox(height: 20),
             TextField(
               controller: _baseUrl,
@@ -468,7 +597,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
               },
             ),
             const SizedBox(height: 16),
-            Text('模型 ID', style: theme.textTheme.titleSmall),
+            Text('模型 ID', key: _modelsKey, style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),
             Row(
               children: <Widget>[
@@ -695,26 +824,17 @@ class _AccountCard extends StatelessWidget {
 }
 
 class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.status, required this.engine, required this.account});
+  const _StatusCard({required this.status, required this.engine, required this.effective});
 
   final ByokStatus status;
   final EngineViewStatus engine;
-  final AccountDisplay account;
+  final EffectiveModel effective;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    // 账号生效时以账号 Provider 与 provider_config 的默认模型为准，BYOK 只作备选列表。
-    final bool accountActive = account.accountActive;
+    final bool configured = (effective.modelId ?? '').trim().isNotEmpty;
     final String models = status.modelIds.isEmpty ? '—' : status.modelIds.join('、');
-    final String? effectiveModel = accountActive ? account.defaultModelId : status.defaultModelId;
-    final String provider = accountActive
-        ? '当前使用：ZCode 账号${account.label == null ? '' : '（${account.label}）'}'
-        : '供应商：${status.providerName ?? '—'}';
-    final String title = accountActive
-        ? '模型配置：ZCode 账号生效'
-        : (status.configured ? '模型配置：已配置' : '模型配置：未配置');
-    final bool configured = accountActive || status.configured;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -729,14 +849,17 @@ class _StatusCard extends StatelessWidget {
                   color: configured ? ZmoTokens.of(context).success : theme.hintColor,
                 ),
                 const SizedBox(width: 8),
-                Text(title, style: theme.textTheme.titleSmall),
+                Text(effective.configTitle, style: theme.textTheme.titleSmall),
               ],
             ),
             const SizedBox(height: 6),
-            Text(provider, style: theme.textTheme.bodySmall),
-            Text('${accountActive ? 'BYOK 模型' : '模型'}：$models', style: theme.textTheme.bodySmall),
-            if (effectiveModel != null)
-              Text('默认：$effectiveModel', style: theme.textTheme.bodySmall),
+            Text(effective.currentLine, style: theme.textTheme.bodySmall),
+            Text(
+              '${effective.source == ModelSource.account ? 'BYOK 模型' : '模型'}：$models',
+              style: theme.textTheme.bodySmall,
+            ),
+            if (effective.modelId != null)
+              Text(effective.defaultLine, style: theme.textTheme.bodySmall),
             const SizedBox(height: 6),
             Text(
               engine.busy ? '${engine.label}…' : engine.label,

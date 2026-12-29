@@ -1,0 +1,463 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:zcode_mobile/core/model/effective_model_store.dart';
+import 'package:zcode_mobile/core/model/model_observation.dart';
+import 'package:zcode_mobile/core/theme/app_theme.dart';
+import 'package:zcode_mobile/core/theme/zmo_style.dart';
+import 'package:zcode_mobile/engine/engine_bridge.dart';
+import 'package:zcode_mobile/features/conversation/chat_page.dart';
+import 'package:zcode_mobile/features/session/chat_models.dart';
+import 'package:zcode_mobile/features/session/session_repository.dart';
+import 'package:zcode_mobile/features/session/session_store.dart';
+import 'package:zcode_mobile/features/session/session_summary.dart';
+import 'package:zcode_mobile/features/settings/auth_channel.dart';
+import 'package:zcode_mobile/features/settings/byok_channel.dart';
+import 'package:zcode_mobile/features/settings/model_facts.dart';
+
+import '../../support/chat_fakes.dart';
+import '../../support/fakes.dart';
+
+Future<({FakeChatTransportFactory factory, LocalSessionRepository repository, ChatSession session})>
+_pumpChat(
+  WidgetTester tester, {
+  Size size = const Size(390, 844),
+  double textScale = 1,
+  List<ChatBlock> blocks = const <ChatBlock>[],
+  void Function(ChatSession session)? prepare,
+  ByokChannel? byokChannel,
+  AuthBackend? authBackend,
+  ModelObservation? observation,
+  VoidCallback? onOpenModel,
+  VoidCallback? onRelogin,
+  bool settle = true,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  final MemorySessionStore store = MemorySessionStore();
+  final LocalSessionRepository repository = LocalSessionRepository(store: store);
+  final ChatSession session = repository.create();
+  session.blocks.addAll(blocks);
+  prepare?.call(session);
+  final FakeChatTransportFactory factory = FakeChatTransportFactory();
+  final EffectiveModelStore modelStore = EffectiveModelStore(
+    observations: repository,
+    account: AuthAccountFactsSource(backend: authBackend),
+    registry: ByokRegistryFactsSource(channel: byokChannel),
+    seed: observation,
+  );
+  if (observation != null) await repository.saveModelObservation(observation);
+  addTearDown(modelStore.dispose);
+  modelStore.start();
+  await modelStore.refresh();
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+      builder: (BuildContext context, Widget? child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
+      home: ChatPage(
+        session: session,
+        repository: repository,
+        engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+        transportFactory: factory,
+        modelStore: modelStore,
+        onOpenModel: onOpenModel,
+        onRelogin: onRelogin,
+      ),
+    ),
+  );
+  if (settle) await tester.pumpAndSettle();
+  return (factory: factory, repository: repository, session: session);
+}
+
+void main() {
+  const MethodChannel defaultAuth = MethodChannel('zmo/auth');
+  const MethodChannel defaultByok = MethodChannel('zmo/byok');
+
+  setUp(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      defaultAuth,
+      (MethodCall call) async => <String, Object?>{'state': 'idle'},
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      defaultByok,
+      (MethodCall call) async => <String, Object?>{'configured': false},
+    );
+  });
+
+  tearDown(() {
+    for (final MethodChannel channel in <MethodChannel>[defaultAuth, defaultByok]) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+    }
+  });
+
+  testWidgets('审批卡三键：只点本会话允许，回执与所点一致', (WidgetTester tester) async {
+    final result = await _pumpChat(tester);
+    result.factory.emitSnapshot(
+      pendingInteractions: <Map<String, Object?>>[permissionInteraction()],
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('approval-int-1-deny')), findsOneWidget);
+    expect(find.byKey(const Key('approval-int-1-allow-session')), findsOneWidget);
+    expect(find.byKey(const Key('approval-int-1-allow-once')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('approval-int-1-allow-session')));
+    await tester.pumpAndSettle();
+
+    expect(result.factory.transport.resolved, <String>['int-1:always-1']);
+    expect(find.textContaining('已处理：本会话允许'), findsOneWidget);
+    expect(find.textContaining('待确认'), findsNothing);
+  });
+
+  testWidgets('引擎离开 ready 后审批 stale，三键不可点、计数归零', (WidgetTester tester) async {
+    final result = await _pumpChat(tester);
+    result.factory.emitSnapshot(
+      pendingInteractions: <Map<String, Object?>>[permissionInteraction()],
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('待确认 1'), findsOneWidget);
+
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedInterrupted')},
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(find.text('已失效'), findsOneWidget);
+    expect(find.textContaining('待确认'), findsNothing);
+    final OutlinedButton deny = tester.widget<OutlinedButton>(
+      find.byKey(const Key('approval-int-1-deny')),
+    );
+    expect(deny.onPressed, isNull);
+    final FilledButton once = tester.widget<FilledButton>(
+      find.byKey(const Key('approval-int-1-allow-once')),
+    );
+    expect(once.onPressed, isNull);
+  });
+
+  testWidgets('上滑后出现回到底部，点击回到底部并隐藏', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      blocks: <ChatBlock>[
+        for (int i = 0; i < 24; i++)
+          ChatBlock(id: 'a$i', kind: ChatBlockKind.assistant, text: '第 $i 条较长的消息内容，用来把对话撑出滚动区域。'),
+      ],
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-jump-bottom')), findsNothing);
+
+    await tester.drag(find.byKey(const Key('chat-list')), const Offset(0, 500));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-jump-bottom')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('chat-jump-bottom')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-jump-bottom')), findsNothing);
+  });
+
+  testWidgets('中断保留的半截回合显示轻量「未完成」标记', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      blocks: <ChatBlock>[
+        ChatBlock(id: 'u1', kind: ChatBlockKind.user, text: '跑一下', status: ChatBlockStatus.complete),
+        ChatBlock(
+          id: 'a1',
+          kind: ChatBlockKind.assistant,
+          text: '半截回答',
+          status: ChatBlockStatus.failed,
+          turnId: 'turn-1',
+        ),
+        ChatBlock(
+          id: 'summary-turn-1',
+          kind: ChatBlockKind.summary,
+          status: ChatBlockStatus.failed,
+          turnId: 'turn-1',
+          stepCount: 0,
+          durationMs: 4700,
+          text: '',
+        ),
+      ],
+    );
+
+    expect(find.text('未完成 · 0 步 · 4.7s'), findsOneWidget);
+    expect(find.textContaining('半截回答'), findsOneWidget);
+  });
+
+  testWidgets('正常完成的回合摘要不带「未完成」', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      blocks: <ChatBlock>[
+        ChatBlock(id: 'u2', kind: ChatBlockKind.user, text: '跑一下', status: ChatBlockStatus.complete),
+        ChatBlock(
+          id: 'summary-turn-2',
+          kind: ChatBlockKind.summary,
+          status: ChatBlockStatus.complete,
+          turnId: 'turn-2',
+          stepCount: 2,
+          durationMs: 1200,
+          text: '',
+        ),
+      ],
+    );
+    expect(find.text('2 步 · 1.2s'), findsOneWidget);
+    expect(find.textContaining('未完成'), findsNothing);
+  });
+
+  testWidgets('360 宽 1.3 字号：消息与输入区不溢出', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      size: const Size(360, 780),
+      textScale: 1.3,
+      blocks: <ChatBlock>[
+        ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '把登录页的错误提示改成中文，并补充一个测试'),
+        ChatBlock(
+          id: 'a',
+          kind: ChatBlockKind.assistant,
+          text: '已更新 src/login.ts，并新增 src/login.test.ts。现在错误提示会跟随当前语言。',
+        ),
+      ],
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('chat-input')), findsOneWidget);
+    expect(find.byKey(const Key('chat-send')), findsOneWidget);
+  });
+
+  testWidgets('手动停止确认后回到空闲：停止键消失、出现重新发送入口', (WidgetTester tester) async {
+    final result = await _pumpChat(tester);
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '跑测试'), assistantRow(1, '正在处理')],
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-stop')), findsOneWidget);
+    expect(find.text('执行中'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('chat-stop')));
+    await tester.pump();
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedInterrupted')},
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('chat-stop')), findsNothing);
+    expect(find.byKey(const Key('chat-send')), findsOneWidget);
+    expect(find.text('执行中'), findsNothing);
+    expect(find.byKey(const Key('chat-retry')), findsOneWidget);
+    expect(find.text('重新发送'), findsOneWidget);
+  });
+
+  testWidgets('引擎英文审批选项：按钮与回执都用中文，提交仍是原始 optionId', (WidgetTester tester) async {
+    final result = await _pumpChat(tester);
+    result.factory.emitSnapshot(
+      pendingInteractions: <Map<String, Object?>>[
+        permissionInteraction(englishLabels: true),
+      ],
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Allow once'), findsNothing);
+    expect(find.text('允许一次'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('approval-int-1-allow-once')));
+    await tester.pumpAndSettle();
+    expect(result.factory.transport.resolved, <String>['int-1:once-1']);
+    expect(find.textContaining('已处理：允许一次'), findsOneWidget);
+  });
+
+  testWidgets('稳定态与中断会话：回退提示与两个入口持续显示', (WidgetTester tester) async {
+    const MethodChannel byok = MethodChannel('zmo/byok');
+    const MethodChannel auth = MethodChannel('zmo/auth');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{'configured': false},
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+      },
+    );
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        byok,
+        null,
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        auth,
+        null,
+      );
+    });
+
+    await _pumpChat(
+      tester,
+      byokChannel: ByokChannel(),
+      authBackend: AuthChannel(),
+      onOpenModel: () {},
+      onRelogin: () {},
+      observation: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+      ),
+      prepare: (ChatSession session) {
+        session
+          ..turnModel = const TurnModel(
+            providerId: 'byok-developer-amd-com-cn',
+            modelId: 'Hy4.1-flash',
+          )
+          ..runState = SessionRunState.interrupted;
+        session.blocks.add(
+          ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '继续修', createdAt: DateTime.now()),
+        );
+      },
+    );
+
+    // 连接完成/中断稳定态仍必须保留提示条与两个入口。
+    expect(find.byKey(const Key('chat-model-fallback')), findsOneWidget);
+    expect(find.textContaining('ZCode 账号当前不可用（无可用套餐/未授权）'), findsOneWidget);
+    expect(find.byKey(const Key('chat-model-switch')), findsOneWidget);
+    expect(find.byKey(const Key('chat-model-relogin')), findsOneWidget);
+    expect(find.byKey(const Key('chat-retry')), findsOneWidget);
+  });
+
+  testWidgets('发送即落盘的首条用户消息只显示一次，连接后发出', (WidgetTester tester) async {
+    final result = await _pumpChat(
+      tester,
+      prepare: (ChatSession session) {
+        session.blocks.add(
+          ChatBlock(
+            id: 'local-user-1',
+            kind: ChatBlockKind.user,
+            text: '修个 bug',
+            status: ChatBlockStatus.complete,
+            createdAt: DateTime.now(),
+          ),
+        );
+        session.runState = SessionRunState.running;
+        session.pendingInitialSend = const TurnIntent(
+          attemptId: 'att_1',
+          text: '修个 bug',
+        );
+      },
+    );
+
+    expect(result.factory.transport.sent, <String>['修个 bug']);
+    expect(
+      result.session.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.user).length,
+      1,
+    );
+  });
+
+  testWidgets('新会话首帧就显示全局 BYOK，不闪账号默认模型', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      observation: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+      ),
+      settle: false,
+    );
+
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('账号 · GLM-5.4'), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+  });
+
+  testWidgets('旧中断会话直接显示重新发送，不依赖停止状态', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      blocks: <ChatBlock>[
+        ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '继续修这个 bug'),
+        ChatBlock(
+          id: 'a',
+          kind: ChatBlockKind.assistant,
+          text: '已改一半',
+          status: ChatBlockStatus.interrupted,
+        ),
+      ],
+      prepare: (ChatSession session) => session.runState = SessionRunState.interrupted,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('chat-stop')), findsNothing);
+    expect(find.byKey(const Key('chat-send')), findsOneWidget);
+    expect(find.byKey(const Key('chat-retry')), findsOneWidget);
+    expect(find.text('重新发送'), findsOneWidget);
+  });
+
+  testWidgets('对话模型 chip 显示真实回退模型，并给账号不可用提示', (WidgetTester tester) async {
+    const MethodChannel byok = MethodChannel('zmo/byok');
+    const MethodChannel auth = MethodChannel('zmo/auth');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{
+        'configured': true,
+        'hasKey': true,
+        'externalImport': false,
+        'providerId': 'byok-developer-amd-com-cn',
+        'providerName': 'developer.amd.com.cn',
+        'defaultModelId': 'Hy4.1-flash',
+        'modelIds': <String>['Hy4.1-flash'],
+      },
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+      },
+    );
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        byok,
+        null,
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        auth,
+        null,
+      );
+    });
+
+    await _pumpChat(
+      tester,
+      byokChannel: ByokChannel(),
+      authBackend: AuthChannel(),
+      observation: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+      ),
+      prepare: (ChatSession session) {
+        session.turnModel = const TurnModel(
+          providerId: 'byok-developer-amd-com-cn',
+          modelId: 'Hy4.1-flash',
+          requestedProviderId: 'account:zai-start-plan',
+          requestedModelId: 'GLM-5.4',
+        );
+      },
+    );
+
+    expect(find.byKey(const Key('chat-model-chip')), findsOneWidget);
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('chat-model-fallback')), findsOneWidget);
+    expect(find.textContaining('ZCode 账号当前不可用'), findsOneWidget);
+  });
+}

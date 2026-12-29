@@ -1,11 +1,14 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zcode_mobile/app/app.dart';
 import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/core/theme/zmo_tokens.dart';
+import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/onboarding/device_check.dart';
+import 'package:zcode_mobile/features/session/chat_models.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
 import 'package:zcode_mobile/features/settings/appearance/appearance_controller.dart';
 import 'package:zcode_mobile/features/settings/appearance/appearance_settings.dart';
@@ -41,10 +44,13 @@ void main() {
     required FakeEngineBridge engine,
     AppearanceSettings appearance = AppearanceSettings.defaults,
     List<SessionSummary> sessions = const <SessionSummary>[],
+    List<ChatSession> storedSessions = const <ChatSession>[],
     DeviceFacts? facts,
     bool factsAvailable = true,
     String? workspacePath = '/data/user/0/com.zcode.mobile/zmo-app',
     Size size = const Size(390, 844),
+    ModelObservation? lastModel,
+    bool settle = true,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -54,6 +60,9 @@ void main() {
       initialSettings: appearance,
       lowEndProbe: () async => false,
     );
+    final FakeSessionRepository sessionRepository = FakeSessionRepository(sessions);
+    sessionRepository.sessions.addAll(storedSessions);
+    sessionRepository.lastModelValue = lastModel;
     await tester.pumpWidget(
       ZCodeApp(
         key: UniqueKey(),
@@ -62,11 +71,12 @@ void main() {
           factsValue: factsAvailable ? (facts ?? deviceFacts()) : null,
         ),
         workspaceClient: FakeWorkspaceClient(workspacePath),
-        sessionRepository: FakeSessionRepository(sessions),
+        sessionRepository: sessionRepository,
+        initialLastModel: lastModel,
         appearanceController: appearanceController,
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) await tester.pumpAndSettle();
     return appearanceController;
   }
 
@@ -103,7 +113,7 @@ void main() {
     );
     await pumpHome(tester, engine: FakeEngineBridge(EngineStatus.initial));
 
-    expect(find.text('developer.amd.com.cn / Hy4.1-flash'), findsOneWidget);
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
   });
 
   testWidgets('登录后首页模型 chip 显示账号与账号默认模型', (WidgetTester tester) async {
@@ -118,9 +128,163 @@ void main() {
         'accountActive': true,
       },
     );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{'configured': false},
+    );
     await pumpHome(tester, engine: FakeEngineBridge(EngineStatus.initial));
 
-    expect(find.text('账号：星辰远征客 / GLM-5.4'), findsOneWidget);
+    expect(find.text('账号 · GLM-5.4'), findsOneWidget);
+  });
+
+  testWidgets('账号已登录但实际跑 BYOK：稳定态首页持续显示回退提示', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+      },
+    );
+    // 模拟 BYOK 配置读取失败：仍必须凭实际回合判定回退，不能静默。
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => throw PlatformException(code: 'byok_failed'),
+    );
+    final DateTime now = DateTime.now();
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(EngineStatus.initial),
+      lastModel: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
+      storedSessions: <ChatSession>[
+        ChatSession(
+          id: 'sess_byok_turn',
+          createdAt: now,
+          updatedAt: now,
+          title: '真实回合',
+          blocks: <ChatBlock>[
+            ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '你好', createdAt: now),
+            ChatBlock(id: 'a', kind: ChatBlockKind.assistant, text: '你好', createdAt: now),
+          ],
+          turnModel: const TurnModel(
+            providerId: 'byok-developer-amd-com-cn',
+            modelId: 'Hy4.1-flash',
+            registryFallback: true,
+          ),
+        ),
+      ],
+    );
+
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    expect(find.textContaining('ZCode 账号当前不可用（无可用套餐/未授权）'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-switch')), findsOneWidget);
+    expect(find.byKey(const Key('home-model-relogin')), findsOneWidget);
+  });
+
+  testWidgets('首页最近任务：中断会话显示已中断而不是已完成', (WidgetTester tester) async {
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(EngineStatus.initial),
+      sessions: <SessionSummary>[
+        SessionSummary(
+          id: 'sess_interrupted',
+          title: '修个 bug',
+          updatedAt: DateTime.now().subtract(const Duration(minutes: 1)),
+          state: SessionRunState.interrupted,
+        ),
+      ],
+    );
+
+    expect(find.textContaining('已中断'), findsOneWidget);
+    expect(find.textContaining('已完成'), findsNothing);
+  });
+
+  testWidgets('冷启动直接显示最近实际 BYOK 模型，不等重连', (WidgetTester tester) async {
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(EngineStatus.initial),
+      lastModel: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
+    );
+
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('账号 · GLM-5.4'), findsNothing);
+  });
+
+  testWidgets('真实回合跑在 BYOK：首页模型行显示 BYOK 并提示账号不可用', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+      },
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{
+        'configured': true,
+        'hasKey': true,
+        'externalImport': false,
+        'providerId': 'byok-developer-amd-com-cn',
+        'providerName': 'developer.amd.com.cn',
+        'defaultModelId': 'Hy4.1-flash',
+        'modelIds': <String>['Hy4.1-flash'],
+      },
+    );
+    final DateTime now = DateTime.now();
+    final ChatSession session = ChatSession(
+      id: 'sess_real',
+      createdAt: now,
+      updatedAt: now,
+      title: '真实回合',
+      blocks: <ChatBlock>[
+        ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '你好', createdAt: now),
+        ChatBlock(id: 'a', kind: ChatBlockKind.assistant, text: '你好', createdAt: now),
+      ],
+      turnModel: const TurnModel(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+      ),
+    );
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(EngineStatus.initial),
+      lastModel: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
+      storedSessions: <ChatSession>[session],
+    );
+
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    expect(find.textContaining('ZCode 账号当前不可用（无可用套餐/未授权）'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-switch')), findsOneWidget);
+    expect(find.byKey(const Key('home-model-relogin')), findsOneWidget);
   });
 
   testWidgets('账号凭据读取失败时不退回 BYOK 误导', (WidgetTester tester) async {
@@ -236,11 +400,13 @@ void main() {
           title: '会话 $i',
           updatedAt: DateTime.now().subtract(Duration(minutes: i)),
           state: SessionRunState.idle,
+          unread: i == 1,
         ),
     ];
     await pumpHome(tester, engine: FakeEngineBridge(EngineStatus.initial), sessions: sessions);
 
     expect(find.text('会话 1'), findsOneWidget);
+    expect(find.byKey(const Key('unread-s1')), findsOneWidget);
     expect(find.text('会话 3'), findsOneWidget);
     expect(find.text('会话 4'), findsNothing);
     expect(find.text('全部 5 个'), findsOneWidget);
@@ -301,6 +467,67 @@ void main() {
     final double heroHeight = tester.getSize(find.byKey(const Key('home-hero'))).height;
     expect(heroHeight, lessThanOrEqualTo(780 * 0.25));
   });
+
+  testWidgets('360 宽 1.3 字号：回退提示与两个入口仍可见且不与主位重叠', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+      },
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{
+        'configured': true,
+        'hasKey': true,
+        'providerId': 'byok-developer-amd-com-cn',
+        'defaultModelId': 'Hy4.1-flash',
+        'modelIds': <String>['Hy4.1-flash'],
+      },
+    );
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+      appearance: const AppearanceSettings(fontScale: 1.3),
+      size: const Size(360, 780),
+      lastModel: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        selectionSource: ModelSelectionSource.fallback,
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    expect(find.byKey(const Key('home-model-switch')), findsOneWidget);
+    expect(find.byKey(const Key('home-model-relogin')), findsOneWidget);
+    expect(find.text('切换模型'), findsOneWidget);
+    expect(find.text('重新登录'), findsOneWidget);
+
+    final Rect notice = tester.getRect(find.byKey(const Key('home-model-fallback')));
+    final Rect hero = tester.getRect(find.byKey(const Key('home-hero')));
+    expect(notice.top, greaterThanOrEqualTo(0));
+    expect(notice.bottom, lessThanOrEqualTo(780));
+    expect(notice.bottom, lessThanOrEqualTo(hero.top), reason: '提示不得与主位重叠');
+    expect(notice.width, lessThanOrEqualTo(360), reason: '提示不得横向截断');
+    expect(hero.bottom, lessThanOrEqualTo(780), reason: '主位不得被提示挤出视口');
+    final RenderParagraph noticeText = tester.renderObject<RenderParagraph>(
+      find
+          .descendant(
+            of: find.byKey(const Key('home-model-fallback')),
+            matching: find.byType(Text),
+          )
+          .first,
+    );
+    expect(noticeText.didExceedMaxLines, isFalse, reason: '提示文案不得被省略号截断');  });
 
   testWidgets('360/390/430/1280 明暗与 1.3 字号均无溢出', (WidgetTester tester) async {
     for (final double width in <double>[360, 390, 430, 1280]) {

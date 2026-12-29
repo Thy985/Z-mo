@@ -3,12 +3,13 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/config/app_config.dart';
+import '../core/model/model_observation.dart';
 import '../core/theme/app_theme.dart';
 import '../engine/engine_bridge.dart';
 import '../engine/platform_engine_bridge.dart';
 import '../features/onboarding/device_check_channel.dart';
 import '../features/onboarding/onboarding_gate.dart';
-import '../features/session/session_summary.dart';
+import '../features/session/session_repository.dart';
 import '../features/settings/appearance/appearance_controller.dart';
 import '../features/settings/appearance/appearance_scope.dart';
 import '../features/settings/appearance/appearance_settings.dart';
@@ -32,6 +33,7 @@ class ZCodeApp extends StatefulWidget {
     this.appearanceController,
     this.appearanceStore,
     this.sessionRepository,
+    this.initialLastModel,
     this.workspaceClient,
     this.glassSupported = true,
   });
@@ -45,6 +47,9 @@ class ZCodeApp extends StatefulWidget {
   final AppearanceController? appearanceController;
   final AppearanceStore? appearanceStore;
   final SessionRepository? sessionRepository;
+
+  /// 冷启动预读的最近实际模型，保证首帧就显示 BYOK 而不是账号默认模型。
+  final ModelObservation? initialLastModel;
 
   /// 工作区路径读取；缺省走原生 `zmo/engine.workspace`。
   final EngineWorkspaceClient? workspaceClient;
@@ -118,6 +123,7 @@ class _ZCodeAppState extends State<ZCodeApp> {
                 byokChannel: widget.byokChannel,
                 authBackend: widget.authBackend,
                 sessionRepository: widget.sessionRepository,
+                initialLastModel: widget.initialLastModel,
                 workspaceClient: widget.workspaceClient,
               ),
             ),
