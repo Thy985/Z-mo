@@ -1,7 +1,9 @@
 package com.zcode.mobile
 
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 /**
  * 账号权益事实：只离线读官方落盘文件，不请求任何网络端点。
@@ -38,6 +40,8 @@ internal object AccountEntitlement {
     )
 
     private data class ProviderRule(val key: String?, val json: JSONObject)
+
+    private const val TAG = "ZmoAuth"
 
     private const val NO_PLAN_REASON = "coding_plan_not_entitled"
 
@@ -145,6 +149,128 @@ internal object AccountEntitlement {
         if (entitled == true) return Facts(Status.ACTIVE, "", providerId)
         if (enabled == true) return Facts(Status.ACTIVE, "", providerId)
         return Facts(Status.UNKNOWN, "enabled_missing", providerId)
+    }
+
+    /**
+     * 只读诊断入口：行为与 [resolve] 完全一致，仅额外把候选文件与规则判定写到 logcat。
+     * 所有日志都是 best-effort，任何解析/打印异常都不影响返回结果。
+     */
+    fun diagnose(
+        modelProvidersFile: File?,
+        providerConfigFile: File?,
+        modelProvidersJson: String?,
+        providerConfigJson: String?,
+        credentialsPresent: Boolean,
+        credentialError: String,
+    ): Facts {
+        val facts = resolve(
+            modelProvidersJson = modelProvidersJson,
+            providerConfigJson = providerConfigJson,
+            credentialsPresent = credentialsPresent,
+            credentialError = credentialError,
+        )
+        runCatching {
+            logDiagnostics(
+                modelProvidersFile = modelProvidersFile,
+                providerConfigFile = providerConfigFile,
+                modelProvidersJson = modelProvidersJson,
+                providerConfigJson = providerConfigJson,
+                credentialsPresent = credentialsPresent,
+                facts = facts,
+            )
+        }
+        return facts
+    }
+
+    private fun logDiagnostics(
+        modelProvidersFile: File?,
+        providerConfigFile: File?,
+        modelProvidersJson: String?,
+        providerConfigJson: String?,
+        credentialsPresent: Boolean,
+        facts: Facts,
+    ) {
+        Log.i(TAG, "[entitlement] credentialsPresent=$credentialsPresent")
+        logCandidate("model-providers.json", modelProvidersFile, modelProvidersJson)
+        logCandidate("provider_config.json", providerConfigFile, providerConfigJson)
+        Log.i(TAG, "[entitlement] defaultProviderId=${defaultProviderId(providerConfigJson) ?: "-"}")
+        logRules("model-providers.json", providerRules(modelProvidersJson))
+        logRules("provider_config.json", providerRules(providerConfigJson))
+        Log.i(
+            TAG,
+            "[entitlement] selectedProviderId=${facts.providerId ?: "-"} " +
+                "planStatus=${facts.status.wire} reason=${facts.reason.ifEmpty { "-" }}",
+        )
+    }
+
+    private fun logCandidate(label: String, file: File?, json: String?) {
+        val exists = file?.isFile == true
+        val size = if (exists) runCatching { file.length() }.getOrDefault(-1L) else -1L
+        Log.i(
+            TAG,
+            "[entitlement] candidate=$label path=${file?.absolutePath ?: "-"} " +
+                "exists=$exists sizeBytes=$size readable=${json != null}",
+        )
+        if (json.isNullOrBlank()) {
+            Log.i(TAG, "[entitlement] source=$label shape=missing rules=0")
+            return
+        }
+        val text = json.trim()
+        val shape = when {
+            text.startsWith("[") -> "array"
+            text.startsWith("{") -> "object"
+            else -> "invalid"
+        }
+        val detail = if (shape == "object") {
+            val root = runCatching { JSONObject(text) }.getOrNull()
+            if (root == null) {
+                "parseError=JSONObject"
+            } else {
+                "topKeys=${keysOf(root)}"
+            }
+        } else if (shape == "array") {
+            val array = runCatching { JSONArray(text) }.getOrNull()
+            if (array == null) {
+                "parseError=JSONArray"
+            } else {
+                "length=${array.length()} firstKeys=${array.optJSONObject(0)?.let(::keysOf) ?: "[]"}"
+            }
+        } else {
+            "parseError=not_json"
+        }
+        Log.i(TAG, "[entitlement] source=$label shape=$shape $detail")
+    }
+
+    private fun keysOf(json: JSONObject): String {
+        val keys = json.keys()
+        val values = mutableListOf<String>()
+        while (keys.hasNext() && values.size < 20) values += keys.next()
+        val suffix = if (keys.hasNext()) ",..." else ""
+        return values.joinToString(prefix = "[", postfix = "$suffix]")
+    }
+
+    private fun logRules(label: String, rules: List<ProviderRule>?) {
+        if (rules == null) {
+            Log.i(TAG, "[entitlement] source=$label parsedRules=0")
+            return
+        }
+        Log.i(TAG, "[entitlement] source=$label parsedRules=${rules.size}")
+        rules.forEachIndexed { index, rule ->
+            val access = access(rule)
+            val config = providerConfig(rule)
+            val type = access?.optString("type")?.trim().orEmpty().ifEmpty { "-" }
+            val enabled = nullableBoolean(config, "enabled")?.toString() ?: "missing"
+            val reason = config.optString("systemDisabledReason").trim().ifEmpty { "-" }
+            val entitled = nullableBoolean(access, "entitled")?.toString() ?: "missing"
+            val (account, why) = accountDecision(rule)
+            Log.i(
+                TAG,
+                "[entitlement] rule[$label][$index] id=${providerId(rule) ?: "-"} " +
+                    "access.type=$type config.enabled=$enabled " +
+                    "config.systemDisabledReason=$reason access.entitled=$entitled " +
+                    "accountProvider=$account why=$why",
+            )
+        }
     }
 
     /** 兼容官方可能出现的几种容器形态，始终只取 provider 规则列表。 */
@@ -260,19 +386,25 @@ internal object AccountEntitlement {
         return source.optBoolean(key, false)
     }
 
-    private fun isAccountProvider(rule: ProviderRule): Boolean {
+    private fun isAccountProvider(rule: ProviderRule): Boolean = accountDecision(rule).first
+
+    private fun accountDecision(rule: ProviderRule): Pair<Boolean, String> {
         val rawId = rawProviderId(rule).lowercase()
-        if (rawId.startsWith("account:")) return true
-        if (isAccountCanonical(canonicalProviderId(rawId))) return true
+        if (rawId.startsWith("account:")) return true to "id_account_prefix"
+        val canonical = canonicalProviderId(rawId)
+        if (isAccountCanonical(canonical)) {
+            return true to "id_account_family:${canonical ?: "-"}"
+        }
         val type = access(rule)?.optString("type")?.trim()?.lowercase()
-        if (type in accountAccessTypes) return true
+        if (type in accountAccessTypes) return true to "access_type:$type"
         // 只有账号 Provider 的 access 才会带 entitled；字段存在即可确认身份。
-        if (access(rule)?.has("entitled") == true) return true
+        if (access(rule)?.has("entitled") == true) return true to "access_entitled_present"
         val reason = providerConfig(rule)
             .optString("systemDisabledReason")
             .trim()
             .lowercase()
-        return reason.startsWith("coding_plan_")
+        if (reason.startsWith("coding_plan_")) return true to "reason:$reason"
+        return false to "not_account_provider"
     }
 
     /**

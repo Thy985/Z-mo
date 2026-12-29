@@ -230,12 +230,16 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
                 providerConfigFile().takeIf { it.isFile }?.readText(Charsets.UTF_8),
             )
         }.getOrElse { AccountProfile.ProviderSelection(null, null, false) }
+        val modelProviders = modelProvidersFile()
+        val personalConfig = providerConfigFile()
         val entitlement = runCatching {
-            AccountEntitlement.resolve(
-                modelProvidersJson = modelProvidersFile()
+            AccountEntitlement.diagnose(
+                modelProvidersFile = modelProviders,
+                providerConfigFile = personalConfig,
+                modelProvidersJson = modelProviders
                     .takeIf { it.isFile }
                     ?.readText(Charsets.UTF_8),
-                providerConfigJson = providerConfigFile()
+                providerConfigJson = personalConfig
                     .takeIf { it.isFile }
                     ?.readText(Charsets.UTF_8),
                 credentialsPresent = credentials.isFile,
