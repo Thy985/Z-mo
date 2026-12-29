@@ -241,7 +241,7 @@ void main() {
     expect(find.text('当前使用：BYOK · Hy4.1-flash'), findsOneWidget);
     expect(find.text('默认：Hy4.1-flash（账号默认 GLM-5.4 未生效）'), findsOneWidget);
     expect(find.byKey(const Key('model-fallback')), findsOneWidget);
-    expect(find.textContaining('ZCode 账号当前不可用（无可用套餐/未授权）'), findsOneWidget);
+    expect(find.textContaining('账号状态待确认'), findsOneWidget);
     expect(find.byKey(const Key('model-switch')), findsOneWidget);
     expect(find.byKey(const Key('model-relogin')), findsOneWidget);
     expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）'), findsOneWidget);

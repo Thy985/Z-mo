@@ -130,7 +130,7 @@ void main() {
 
     expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
     expect(find.byKey(const Key('settings-model-fallback')), findsOneWidget);
-    expect(find.textContaining('ZCode 账号当前不可用'), findsOneWidget);
+    expect(find.textContaining('账号状态待确认'), findsOneWidget);
     expect(find.textContaining('当前未生效（已回退 BYOK）'), findsOneWidget);
     expect(find.byKey(const Key('settings-model-switch')), findsOneWidget);
     expect(find.byKey(const Key('settings-relogin')), findsOneWidget);

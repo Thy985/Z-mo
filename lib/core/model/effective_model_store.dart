@@ -138,6 +138,8 @@ class EffectiveModelStore extends ChangeNotifier {
       a.byokConfigured == b.byokConfigured &&
       a.fallback == b.fallback &&
       a.selectionSource == b.selectionSource &&
+      a.planStatus == b.planStatus &&
+      a.planReason == b.planReason &&
       a.note == b.note;
 
   @override

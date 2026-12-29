@@ -386,4 +386,83 @@ void main() {
     expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
     expect(store.value.fallback, isTrue);
   });
+
+  test('planStatus 由原生事实进入 store，并按状态切换提示文案', () async {
+    Map<String, Object?> accountWithPlan(String planStatus) => <String, Object?>{
+      ...signedIn(),
+      'planStatus': planStatus,
+    };
+    final LocalSessionRepository repository = LocalSessionRepository(
+      store: MemorySessionStore(),
+    );
+    await repository.saveModelObservation(
+      const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
+    );
+
+    mockChannels(account: accountWithPlan('no_plan'), byokValue: byokConfigured());
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: repository,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+    );
+    addTearDown(store.dispose);
+    store.start();
+    await store.refresh();
+
+    expect(store.value.planStatus, AccountPlanStatus.noPlan);
+    expect(store.value.fallbackNotice, '账号无可用套餐，已使用 BYOK · Hy4.1-flash');
+
+    mockChannels(account: accountWithPlan('unknown'), byokValue: byokConfigured());
+    await store.refresh();
+    expect(store.value.planStatus, AccountPlanStatus.unknown);
+    expect(store.value.fallbackNotice, '账号状态待确认，已使用 BYOK · Hy4.1-flash');
+
+    mockChannels(account: accountWithPlan('auth_failed'), byokValue: byokConfigured());
+    await store.refresh();
+    expect(store.value.planStatus, AccountPlanStatus.authFailed);
+    expect(store.value.fallbackNotice, '账号鉴权失败，已使用 BYOK · Hy4.1-flash');
+  });
+
+  test('v1 迁移 + 账号 active：按账号重新裁决，不继续误标 BYOK', () async {
+    mockChannels(
+      account: <String, Object?>{...signedIn(), 'planStatus': 'active'},
+      byokValue: byokConfigured(),
+    );
+    final MemorySessionStore raw = MemorySessionStore(
+      jsonEncode(<String, Object?>{
+        'version': 1,
+        'lastModel': <String, Object?>{
+          'providerId': 'byok-developer-amd-com-cn',
+          'modelId': 'Hy4.1-flash',
+        },
+        'sessions': <Object?>[],
+      }),
+    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: raw);
+    final ModelObservation? seeded = await repository.lastModel();
+    expect(seeded!.needsRefresh, isTrue);
+
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: repository,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+      seed: seeded,
+    );
+    addTearDown(store.dispose);
+    store.start();
+    await store.refresh();
+
+    expect(store.value.freshness, ModelFreshness.stale);
+    expect(store.value.planStatus, AccountPlanStatus.active);
+    expect(store.value.source, ModelSource.account);
+    expect(store.value.chipLabel, '账号 · GLM-5.4');
+    expect(store.value.fallback, isFalse);
+    expect(store.value.fallbackNotice, isNull);
+  });
 }

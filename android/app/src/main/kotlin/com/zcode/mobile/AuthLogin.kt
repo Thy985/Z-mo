@@ -230,10 +230,25 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
                 providerConfigFile().takeIf { it.isFile }?.readText(Charsets.UTF_8),
             )
         }.getOrElse { AccountProfile.ProviderSelection(null, null, false) }
+        val entitlement = runCatching {
+            AccountEntitlement.resolve(
+                modelProvidersJson = modelProvidersFile()
+                    .takeIf { it.isFile }
+                    ?.readText(Charsets.UTF_8),
+                providerConfigJson = providerConfigFile()
+                    .takeIf { it.isFile }
+                    ?.readText(Charsets.UTF_8),
+                credentialsPresent = credentials.isFile,
+                credentialError = identity.error,
+            )
+        }.getOrElse {
+            AccountEntitlement.Facts(AccountEntitlement.Status.UNKNOWN, "entitlement_read_failed")
+        }
         if (selection.accountActive && selection.providerId != null) {
             // 内部 provider id 只留在日志，UI 用账号身份展示。
             Log.i(TAG, "[account] 当前 Provider=${selection.providerId} model=${selection.defaultModelId}")
         }
+        Log.i(TAG, "[account] planStatus=${entitlement.status.wire} reason=${entitlement.reason}")
         return mapOf(
             "state" to when (state) {
                 State.IDLE -> "idle"
@@ -253,6 +268,9 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             "defaultModelId" to selection.defaultModelId,
             "providerId" to selection.providerId,
             "accountActive" to selection.accountActive,
+            "planStatus" to entitlement.status.wire,
+            "planReason" to entitlement.reason,
+            "planProviderId" to entitlement.providerId,
         )
     }
 
@@ -338,6 +356,10 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
 
     private fun providerConfigFile(): File =
         File(File(EnginePaths.serverRoot(context), ".zcode/v2"), "provider_config.json")
+
+    /** 官方账号 Provider 权益文件；只读，不请求任何网络端点。 */
+    private fun modelProvidersFile(): File =
+        File(File(EnginePaths.serverRoot(context), ".zcode/v2"), "model-providers.json")
 
     private fun credentialsFile(): File =
         File(File(EnginePaths.serverRoot(context), ".zcode/v2"), "credentials.json")

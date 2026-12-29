@@ -40,8 +40,7 @@ void main() {
     requestedModelId: 'GLM-5.4',
     registryFallback: true,
   );
-  const String expectedNotice =
-      'ZCode 账号当前不可用（无可用套餐/未授权），已使用 BYOK · Hy4.1-flash';
+  const String expectedNotice = '账号无可用套餐，已使用 BYOK · Hy4.1-flash';
 
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -53,6 +52,8 @@ void main() {
         'defaultModelId': 'GLM-5.4',
         'providerId': 'account:zai-start-plan',
         'accountActive': true,
+        'planStatus': 'no_plan',
+        'planReason': 'coding_plan_not_entitled',
       },
     );
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -323,5 +324,87 @@ void main() {
 
     expect(<String>[homeNotice, chatNotice, settingsNotice, modelNotice], everyElement(expectedNotice));
     expect(<String>{homeNotice, chatNotice, settingsNotice, modelNotice}.length, 1);
+  });
+
+  Future<void> pumpHome(
+    WidgetTester tester, {
+    required Map<String, Object?> account,
+    ModelObservation? lastModel,
+  }) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => account,
+    );
+    final FakeSessionRepository sessions = FakeSessionRepository();
+    sessions.lastModelValue = lastModel;
+    await tester.pumpWidget(
+      ZCodeApp(
+        key: UniqueKey(),
+        engineBridge: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+        deviceCheckChannel: FakeDeviceChannel(factsValue: deviceFacts()),
+        workspaceClient: FakeWorkspaceClient('/tmp/zmo-app'),
+        sessionRepository: sessions,
+        initialLastModel: lastModel,
+        appearanceController: AppearanceController(
+          initialSettings: AppearanceSettings.defaults,
+          lowEndProbe: () async => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Map<String, Object?> accountWith(String planStatus) => <String, Object?>{
+    'state': 'idle',
+    'signedIn': true,
+    'accountLabel': '星辰远征客',
+    'defaultModelId': 'GLM-5.4',
+    'providerId': 'account:zai-start-plan',
+    'accountActive': true,
+    'planStatus': planStatus,
+  };
+
+  testWidgets('冷启动无回合：账号权益 active 时显示账号模型，不误标 BYOK', (WidgetTester tester) async {
+    await pumpHome(tester, account: accountWith('active'));
+
+    expect(find.text('账号 · GLM-5.4'), findsOneWidget);
+    expect(find.text('BYOK · Hy4.1-flash'), findsNothing);
+    expect(find.byKey(const Key('home-model-fallback')), findsNothing);
+  });
+
+  testWidgets('unknown 权益：提示账号状态待确认，不说无可用套餐', (WidgetTester tester) async {
+    await pumpHome(tester, account: accountWith('unknown'), lastModel: observedByok);
+
+    expect(
+      noticeText(tester, const Key('home-model-fallback')),
+      '账号状态待确认，已使用 BYOK · Hy4.1-flash',
+    );
+    expect(find.textContaining('无可用套餐'), findsNothing);
+  });
+
+  testWidgets('no_plan 权益：提示账号无可用套餐', (WidgetTester tester) async {
+    await pumpHome(tester, account: accountWith('no_plan'), lastModel: observedByok);
+
+    expect(
+      noticeText(tester, const Key('home-model-fallback')),
+      '账号无可用套餐，已使用 BYOK · Hy4.1-flash',
+    );
+  });
+
+  testWidgets('用户显式选择 BYOK：无套餐也不提示回退', (WidgetTester tester) async {
+    await pumpHome(
+      tester,
+      account: accountWith('no_plan'),
+      lastModel: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'byok-developer-amd-com-cn',
+        requestedModelId: 'Hy4.1-flash',
+        selectionSource: ModelSelectionSource.userSelected,
+      ),
+    );
+
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-fallback')), findsNothing);
   });
 }

@@ -26,7 +26,7 @@ const ModelObservation _byokTurn = ModelObservation(
 );
 
 void main() {
-  test('真实回合跑在 BYOK：模型显示 BYOK，并给出账号不可用提示', () {
+  test('真实回合跑在 BYOK：模型显示 BYOK，并按待确认口径提示', () {
     final EffectiveModel model = resolveEffectiveModel(
       account: _signedIn,
       registry: _byok,
@@ -37,14 +37,82 @@ void main() {
     expect(model.source, ModelSource.byok);
     expect(model.chipLabel, 'BYOK · Hy4.1-flash');
     expect(model.fallback, isTrue);
-    expect(
-      model.fallbackNotice,
-      'ZCode 账号当前不可用（无可用套餐/未授权），已使用 BYOK · Hy4.1-flash',
-    );
+    expect(model.fallbackNotice, '账号状态待确认，已使用 BYOK · Hy4.1-flash');
     expect(model.accountNote, '已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）');
     expect(model.configTitle, '模型配置：BYOK 生效');
     expect(model.currentLine, '当前使用：BYOK · Hy4.1-flash');
     expect(model.defaultLine, '默认：Hy4.1-flash（账号默认 GLM-5.4 未生效）');
+  });
+
+  test('账号权益分层：no_plan / auth_failed / active / unknown 文案各不相同', () {
+    EffectiveModel withPlan(AccountPlanStatus status) => resolveEffectiveModel(
+      account: AccountFacts(
+        signedIn: true,
+        label: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+        planStatus: status,
+      ),
+      registry: _byok,
+      observation: _byokTurn,
+    );
+
+    expect(
+      withPlan(AccountPlanStatus.noPlan).fallbackNotice,
+      '账号无可用套餐，已使用 BYOK · Hy4.1-flash',
+    );
+    expect(
+      withPlan(AccountPlanStatus.authFailed).fallbackNotice,
+      '账号鉴权失败，已使用 BYOK · Hy4.1-flash',
+    );
+    expect(
+      withPlan(AccountPlanStatus.unknown).fallbackNotice,
+      '账号状态待确认，已使用 BYOK · Hy4.1-flash',
+    );
+    // active 但这一轮实际仍落在 BYOK：只说明账号模型未生效，不说「无套餐」。
+    expect(
+      withPlan(AccountPlanStatus.active).fallbackNotice,
+      '账号模型未生效，已使用 BYOK · Hy4.1-flash',
+    );
+  });
+
+  test('账号权益 active 且默认指向账号：冷启动无回合也显示账号模型，不误标 BYOK', () {
+    final EffectiveModel model = resolveEffectiveModel(
+      account: const AccountFacts(
+        signedIn: true,
+        label: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+        planStatus: AccountPlanStatus.active,
+      ),
+      registry: _byok,
+    );
+
+    expect(model.freshness, ModelFreshness.registryOnly);
+    expect(model.source, ModelSource.account);
+    expect(model.chipLabel, '账号 · GLM-5.4');
+    expect(model.fallback, isFalse);
+    expect(model.fallbackNotice, isNull);
+    expect(model.planStatus, AccountPlanStatus.active);
+  });
+
+  test('账号权益未知且字段缺失：保持 unknown，不猜成无可用套餐', () {
+    final EffectiveModel model = resolveEffectiveModel(
+      account: const AccountFacts(
+        signedIn: true,
+        label: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+      ),
+      registry: _byok,
+    );
+
+    expect(model.fallback, isTrue);
+    expect(model.planStatus, AccountPlanStatus.unknown);
+    expect(model.fallbackNotice, '账号状态待确认，已使用 BYOK · Hy4.1-flash');
   });
 
   test('引擎明确 registryFallback：读不到 BYOK 配置时也提示回退', () {
@@ -61,10 +129,7 @@ void main() {
 
     expect(model.chipLabel, 'BYOK · Hy4.1-flash');
     expect(model.fallback, isTrue);
-    expect(
-      model.fallbackNotice,
-      'ZCode 账号当前不可用（无可用套餐/未授权），已使用 BYOK · Hy4.1-flash',
-    );
+    expect(model.fallbackNotice, '账号状态待确认，已使用 BYOK · Hy4.1-flash');
   });
 
   test('账号模型真的生效：账号优先，不给回退提示', () {

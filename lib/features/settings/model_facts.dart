@@ -40,6 +40,8 @@ class AuthAccountFactsSource implements AccountFactsSource {
     defaultModelId: status.defaultModelId,
     providerId: status.providerId,
     accountActive: status.accountActive,
+    planStatus: status.planStatus,
+    planReason: status.planReason,
   );
 }
 

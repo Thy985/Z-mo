@@ -326,7 +326,7 @@ void main() {
 
     // 连接完成/中断稳定态仍必须保留提示条与两个入口。
     expect(find.byKey(const Key('chat-model-fallback')), findsOneWidget);
-    expect(find.textContaining('ZCode 账号当前不可用（无可用套餐/未授权）'), findsOneWidget);
+    expect(find.textContaining('账号状态待确认'), findsOneWidget);
     expect(find.byKey(const Key('chat-model-switch')), findsOneWidget);
     expect(find.byKey(const Key('chat-model-relogin')), findsOneWidget);
     expect(find.byKey(const Key('chat-retry')), findsOneWidget);
@@ -458,6 +458,6 @@ void main() {
     expect(find.byKey(const Key('chat-model-chip')), findsOneWidget);
     expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
     expect(find.byKey(const Key('chat-model-fallback')), findsOneWidget);
-    expect(find.textContaining('ZCode 账号当前不可用'), findsOneWidget);
+    expect(find.textContaining('账号状态待确认'), findsOneWidget);
   });
 }

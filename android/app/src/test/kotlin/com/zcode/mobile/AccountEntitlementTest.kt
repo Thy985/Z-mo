@@ -1,0 +1,195 @@
+package com.zcode.mobile
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** 账号权益离线判定：四种状态 + 字段缺失，不触达网络与 Android API。 */
+class AccountEntitlementTest {
+    private fun providers(vararg rules: String): String {
+        return """{"providerRules":[${rules.joinToString(",")}]}"""
+    }
+
+    private fun accountRule(
+        providerId: String = "account:zai-start-plan",
+        enabled: Boolean? = true,
+        reason: String? = null,
+        accessType: String = "zhipu-account",
+    ): String {
+        val fields = buildList {
+            if (enabled != null) add(""""enabled":$enabled""")
+            if (reason != null) add(""""systemDisabledReason":"$reason"""")
+            add(""""access":{"type":"$accessType"}""")
+        }
+        return """{"providerId":"$providerId","config":{${fields.joinToString(",")}}}"""
+    }
+
+    private fun config(providerId: String = "account:zai-start-plan"): String =
+        """{"config":{"defaultModelSelection":{"providerId":"$providerId","modelId":"GLM-5.4"}}}"""
+
+    @Test
+    fun `账号 Provider 启用且无禁用原因：active`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = providers(accountRule()),
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.ACTIVE, facts.status)
+        assertEquals("", facts.reason)
+        assertEquals("account:zai-start-plan", facts.providerId)
+    }
+
+    @Test
+    fun `coding_plan_not_entitled：no_plan`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = providers(
+                accountRule(enabled = false, reason = "coding_plan_not_entitled"),
+            ),
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.NO_PLAN, facts.status)
+        assertEquals("coding_plan_not_entitled", facts.reason)
+    }
+
+    @Test
+    fun `凭据不可用：auth_failed`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = providers(accountRule()),
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "凭据解析失败：IllegalArgumentException",
+        )
+
+        assertEquals(AccountEntitlement.Status.AUTH_FAILED, facts.status)
+        assertEquals("credential_unavailable", facts.reason)
+    }
+
+    @Test
+    fun `禁用原因指向鉴权失败：auth_failed`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = providers(
+                accountRule(enabled = false, reason = "oauth_token_expired"),
+            ),
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.AUTH_FAILED, facts.status)
+        assertEquals("oauth_token_expired", facts.reason)
+    }
+
+    @Test
+    fun `字段缺失无法判定：unknown，不猜成无套餐`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = providers(
+                """{"providerId":"account:zai-start-plan","config":{}}""",
+            ),
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.UNKNOWN, facts.status)
+        assertEquals("enabled_missing", facts.reason)
+    }
+
+    @Test
+    fun `model-providers 缺失：退回 provider_config 的 providerRules`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = null,
+            providerConfigJson = """{"config":{"providerConfigRules":{"providerRules":[
+                ${accountRule()}
+            ]}}}""",
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.ACTIVE, facts.status)
+    }
+
+    @Test
+    fun `model-providers 只有 BYOK 规则：继续看 provider_config 的账号规则`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = providers(
+                """{"providerId":"byok-developer","config":{"enabled":true}}""",
+            ),
+            providerConfigJson = """{"config":{"providerConfigRules":{"providerRules":[
+                ${accountRule()}
+            ]}}}""",
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.ACTIVE, facts.status)
+    }
+
+    @Test
+    fun `文件缺失或没有账号 Provider：unknown`() {
+        assertEquals(
+            AccountEntitlement.Status.UNKNOWN,
+            AccountEntitlement.resolve(null, null, credentialsPresent = true, credentialError = "")
+                .status,
+        )
+        val noAccount = AccountEntitlement.resolve(
+            modelProvidersJson = providers(
+                """{"providerId":"byok-developer","config":{"enabled":true}}""",
+            ),
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+        assertEquals(AccountEntitlement.Status.UNKNOWN, noAccount.status)
+        assertEquals("account_provider_missing", noAccount.reason)
+    }
+
+    @Test
+    fun `没有凭据：unknown（未登录不等于鉴权失败）`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = providers(accountRule()),
+            providerConfigJson = config(),
+            credentialsPresent = false,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.UNKNOWN, facts.status)
+        assertEquals("credentials_missing", facts.reason)
+    }
+
+    @Test
+    fun `其它禁用原因保留但按 unknown 处理；provider disabled 也是 unknown`() {
+        val otherReason = AccountEntitlement.resolve(
+            modelProvidersJson = providers(accountRule(enabled = false, reason = "region_restricted")),
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+        assertEquals(AccountEntitlement.Status.UNKNOWN, otherReason.status)
+        assertEquals("region_restricted", otherReason.reason)
+
+        val disabled = AccountEntitlement.resolve(
+            modelProvidersJson = providers(accountRule(enabled = false)),
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+        assertEquals(AccountEntitlement.Status.UNKNOWN, disabled.status)
+        assertEquals("provider_disabled", disabled.reason)
+    }
+
+    @Test
+    fun `嵌套 config 容器同样能读到 providerRules`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = """{"config":{"providerRules":[${accountRule()}]}}""",
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.ACTIVE, facts.status)
+    }
+}

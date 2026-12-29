@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../../core/model/effective_model.dart';
 import 'auth_output.dart';
 
 /// 账号登录的原生状态。
@@ -19,6 +20,8 @@ class AuthStatus {
     this.defaultModelId,
     this.providerId,
     this.accountActive = false,
+    this.planStatus = AccountPlanStatus.unknown,
+    this.planReason = '',
     this.flowId,
   });
 
@@ -47,6 +50,12 @@ class AuthStatus {
 
   /// 当前默认选择是否指向账号 Provider（`account:*` / `zhipu-account`）。
   final bool accountActive;
+
+  /// 离线读到的账号权益事实（active/no_plan/unknown/auth_failed）。
+  final AccountPlanStatus planStatus;
+
+  /// 原生判定原因（诊断用，不直接展示）。
+  final String planReason;
 
   static const AuthStatus idle = AuthStatus(state: AuthState.idle);
 
@@ -77,6 +86,8 @@ class AuthStatus {
       defaultModelId: _text(map['defaultModelId']),
       providerId: _text(map['providerId']),
       accountActive: map['accountActive'] == true,
+      planStatus: AccountPlanStatus.parse(map['planStatus']),
+      planReason: map['planReason']?.toString() ?? '',
       flowId: map['flowId'] is int ? map['flowId']! as int : null,
     );
   }
