@@ -354,9 +354,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
         }
         // 账号未生效、实际跑在 BYOK：默认标记必须跟实际模型走，不能挂账号的 GLM。
         final String? actual = effective.modelId;
-        if (effective.source == ModelSource.byok &&
-            actual != null &&
-            _models.contains(actual)) {
+        if (effective.source == ModelSource.byok && actual != null && _models.contains(actual)) {
           _defaultModel = actual;
         }
         _syncAccountCardMessage();
@@ -474,8 +472,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
         providerName: _providerName.text,
         baseUrl: _baseUrl.text,
       );
-      final String savedModelId =
-          _defaultModel != null && savedModels.contains(_defaultModel)
+      final String savedModelId = _defaultModel != null && savedModels.contains(_defaultModel)
           ? _defaultModel!
           : savedModels.first;
       final String cleanup = externalCleanupNote(
@@ -500,12 +497,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
           _notice = '已保存并生效：${_models.length} 个模型（默认 $_defaultModel），引擎已就绪$cleanup';
           _noticeError = null;
           // 记为「用户主动选择 BYOK」，回退提示应消失；provider/model 用本次保存值。
-          unawaited(
-            _recordUserByokSelection(
-              providerId: savedProviderId,
-              modelId: savedModelId,
-            ),
-          );
+          unawaited(_recordUserByokSelection(providerId: savedProviderId, modelId: savedModelId));
         } else {
           _notice = null;
           _noticeError = '已保存，但重启引擎失败：${result.detail.isEmpty ? '未知错误' : result.detail}$cleanup';

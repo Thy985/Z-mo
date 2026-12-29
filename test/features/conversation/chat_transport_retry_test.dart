@@ -46,10 +46,10 @@ void main() {
     expect(envelope['type'], 'retryTurn');
     expect(envelope['baseRevision'], 3);
     expect(envelope['baseLogEpoch'], 'epoch-abc');
-    expect(
-      (envelope['payload']! as Map<String, Object?>)['target'],
-      <String, Object?>{'rowId': 12, 'entityId': 'entity-12'},
-    );
+    expect((envelope['payload']! as Map<String, Object?>)['target'], <String, Object?>{
+      'rowId': 12,
+      'entityId': 'entity-12',
+    });
   });
 
   test('旧快照给数字 logEpoch 时也转成字符串，不能丢字段', () {
@@ -285,7 +285,11 @@ void main() {
     final TurnCursor cursor = TurnCursor();
     cursor.observe(<String, Object?>{
       'kind': 'snapshot',
-      'snapshot': <String, Object?>{'revision': 2, 'logEpoch': 'epoch-a', 'rows': <String, Object?>{'window': <Object?>[]}},
+      'snapshot': <String, Object?>{
+        'revision': 2,
+        'logEpoch': 'epoch-a',
+        'rows': <String, Object?>{'window': <Object?>[]},
+      },
     });
     cursor.observe(<String, Object?>{
       'kind': 'deltas',

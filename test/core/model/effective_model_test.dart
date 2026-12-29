@@ -37,10 +37,7 @@ void main() {
     expect(model.source, ModelSource.byok);
     expect(model.chipLabel, 'BYOK · Hy4.1-flash');
     expect(model.fallback, isTrue);
-    expect(
-      model.fallbackNotice,
-      'ZCode 账号当前不可用（无可用套餐/未授权），已使用 BYOK · Hy4.1-flash',
-    );
+    expect(model.fallbackNotice, 'ZCode 账号当前不可用（无可用套餐/未授权），已使用 BYOK · Hy4.1-flash');
     expect(model.accountNote, '已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）');
     expect(model.configTitle, '模型配置：BYOK 生效');
     expect(model.currentLine, '当前使用：BYOK · Hy4.1-flash');
@@ -61,10 +58,7 @@ void main() {
 
     expect(model.chipLabel, 'BYOK · Hy4.1-flash');
     expect(model.fallback, isTrue);
-    expect(
-      model.fallbackNotice,
-      'ZCode 账号当前不可用（无可用套餐/未授权），已使用 BYOK · Hy4.1-flash',
-    );
+    expect(model.fallbackNotice, 'ZCode 账号当前不可用（无可用套餐/未授权），已使用 BYOK · Hy4.1-flash');
   });
 
   test('账号模型真的生效：账号优先，不给回退提示', () {
@@ -195,9 +189,7 @@ void main() {
   });
 
   test('账号凭据读取失败：明确报错，不用 BYOK 冒充账号模型', () {
-    const AccountFacts broken = AccountFacts(
-      readError: '凭据解析失败：IllegalArgumentException',
-    );
+    const AccountFacts broken = AccountFacts(readError: '凭据解析失败：IllegalArgumentException');
     final EffectiveModel model = resolveEffectiveModel(account: broken, registry: _byok);
 
     expect(model.chipLabel, '账号状态读取失败');

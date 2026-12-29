@@ -334,7 +334,8 @@ class _WorkbenchHeader extends StatelessWidget {
   }
 }
 
-class _Banner extends StatelessWidget {  const _Banner({
+class _Banner extends StatelessWidget {
+  const _Banner({
     required this.icon,
     required this.color,
     required this.text,

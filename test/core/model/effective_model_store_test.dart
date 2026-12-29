@@ -59,11 +59,7 @@ void main() {
     'modelIds': <String>['Hy4.1-flash'],
   };
 
-  void mockChannels({
-    Map<String, Object?>? account,
-    Object? byokValue,
-    bool byokThrows = false,
-  }) {
+  void mockChannels({Map<String, Object?>? account, Object? byokValue, bool byokThrows = false}) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       auth,
       (MethodCall call) async => account ?? <String, Object?>{'state': 'idle'},
@@ -88,9 +84,7 @@ void main() {
 
   test('真实观测变化自动驱动同一 store：已登录 + BYOK 实际生效 = 回退', () async {
     mockChannels(account: signedIn(), byokValue: byokConfigured());
-    final LocalSessionRepository repository = LocalSessionRepository(
-      store: MemorySessionStore(),
-    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
     final EffectiveModelStore store = EffectiveModelStore(
       observations: repository,
       account: AuthAccountFactsSource(),
@@ -123,9 +117,7 @@ void main() {
 
   test('engine 就绪触发 refresh：账号通道后到也能补上回退态', () async {
     mockChannels(account: <String, Object?>{'state': 'idle'}, byokThrows: true);
-    final LocalSessionRepository repository = LocalSessionRepository(
-      store: MemorySessionStore(),
-    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
     await repository.saveModelObservation(
       const ModelObservation(
         providerId: 'byok-developer-amd-com-cn',
@@ -160,9 +152,7 @@ void main() {
 
   test('未登录配 BYOK：新会话来源只能是 unknown，登录后必须提示回退', () async {
     mockChannels(account: <String, Object?>{'state': 'idle'}, byokValue: byokConfigured());
-    final LocalSessionRepository repository = LocalSessionRepository(
-      store: MemorySessionStore(),
-    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
     final EffectiveModelStore store = EffectiveModelStore(
       observations: repository,
       account: AuthAccountFactsSource(),
@@ -241,9 +231,7 @@ void main() {
 
   test('账号状态事件只触发 refresh：登录后无需页面重读也补上回退提示', () async {
     final _AccountSource account = _AccountSource();
-    final LocalSessionRepository repository = LocalSessionRepository(
-      store: MemorySessionStore(),
-    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
     await repository.saveModelObservation(
       const ModelObservation(
         providerId: 'byok-developer-amd-com-cn',
@@ -363,9 +351,7 @@ void main() {
 
   test('seed 只服务首帧，refresh 覆盖为账号裁决结果', () async {
     mockChannels(account: signedIn(), byokValue: byokConfigured());
-    final LocalSessionRepository repository = LocalSessionRepository(
-      store: MemorySessionStore(),
-    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
     final EffectiveModelStore store = EffectiveModelStore(
       observations: repository,
       account: AuthAccountFactsSource(),

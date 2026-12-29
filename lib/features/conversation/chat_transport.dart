@@ -1,15 +1,22 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
 
 import '../../core/config/app_config.dart';
 import '../../engine/l2_rpc_client.dart';
 import '../../engine/platform_engine_bridge.dart';
+import '../attachment/attachment_models.dart';
+import '../session/chat_diff.dart';
 import '../session/chat_models.dart';
 
 /// 对话页与引擎之间的最小传输接口；测试可注入假实现，不触碰真实 WS。
 abstract interface class ChatTransport {
   String get engineSessionId;
 
-  Future<void> sendText(String text);
+  Future<void> sendText(String text, {List<ChatAttachment> attachments = const <ChatAttachment>[]});
 
   Future<void> stop();
 
@@ -20,6 +27,12 @@ abstract interface class ChatTransport {
   bool get canRetryTurn;
 
   Future<void> resolveInteraction({required String interactionId, required String optionId});
+
+  /// 按官方 v4 附件事务分片上传，返回引擎 `ref`；失败抛 [ChatTransportException]。
+  Future<String> uploadAttachment(ChatAttachment attachment);
+
+  /// 读取某个 turn header 的改动明细；无改动返回 null。
+  Future<ChatDiff?> loadTurnDiff({required int rowId, required String entityId});
 
   Future<void> close();
 }
@@ -202,10 +215,17 @@ class _L2ChatTransport implements ChatTransport {
   bool get canRetryTurn => cursor.ready;
 
   @override
-  Future<void> sendText(String text) async {
+  Future<void> sendText(
+    String text, {
+    List<ChatAttachment> attachments = const <ChatAttachment>[],
+  }) async {
     final Map<String, Object?> ack = await client.sendCommand(
       workspace: workspace,
-      envelope: client.sendTextEnvelope(sessionId: sessionId, text: text),
+      envelope: client.sendTextEnvelope(
+        sessionId: sessionId,
+        text: text,
+        attachments: _attachmentRefs(attachments),
+      ),
     );
     final String status = '${ack['status'] ?? ''}'.toLowerCase();
     final bool accepted =
@@ -217,6 +237,143 @@ class _L2ChatTransport implements ChatTransport {
         kind: ChatTransportErrorKind.rejected,
       );
     }
+  }
+
+  static List<Map<String, Object?>> _attachmentRefs(List<ChatAttachment> attachments) {
+    return attachments
+        .where((ChatAttachment item) => item.uploaded)
+        .map(
+          (ChatAttachment item) => <String, Object?>{
+            'ref': item.remoteRef,
+            'fileName': item.name,
+            'mime': item.mime,
+            'bytes': item.sizeBytes,
+          },
+        )
+        .toList(growable: false);
+  }
+
+  @override
+  Future<String> uploadAttachment(ChatAttachment attachment) async {
+    final File file = File(attachment.localPath);
+    final List<int> bytes;
+    try {
+      bytes = await file.readAsBytes();
+    } on Object catch (error) {
+      throw ChatTransportException('读取附件失败：$error');
+    }
+    if (bytes.length > kMaxAttachmentBytes) {
+      throw ChatTransportException('${attachment.name} 超过 20MB');
+    }
+    final String uploadId = 'upload-${DateTime.now().microsecondsSinceEpoch}-${_randomSuffix()}';
+    final String checksum = 'sha256:${sha256.convert(bytes)}';
+    const int chunkBytes = 384 * 1024;
+    final int totalChunks = (bytes.length + chunkBytes - 1) ~/ chunkBytes;
+    bool began = false;
+    bool committed = false;
+    try {
+      final Map<String, Object?> begin = await client.attachmentBegin(
+        workspace: workspace,
+        sessionId: sessionId,
+        uploadId: uploadId,
+        fileName: attachment.name,
+        mime: attachment.mime,
+        totalBytes: bytes.length,
+        totalChunks: totalChunks,
+        checksum: checksum,
+      );
+      began = true;
+      final String state = '${begin['state'] ?? ''}';
+      final int next = begin['nextChunkIndex'] is num
+          ? (begin['nextChunkIndex']! as num).toInt()
+          : 0;
+      if (state == 'committed') {
+        final String? ref = '${begin['ref'] ?? ''}'.trim().isEmpty
+            ? null
+            : '${begin['ref']}'.trim();
+        if (ref == null) throw ChatTransportException('附件上传未返回引用');
+        committed = true;
+        return ref;
+      }
+      if (next > totalChunks) throw ChatTransportException('附件上传进度异常');
+      for (int index = next; index < totalChunks; index++) {
+        final int start = index * chunkBytes;
+        final int end = min(start + chunkBytes, bytes.length);
+        final Map<String, Object?> chunk = await client.attachmentChunk(
+          sessionId: sessionId,
+          uploadId: uploadId,
+          chunkIndex: index,
+          dataBase64: base64Encode(bytes.sublist(start, end)),
+        );
+        final int nextIndex = chunk['nextChunkIndex'] is num
+            ? (chunk['nextChunkIndex']! as num).toInt()
+            : -1;
+        if (nextIndex != index + 1) {
+          throw ChatTransportException('附件分片进度异常（$nextIndex）');
+        }
+      }
+      final Map<String, Object?> commitResult = await client.attachmentCommit(
+        sessionId: sessionId,
+        uploadId: uploadId,
+      );
+      final String ref = '${commitResult['ref'] ?? ''}'.trim();
+      if (ref.isEmpty) throw ChatTransportException('附件提交未返回引用');
+      committed = true;
+      return ref;
+    } on L2RpcException catch (error) {
+      throw ChatTransportException('附件上传失败：${error.message}');
+    } finally {
+      if (began && !committed) {
+        // 失败时尽力回收未完成的 staging。
+        unawaited(
+          client
+              .attachmentAbort(sessionId: sessionId, uploadId: uploadId)
+              .catchError((Object _) {}),
+        );
+      }
+    }
+  }
+
+  @override
+  Future<ChatDiff?> loadTurnDiff({required int rowId, required String entityId}) async {
+    for (int attempt = 0; attempt < 2; attempt++) {
+      final int? revision = cursor.revision;
+      final String? epoch = cursor.logEpoch;
+      if (revision == null || epoch == null) {
+        throw ChatTransportException(
+          '会话快照尚未同步，无法读取改动',
+          kind: ChatTransportErrorKind.cursorUnavailable,
+        );
+      }
+      try {
+        final Map<String, Object?> result = await client.conversationFileChanges(
+          workspace: workspace,
+          sessionId: sessionId,
+          rowId: rowId,
+          entityId: entityId,
+          baseRevision: revision,
+          baseLogEpoch: epoch,
+        );
+        return parseTurnFileChanges(result);
+      } on L2RpcException catch (error) {
+        final String text = '${error.code ?? ''} ${error.message}'.toLowerCase();
+        final bool stale = text.contains('stalerevision') || text.contains('stalelogepoch');
+        if (stale && attempt == 0 && resync != null) {
+          await resync!();
+          continue;
+        }
+        throw ChatTransportException(
+          '读取改动失败：${error.message}',
+          kind: ChatTransportErrorKind.rejected,
+        );
+      }
+    }
+    return null;
+  }
+
+  static String _randomSuffix() {
+    final Random random = Random();
+    return List<String>.generate(8, (int _) => random.nextInt(16).toRadixString(16)).join();
   }
 
   @override
@@ -232,10 +389,7 @@ class _L2ChatTransport implements ChatTransport {
     final int? rowId = cursor.rowId;
     final String? entityId = cursor.entityId;
     if (rowId == null || entityId == null) {
-      throw ChatTransportException(
-        '没有可继续的回合',
-        kind: ChatTransportErrorKind.cursorUnavailable,
-      );
+      throw ChatTransportException('没有可继续的回合', kind: ChatTransportErrorKind.cursorUnavailable);
     }
     await sendRetryWithCursor(
       cursor: cursor,
@@ -363,12 +517,11 @@ class TurnCursor {
         // 引擎在 delta 上单调推进 revision：state.updated 的 patch.revision 是现网形态，
         // 其余帧可能直接给 rev/stateRevision/revision；都先消费，首次 retry 不吃 stale。
         final Object? patch = delta['patch'];
-        final Object? rev = delta['rev'] ??
+        final Object? rev =
+            delta['rev'] ??
             delta['stateRevision'] ??
             delta['revision'] ??
-            (patch is Map
-                ? patch['revision'] ?? patch['stateRevision'] ?? patch['rev']
-                : null);
+            (patch is Map ? patch['revision'] ?? patch['stateRevision'] ?? patch['rev'] : null);
         if (rev is num && (revision == null || rev.toInt() > revision!)) {
           revision = rev.toInt();
         }
@@ -376,9 +529,7 @@ class TurnCursor {
           final Object? row = delta['row'];
           if (row is Map) _observeRow(Map<String, Object?>.from(row));
         } else if (op == 'row.removed') {
-          final int? from = delta['fromRowId'] is num
-              ? (delta['fromRowId']! as num).toInt()
-              : null;
+          final int? from = delta['fromRowId'] is num ? (delta['fromRowId']! as num).toInt() : null;
           if (from != null && rowId != null && rowId! >= from) {
             rowId = null;
             entityId = null;
@@ -469,19 +620,13 @@ Future<void> sendRetryWithCursor({
   Future<void> Function()? resync,
 }) async {
   if (!cursor.ready) {
-    throw ChatTransportException(
-      '会话快照尚未同步，稍后再试',
-      kind: ChatTransportErrorKind.cursorUnavailable,
-    );
+    throw ChatTransportException('会话快照尚未同步，稍后再试', kind: ChatTransportErrorKind.cursorUnavailable);
   }
   for (int attempt = 0; attempt < 2; attempt++) {
     final int? revision = cursor.revision;
     final String? epoch = cursor.logEpoch;
     if (revision == null || epoch == null) {
-      throw ChatTransportException(
-        '会话快照尚未同步，稍后再试',
-        kind: ChatTransportErrorKind.cursorUnavailable,
-      );
+      throw ChatTransportException('会话快照尚未同步，稍后再试', kind: ChatTransportErrorKind.cursorUnavailable);
     }
     final Map<String, Object?> ack = await send(revision, epoch);
     final String status = '${ack['status'] ?? ''}'.toLowerCase();

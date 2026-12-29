@@ -6,7 +6,10 @@ import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/core/theme/app_theme.dart';
 import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
+import 'package:zcode_mobile/features/attachment/attachment_channel.dart';
+import 'package:zcode_mobile/features/attachment/attachment_models.dart';
 import 'package:zcode_mobile/features/conversation/chat_page.dart';
+import 'package:zcode_mobile/features/session/chat_diff.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
 import 'package:zcode_mobile/features/session/session_repository.dart';
 import 'package:zcode_mobile/features/session/session_store.dart';
@@ -14,6 +17,7 @@ import 'package:zcode_mobile/features/session/session_summary.dart';
 import 'package:zcode_mobile/features/settings/auth_channel.dart';
 import 'package:zcode_mobile/features/settings/byok_channel.dart';
 import 'package:zcode_mobile/features/settings/model_facts.dart';
+import 'package:zcode_mobile/features/workspace/workspace_models.dart';
 
 import '../../support/chat_fakes.dart';
 import '../../support/fakes.dart';
@@ -30,6 +34,8 @@ _pumpChat(
   ModelObservation? observation,
   VoidCallback? onOpenModel,
   VoidCallback? onRelogin,
+  AttachmentPicker? attachmentPicker,
+  WorkspaceBrowser? workspaceBrowser,
   bool settle = true,
 }) async {
   tester.view.physicalSize = size;
@@ -61,6 +67,7 @@ _pumpChat(
         child: child!,
       ),
       home: ChatPage(
+        key: UniqueKey(),
         session: session,
         repository: repository,
         engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
@@ -68,6 +75,8 @@ _pumpChat(
         modelStore: modelStore,
         onOpenModel: onOpenModel,
         onRelogin: onRelogin,
+        attachmentPicker: attachmentPicker,
+        workspaceBrowser: workspaceBrowser,
       ),
     ),
   );
@@ -167,7 +176,12 @@ void main() {
     await _pumpChat(
       tester,
       blocks: <ChatBlock>[
-        ChatBlock(id: 'u1', kind: ChatBlockKind.user, text: '跑一下', status: ChatBlockStatus.complete),
+        ChatBlock(
+          id: 'u1',
+          kind: ChatBlockKind.user,
+          text: '跑一下',
+          status: ChatBlockStatus.complete,
+        ),
         ChatBlock(
           id: 'a1',
           kind: ChatBlockKind.assistant,
@@ -195,7 +209,12 @@ void main() {
     await _pumpChat(
       tester,
       blocks: <ChatBlock>[
-        ChatBlock(id: 'u2', kind: ChatBlockKind.user, text: '跑一下', status: ChatBlockStatus.complete),
+        ChatBlock(
+          id: 'u2',
+          kind: ChatBlockKind.user,
+          text: '跑一下',
+          status: ChatBlockStatus.complete,
+        ),
         ChatBlock(
           id: 'summary-turn-2',
           kind: ChatBlockKind.summary,
@@ -256,9 +275,7 @@ void main() {
   testWidgets('引擎英文审批选项：按钮与回执都用中文，提交仍是原始 optionId', (WidgetTester tester) async {
     final result = await _pumpChat(tester);
     result.factory.emitSnapshot(
-      pendingInteractions: <Map<String, Object?>>[
-        permissionInteraction(englishLabels: true),
-      ],
+      pendingInteractions: <Map<String, Object?>>[permissionInteraction(englishLabels: true)],
     );
     await tester.pumpAndSettle();
     expect(find.text('Allow once'), findsNothing);
@@ -346,10 +363,7 @@ void main() {
           ),
         );
         session.runState = SessionRunState.running;
-        session.pendingInitialSend = const TurnIntent(
-          attemptId: 'att_1',
-          text: '修个 bug',
-        );
+        session.pendingInitialSend = const TurnIntent(attemptId: 'att_1', text: '修个 bug');
       },
     );
 
@@ -460,4 +474,149 @@ void main() {
     expect(find.byKey(const Key('chat-model-fallback')), findsOneWidget);
     expect(find.textContaining('ZCode 账号当前不可用'), findsOneWidget);
   });
+
+  testWidgets('选择附件显示 chip，可移除；重新打开后仍显示元数据', (WidgetTester tester) async {
+    final _FakeAttachmentPicker picker = _FakeAttachmentPicker(<ChatAttachment>[
+      const ChatAttachment(
+        id: 'a1',
+        name: 'screenshot.png',
+        mime: 'image/png',
+        sizeBytes: 3072,
+        localPath: '/data/files/attachments/a1/screenshot.png',
+      ),
+    ]);
+    await _pumpChat(tester, attachmentPicker: picker);
+    await tester.tap(find.byKey(const Key('attachment-pick')));
+    await tester.pumpAndSettle();
+    expect(picker.pickCalls, 1);
+    expect(find.byKey(const Key('attachment-chip-a1')), findsOneWidget);
+    expect(find.text('screenshot.png'), findsOneWidget);
+    expect(find.textContaining('3.0 KB'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('attachment-remove-a1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('attachment-chip-a1')), findsNothing);
+
+    final ChatBlock stored = ChatBlock(
+      id: 'u1',
+      kind: ChatBlockKind.user,
+      text: '看下这张图',
+      attachments: <ChatAttachment>[
+        const ChatAttachment(
+          id: 'a2',
+          name: 'diagram.png',
+          mime: 'image/png',
+          sizeBytes: 2048,
+          localPath: '/data/files/attachments/a2/diagram.png',
+          remoteRef: 'ref-a2',
+        ),
+      ],
+    );
+    await _pumpChat(tester, blocks: <ChatBlock>[stored]);
+    expect(find.byKey(const Key('message-attachment-u1-a2')), findsOneWidget);
+    expect(find.text('diagram.png'), findsOneWidget);
+  });
+
+  testWidgets('对话页打开工作区面板，读取目录', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      workspaceBrowser: _ChatWorkspaceBrowser(
+        tree: <String, List<WorkspaceEntry>>{
+          '/workspace/project': <WorkspaceEntry>[
+            const WorkspaceEntry(
+              name: 'README.md',
+              path: '/workspace/project/README.md',
+              isDirectory: false,
+            ),
+          ],
+        },
+      ),
+    );
+    await tester.tap(find.byKey(const Key('chat-workspace')));
+    await tester.pumpAndSettle();
+    expect(find.text('工作区'), findsOneWidget);
+    expect(find.text('README.md'), findsOneWidget);
+  });
+
+  testWidgets('回合 diff 卡展示统计，可进入只读改动页', (WidgetTester tester) async {
+    final ChatBlock diffBlock = ChatBlock(
+      id: 'diff-turn-1',
+      kind: ChatBlockKind.diff,
+      turnId: 'turn-1',
+      diff: const ChatDiff(
+        files: <ChatDiffFile>[
+          ChatDiffFile(
+            path: 'lib/main.dart',
+            additions: 2,
+            deletions: 1,
+            lines: <String>['@@ -1,1 +1,2 @@', '-old', '+new', '+more'],
+          ),
+        ],
+        truncated: false,
+      ),
+    );
+    await _pumpChat(tester, blocks: <ChatBlock>[diffBlock]);
+    expect(find.text('改动了 1 个文件'), findsOneWidget);
+    expect(find.byKey(const Key('diff-additions-diff-turn-1')), findsOneWidget);
+    expect(find.byKey(const Key('diff-deletions-diff-turn-1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('diff-open-diff-turn-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('改动'), findsOneWidget);
+    expect(find.text('lib/main.dart'), findsNothing, reason: '文件头按行渲染，不是独立标题');
+    expect(find.text('── lib/main.dart'), findsOneWidget);
+    expect(find.text('+new'), findsOneWidget);
+  });
+}
+
+class _FakeAttachmentPicker implements AttachmentPicker {
+  _FakeAttachmentPicker(this.items);
+
+  final List<ChatAttachment> items;
+  int pickCalls = 0;
+  final List<String> deleted = <String>[];
+  Set<String>? pruned;
+
+  @override
+  Future<List<ChatAttachment>> pick() async {
+    pickCalls += 1;
+    return items;
+  }
+
+  @override
+  Future<void> delete(ChatAttachment attachment) async => deleted.add(attachment.id);
+
+  @override
+  Future<void> prune(Set<String> referencedIds) async => pruned = referencedIds;
+}
+
+class _ChatWorkspaceBrowser implements WorkspaceBrowser {
+  _ChatWorkspaceBrowser({required this.tree});
+
+  final Map<String, List<WorkspaceEntry>> tree;
+
+  @override
+  Future<String> workspacePath() async => '/workspace/project';
+
+  @override
+  Future<List<WorkspaceEntry>> listDirectory(String path) async =>
+      tree[path] ?? const <WorkspaceEntry>[];
+
+  @override
+  Future<WorkspaceFilePreview> readFile(
+    String path, {
+    int offset = 0,
+    int length = defaultReadBytes,
+  }) async => WorkspaceFilePreview(
+    path: path,
+    content: '',
+    offset: 0,
+    bytesRead: 0,
+    totalBytes: 0,
+    truncated: false,
+    isBinary: false,
+  );
+
+  @override
+  Future<void> close() async {}
 }

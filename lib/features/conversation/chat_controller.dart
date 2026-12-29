@@ -6,6 +6,8 @@ import '../../core/model/model_observation.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../engine/l2_rpc_client.dart';
+import '../attachment/attachment_models.dart';
+import '../session/chat_diff.dart';
 import '../session/chat_models.dart';
 import '../session/session_repository.dart';
 import '../session/session_summary.dart';
@@ -53,6 +55,14 @@ class ChatController extends ChangeNotifier {
 
   final List<ChatApproval> approvals = <ChatApproval>[];
 
+  /// 待发送附件（未随消息落盘）；发送成功后转写到用户气泡的附件元数据。
+  final List<ChatAttachment> pendingAttachments = <ChatAttachment>[];
+
+  /// 至少有一个附件正在上传时，输入区按“回合中”处理，避免重复提交。
+  bool get uploadingAttachments => pendingAttachments.any(
+    (ChatAttachment item) => item.status == ChatAttachmentStatus.uploading,
+  );
+
   StreamSubscription<EngineStatus>? _engineSub;
   ChatTransport? _transport;
   Timer? _saveTimer;
@@ -63,6 +73,10 @@ class ChatController extends ChangeNotifier {
   /// 重新发送时要复用的原用户块：引擎新回合的 userInput 必须归并到它。
   String? _pendingUserBlockId;
   bool _awaitingTurn = false;
+
+  /// 待补 diff 的回合；同一轮事件循环内只取最后一个，避免快照回放时逐回合打 RPC。
+  final Map<String, Map<String, Object?>> _pendingDiffRows = <String, Map<String, Object?>>{};
+  bool _diffFlushScheduled = false;
 
   /// 只有真实内容变化（发送/活跃帧/用户操作）才推进 updatedAt，打开旧会话不重排。
   bool _touchUpdatedAt = false;
@@ -87,7 +101,11 @@ class ChatController extends ChangeNotifier {
 
   /// 发送/等待首帧/执行中都视为一个活跃回合，输入区此时给停止而不是发送。
   bool get turnActive =>
-      sending || stopping || _awaitingTurn || session.runState == SessionRunState.running;
+      sending ||
+      stopping ||
+      _awaitingTurn ||
+      uploadingAttachments ||
+      session.runState == SessionRunState.running;
 
   bool get canSend =>
       connected &&
@@ -96,6 +114,7 @@ class ChatController extends ChangeNotifier {
       !stopping &&
       !_awaitingTurn &&
       !retrying &&
+      !uploadingAttachments &&
       session.runState != SessionRunState.running;
 
   int get pendingApprovalCount =>
@@ -212,8 +231,7 @@ class ChatController extends ChangeNotifier {
   void _scheduleReadyRetry() {
     if (_disposed || engine.status.state != EngineState.ready) return;
     if (_readyRetryCount >= readyRetryLimit || _readyRetryTimer != null) return;
-    if (connection == ChatConnectionState.ready ||
-        connection == ChatConnectionState.connecting) {
+    if (connection == ChatConnectionState.ready || connection == ChatConnectionState.connecting) {
       return;
     }
     _readyRetryCount += 1;
@@ -290,14 +308,130 @@ class ChatController extends ChangeNotifier {
     _scheduleSave();
   }
 
-  Future<void> sendText(String raw) => _submit(raw.trim(), addOptimistic: true);
+  Future<void> sendText(String raw) => _submit(
+    raw.trim(),
+    addOptimistic: true,
+    attachments: List<ChatAttachment>.of(pendingAttachments),
+  );
+
+  /// 待发送附件：选择后只登记元数据；真正上传发生在发送时，失败可重试。
+  void addAttachments(List<ChatAttachment> items) {
+    if (items.isEmpty) return;
+    for (final ChatAttachment item in items) {
+      if (item.sizeBytes > kMaxAttachmentBytes) {
+        error = '${item.name} 超过 20MB';
+        continue;
+      }
+      if (pendingAttachments.length >= kMaxAttachments) {
+        error = '最多添加 $kMaxAttachments 个附件';
+        break;
+      }
+      if (pendingAttachments.any((ChatAttachment existing) => existing.id == item.id)) continue;
+      pendingAttachments.add(item);
+    }
+    _notify();
+  }
+
+  void removeAttachment(ChatAttachment attachment) {
+    final int index = pendingAttachments.indexWhere(
+      (ChatAttachment item) => item.id == attachment.id,
+    );
+    if (index < 0) return;
+    pendingAttachments.removeAt(index);
+    _notify();
+  }
+
+  /// 重新上传单个失败附件；成功后 chip 回到可发送态。
+  Future<void> retryAttachment(ChatAttachment attachment) async {
+    if (!connected || sending) return;
+    final int index = pendingAttachments.indexWhere(
+      (ChatAttachment item) => item.id == attachment.id,
+    );
+    if (index < 0) return;
+    _setPending(
+      index,
+      attachment.copyWith(status: ChatAttachmentStatus.uploading, clearError: true),
+    );
+    error = null;
+    _notify();
+    try {
+      final String ref = await _transport!.uploadAttachment(attachment);
+      if (_disposed) return;
+      final int latest = pendingAttachments.indexWhere(
+        (ChatAttachment item) => item.id == attachment.id,
+      );
+      if (latest >= 0) {
+        _setPending(
+          latest,
+          attachment.copyWith(remoteRef: ref, status: ChatAttachmentStatus.sent, clearError: true),
+        );
+      }
+    } on Object catch (failure) {
+      if (_disposed) return;
+      final int latest = pendingAttachments.indexWhere(
+        (ChatAttachment item) => item.id == attachment.id,
+      );
+      if (latest >= 0) {
+        _setPending(
+          latest,
+          attachment.copyWith(status: ChatAttachmentStatus.failed, error: '重试失败：$failure'),
+        );
+      }
+      error = '附件上传失败：${attachment.name}';
+    }
+    _notify();
+  }
+
+  void _setPending(int index, ChatAttachment attachment) {
+    if (index >= 0 && index < pendingAttachments.length) {
+      pendingAttachments[index] = attachment;
+    }
+  }
+
+  /// 上传未完成的附件并返回带 ref 的列表；任一失败返回 null（整条不发送）。
+  Future<List<ChatAttachment>?> _uploadAttachments(List<ChatAttachment> items) async {
+    final List<ChatAttachment> result = List<ChatAttachment>.of(items);
+    for (int index = 0; index < result.length; index++) {
+      final ChatAttachment item = result[index];
+      if (item.uploaded) {
+        result[index] = item.copyWith(status: ChatAttachmentStatus.sent);
+        continue;
+      }
+      result[index] = item.copyWith(status: ChatAttachmentStatus.uploading, clearError: true);
+      final int pendingIndex = pendingAttachments.indexWhere(
+        (ChatAttachment pending) => pending.id == item.id,
+      );
+      if (pendingIndex >= 0) _setPending(pendingIndex, result[index]);
+      _notify();
+      try {
+        final String ref = await _transport!.uploadAttachment(item);
+        result[index] = item.copyWith(
+          remoteRef: ref,
+          status: ChatAttachmentStatus.sent,
+          clearError: true,
+        );
+        if (pendingIndex >= 0) _setPending(pendingIndex, result[index]);
+        _notify();
+      } on Object catch (failure) {
+        result[index] = item.copyWith(status: ChatAttachmentStatus.failed, error: '上传失败：$failure');
+        if (pendingIndex >= 0) _setPending(pendingIndex, result[index]);
+        session.runState = SessionRunState.failed;
+        session.lastError = '附件上传失败：${item.name}';
+        error = session.lastError;
+        _notify();
+        return null;
+      }
+    }
+    return result;
+  }
 
   Future<void> _submit(
     String text, {
     required bool addOptimistic,
     String? reuseUserBlockId,
+    List<ChatAttachment> attachments = const <ChatAttachment>[],
   }) async {
-    if (text.isEmpty) return;
+    if (text.isEmpty && attachments.isEmpty) return;
     if (engine.status.state != EngineState.ready) {
       error = '引擎未就绪，无法发送';
       _notify();
@@ -308,8 +442,25 @@ class ChatController extends ChangeNotifier {
       _notify();
       return;
     }
-    if (sending || _awaitingTurn || session.runState == SessionRunState.running) {
+    if (sending ||
+        _awaitingTurn ||
+        uploadingAttachments ||
+        session.runState == SessionRunState.running) {
       return;
+    }
+    // 附件先走官方 v4 事务：任一失败整条不发送，草稿与已选附件保留可重试。
+    List<ChatAttachment> uploaded = attachments;
+    if (attachments.isNotEmpty) {
+      sending = true;
+      error = null;
+      _notify();
+      final List<ChatAttachment>? resolved = await _uploadAttachments(attachments);
+      sending = false;
+      if (resolved == null) {
+        _notify();
+        return;
+      }
+      uploaded = resolved;
     }
     final DateTime now = DateTime.now();
     _retryMergeBlock = null;
@@ -320,9 +471,16 @@ class ChatController extends ChangeNotifier {
           ? _blockById(reuseUserBlockId)
           : _reusableResendBlock(text);
       if (reusable != null) {
+        // 手动重发同文本且本次没选新附件：沿用原气泡上的附件引用，不能清空。
+        if (uploaded.isEmpty && reusable.attachments.isNotEmpty) {
+          uploaded = List<ChatAttachment>.of(reusable.attachments);
+        }
         reusable
           ..text = text
           ..status = ChatBlockStatus.complete;
+        reusable.attachments
+          ..clear()
+          ..addAll(uploaded);
         optimistic = reusable;
         _optimisticUserId = reusable.id;
       } else {
@@ -332,16 +490,21 @@ class ChatController extends ChangeNotifier {
           text: text,
           status: ChatBlockStatus.complete,
           createdAt: now,
+          attachments: uploaded,
         );
         session.blocks.add(optimistic);
         _optimisticUserId = optimistic.id;
       }
+      pendingAttachments.clear();
     } else {
       // 重新发送：沿用已有用户气泡，引擎回同文本 userInput 时不再追加第二条。
       _optimisticUserId = null;
       _pendingUserBlockId = reuseUserBlockId;
     }
     session.updateTitleFromFirstUser();
+    if (session.title == '新会话' && text.isEmpty && uploaded.isNotEmpty) {
+      session.title = uploaded.first.name;
+    }
     session.draft = '';
     session.updatedAt = now;
     session.refreshPreview();
@@ -364,7 +527,7 @@ class ChatController extends ChangeNotifier {
     _scheduleSave();
     unawaited(_saveNow());
     try {
-      await _transport!.sendText(text);
+      await _transport!.sendText(text, attachments: uploaded);
       sending = false;
       _awaitingTurn = true;
       error = null;
@@ -404,11 +567,7 @@ class ChatController extends ChangeNotifier {
         if (_disposed || !stopping) return;
         // 引擎没有回终态帧：本地收口，并把相位钉在中断，避免迟到 delta 复活。
         _enginePhase = 'completedInterrupted';
-        _settleTurn(
-          SessionRunState.interrupted,
-          message: '已停止，已保留内容',
-          staleReason: '回合已停止，确认已失效',
-        );
+        _settleTurn(SessionRunState.interrupted, message: '已停止，已保留内容', staleReason: '回合已停止，确认已失效');
         _notify();
         _saveNow();
       });
@@ -429,7 +588,8 @@ class ChatController extends ChangeNotifier {
     final String text = (block != null && block.text.trim().isNotEmpty)
         ? block.text
         : (session.pendingInitialSend?.text ?? '');
-    if (text.trim().isEmpty) {
+    final List<ChatAttachment> attachments = block?.attachments ?? const <ChatAttachment>[];
+    if (text.trim().isEmpty && attachments.isEmpty) {
       error = '没有可重新发送的用户消息';
       _notify();
       return;
@@ -444,7 +604,12 @@ class ChatController extends ChangeNotifier {
     }
     error = null;
     session.lastError = null;
-    await _submit(text, addOptimistic: false, reuseUserBlockId: block?.id);
+    await _submit(
+      text,
+      addOptimistic: false,
+      reuseUserBlockId: block?.id,
+      attachments: attachments,
+    );
   }
 
   Future<void> retry() async {
@@ -510,8 +675,7 @@ class ChatController extends ChangeNotifier {
   }
 
   /// 文字归一化：空白折叠后比较，避免同一条提示因排版差异生成第二条气泡。
-  static String _normalizeText(String text) =>
-      text.trim().replaceAll(RegExp(r'\s+'), ' ');
+  static String _normalizeText(String text) => text.trim().replaceAll(RegExp(r'\s+'), ' ');
 
   /// 失败/中断后再次发送同一文本：复用最后一条未完成回合的用户气泡。
   ChatBlock? _reusableResendBlock(String text) {
@@ -530,9 +694,7 @@ class ChatController extends ChangeNotifier {
   /// 引擎回来/重新进入 running 时清掉运输层残留提示；真实错误仍保留。
   void _clearTransportNotice() {
     final String text = session.lastError ?? '';
-    if (text.contains('引擎已停止') ||
-        text.contains('连接已断开') ||
-        text.contains('引擎当前没有活跃回合')) {
+    if (text.contains('引擎已停止') || text.contains('连接已断开') || text.contains('引擎当前没有活跃回合')) {
       session.lastError = null;
     }
   }
@@ -606,8 +768,7 @@ class ChatController extends ChangeNotifier {
     }
     // 引擎就绪即自动重连：无论从对话页按钮还是引擎详情弹层启动，订阅时机一致。
     // 连续 ready 只处理一次；连接失败后要等引擎离开 ready 再试，避免重试风暴。
-    if (connection == ChatConnectionState.ready ||
-        connection == ChatConnectionState.connecting) {
+    if (connection == ChatConnectionState.ready || connection == ChatConnectionState.connecting) {
       _readyHandled = true;
       return;
     }
@@ -638,12 +799,7 @@ class ChatController extends ChangeNotifier {
   }
 
   /// 回合收口：发送/停止/等待/重试标记一起复位，runState 以引擎终态或回落裁决为准。
-  void _settleTurn(
-    SessionRunState state, {
-    String? message,
-    String? staleReason,
-    String? turnId,
-  }) {
+  void _settleTurn(SessionRunState state, {String? message, String? staleReason, String? turnId}) {
     _stopWatchdog?.cancel();
     _stopWatchdog = null;
     sending = false;
@@ -882,15 +1038,16 @@ class ChatController extends ChangeNotifier {
         if (_retryMergeBlock != null && _blockByRowId(rowId) != null) {
           _retryMergeBlock = null;
         }
-        final ChatBlock block = _mergeRetryAssistantRow(row, rowId: rowId) ??
+        final ChatBlock block =
+            _mergeRetryAssistantRow(row, rowId: rowId) ??
             _upsertEngineBlock(
-          rowId: rowId,
-          kind: ChatBlockKind.assistant,
-          text: '${row['text'] ?? ''}',
-          status: _assistantStatus(state),
-          entityId: entityId,
-          turnId: turnId,
-        );
+              rowId: rowId,
+              kind: ChatBlockKind.assistant,
+              text: '${row['text'] ?? ''}',
+              status: _assistantStatus(state),
+              entityId: entityId,
+              turnId: turnId,
+            );
         block.detail = row['model'] is String ? row['model']! as String : block.detail;
         _observeActualModel(row, sync: fromTurn);
         if (state == 'streaming') {
@@ -948,10 +1105,7 @@ class ChatController extends ChangeNotifier {
               session.runState = SessionRunState.running;
             }
           case 'completedSuccess':
-            _settleTurn(
-              SessionRunState.idle,
-              staleReason: '回合已结束，确认已失效',
-            );
+            _settleTurn(SessionRunState.idle, staleReason: '回合已结束，确认已失效');
             _addSummary(finishedTurnId, row);
           case 'completedInterrupted':
             _settleTurn(
@@ -1012,7 +1166,8 @@ class ChatController extends ChangeNotifier {
     }
     final Object? selection = config['modelSelection'];
     if (selection is Map) _observeRequestedModel(<String, Object?>{'modelSelection': selection});
-    final String actualProvider = (provider is String ? provider : session.turnModel.providerId) ?? '';
+    final String actualProvider =
+        (provider is String ? provider : session.turnModel.providerId) ?? '';
     final String requestedProvider = (session.turnModel.requestedProviderId ?? '').trim();
     if (actualProvider.startsWith('byok')) {
       final bool explicitByok = requestedProvider.startsWith('byok');
@@ -1072,8 +1227,7 @@ class ChatController extends ChangeNotifier {
     final bool registryFallback = origin.contains('registryfallback');
     final String toProvider = to is Map ? '${to['provider'] ?? ''}' : '';
     final String fromProvider = from is Map ? '${from['provider'] ?? ''}' : '';
-    final bool accountToByok =
-        fromProvider.startsWith('account') && toProvider.startsWith('byok');
+    final bool accountToByok = fromProvider.startsWith('account') && toProvider.startsWith('byok');
     final bool userSelection = origin.contains('userselection') || origin.contains('user');
     // 旧回合（from 仍是 BYOK）的 transition 不得覆盖用户当前显式选择。
     final bool lockedUserSelection =
@@ -1104,9 +1258,7 @@ class ChatController extends ChangeNotifier {
         provider.trim().isNotEmpty) {
       session.turnModel = session.turnModel.copyWith(requestedProviderId: provider.trim());
     }
-    if (session.turnModel.requestedModelId == null &&
-        model is String &&
-        model.trim().isNotEmpty) {
+    if (session.turnModel.requestedModelId == null && model is String && model.trim().isNotEmpty) {
       session.turnModel = session.turnModel.copyWith(requestedModelId: model.trim());
     }
   }
@@ -1118,9 +1270,7 @@ class ChatController extends ChangeNotifier {
       session.turnModel = session.turnModel.copyWith(modelId: model.trim());
     }
     final Object? provider = row['providerId'];
-    if (session.turnModel.providerId == null &&
-        provider is String &&
-        provider.trim().isNotEmpty) {
+    if (session.turnModel.providerId == null && provider is String && provider.trim().isNotEmpty) {
       session.turnModel = session.turnModel.copyWith(providerId: provider.trim());
     }
     // 历史行只补本会话消息元数据；只有活跃回合同步到全局观测。
@@ -1202,7 +1352,8 @@ class ChatController extends ChangeNotifier {
       ChatBlock(
         id: id,
         kind: ChatBlockKind.summary,
-        status: session.runState == SessionRunState.interrupted ||
+        status:
+            session.runState == SessionRunState.interrupted ||
                 session.runState == SessionRunState.failed
             ? ChatBlockStatus.failed
             : ChatBlockStatus.complete,
@@ -1213,6 +1364,58 @@ class ChatController extends ChangeNotifier {
         text: '',
       ),
     );
+    // 回合结束帧带 fileChanges 摘要：同一轮事件循环只给最后一个回合补 diff。
+    _queueTurnDiff(turnId, row);
+  }
+
+  void _queueTurnDiff(String turnId, Map<String, Object?> row) {
+    _pendingDiffRows[turnId] = row;
+    if (_diffFlushScheduled) return;
+    _diffFlushScheduled = true;
+    scheduleMicrotask(() {
+      _diffFlushScheduled = false;
+      if (_disposed || _pendingDiffRows.isEmpty) return;
+      final MapEntry<String, Map<String, Object?>> last = _pendingDiffRows.entries.last;
+      _pendingDiffRows.clear();
+      unawaited(_loadTurnDiff(last.key, last.value));
+    });
+  }
+
+  /// 官方 `conversationFileChangesV4` 按 turn header 行 + revision/logEpoch 读取改动。
+  ///
+  /// 失败只丢这张改动卡，不影响消息流与回合终态（改动是增强信息，不是主链路）。
+  Future<void> _loadTurnDiff(String turnId, Map<String, Object?> row) async {
+    if (_disposed) return;
+    final Object? fileChanges = row['fileChanges'];
+    if (fileChanges is! Map ||
+        (fileChanges['files'] is num && (fileChanges['files']! as num) <= 0)) {
+      return;
+    }
+    final int? rowId = row['rowId'] is num ? (row['rowId']! as num).toInt() : null;
+    final String? entityId = row['entityId'] is String ? (row['entityId']! as String).trim() : null;
+    if (rowId == null || entityId == null || entityId.isEmpty) return;
+    final ChatTransport? transport = _transport;
+    if (transport == null) return;
+    final String id = 'diff-$turnId';
+    if (session.blocks.any((ChatBlock block) => block.id == id)) return;
+    try {
+      final ChatDiff? diff = await transport.loadTurnDiff(rowId: rowId, entityId: entityId);
+      if (_disposed || diff == null || diff.isEmpty) return;
+      if (session.blocks.any((ChatBlock block) => block.id == id)) return;
+      session.blocks.add(
+        ChatBlock(
+          id: id,
+          kind: ChatBlockKind.diff,
+          turnId: turnId,
+          createdAt: DateTime.now(),
+          diff: diff,
+        ),
+      );
+      _notify();
+      unawaited(_saveNow());
+    } on Object {
+      // 引擎不支持/快照已换代：保留回合内容，不显示半份 diff。
+    }
   }
 
   void _applyControl(Map<String, Object?> control) {
@@ -1238,10 +1441,7 @@ class ChatController extends ChangeNotifier {
         }
         _awaitingTurn = false;
       case 'completedSuccess':
-        _settleTurn(
-          SessionRunState.idle,
-          staleReason: '回合已结束，确认已失效',
-        );
+        _settleTurn(SessionRunState.idle, staleReason: '回合已结束，确认已失效');
       case 'completedInterrupted':
         _settleTurn(
           SessionRunState.interrupted,
@@ -1249,10 +1449,7 @@ class ChatController extends ChangeNotifier {
           staleReason: '回合已停止，确认已失效',
         );
       case 'error':
-        _settleTurn(
-          SessionRunState.failed,
-          staleReason: '回合已失败，确认已失效',
-        );
+        _settleTurn(SessionRunState.failed, staleReason: '回合已失败，确认已失效');
     }
     final Object? lastError = control['lastError'];
     if (lastError is Map && lastError['message'] is String) {

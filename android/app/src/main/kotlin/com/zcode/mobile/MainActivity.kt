@@ -1,6 +1,7 @@
 package com.zcode.mobile
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -17,9 +18,17 @@ import io.flutter.plugin.common.MethodChannel
  * 控制器是进程内单例，重新打开应用时会通过 `status` 重播当前状态。
  */
 class MainActivity : FlutterActivity() {
+    private var attachmentStore: AttachmentStore? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requestNotificationPermission()
+    }
+
+    /** 系统文件选择器的结果回给 `zmo/attachment`；其余请求继续交给 Flutter 插件链。 */
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        attachmentStore?.onActivityResult(requestCode, resultCode, data)
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     /** M2 启动时机：应用回到前台且运行时就绪时自动启动（用户手动停止的除外）。 */
@@ -66,6 +75,12 @@ class MainActivity : FlutterActivity() {
         val authChannel = MethodChannel(messenger, AuthLogin.CHANNEL)
         val auth = AuthLogin(applicationContext, authChannel)
         authChannel.setMethodCallHandler(auth::handle)
+
+        // 附件：系统选择器 + 应用私有副本；引擎上传由 Dart 侧按 v4 附件事务完成。
+        val attachmentChannel = MethodChannel(messenger, AttachmentStore.CHANNEL)
+        val attachment = AttachmentStore(this, attachmentChannel)
+        attachmentChannel.setMethodCallHandler(attachment)
+        attachmentStore = attachment
 
         // 引擎控制器跨 Activity 重建复用；start/stop 都经由前台服务，避免重复拉起 proot supervisor。
         EngineController.obtain(applicationContext)

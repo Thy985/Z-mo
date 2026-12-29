@@ -7,6 +7,8 @@ import '../../core/model/model_observation.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../engine/platform_engine_bridge.dart';
+import '../attachment/attachment_channel.dart';
+import '../attachment/attachment_models.dart';
 import '../conversation/chat_page.dart';
 import '../home/home_page.dart';
 import '../onboarding/device_check.dart';
@@ -75,6 +77,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   );
   String? _workspacePath;
   int? _availableBytes;
+  bool _prunedAttachments = false;
   List<SessionSummary> _recentSessions = const <SessionSummary>[];
 
   @override
@@ -164,6 +167,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           // 零消息会话（含旧版本遗留的「新会话」）无条件清掉，抽屉里不留空条目。
           await _sessions.delete(session.id);
         }
+      }
+      if (!_prunedAttachments) {
+        _prunedAttachments = true;
+        // 附件清理口径：未被任何会话引用且超过 7 天的私有副本在冷启动时删除。
+        final Set<String> referenced = <String>{
+          for (final ChatSession session in all)
+            for (final ChatAttachment attachment in session.attachments)
+              if (attachment.id.trim().isNotEmpty) attachment.id,
+        };
+        unawaited(const PlatformAttachmentPicker().prune(referenced));
       }
       final List<SessionSummary> sessions = await _sessions.recent(limit: 50);
       if (mounted) setState(() => _recentSessions = sessions);

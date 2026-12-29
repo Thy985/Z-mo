@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/format/byte_format.dart';
 import '../../core/model/effective_model.dart';
 import '../../core/model/effective_model_store.dart';
 import '../../core/theme/zmo_tokens.dart';
@@ -10,11 +12,18 @@ import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
 import '../../ui/components/zmo_model_fallback.dart';
 import '../../ui/components/zmo_status_capsule.dart';
+import '../attachment/attachment_channel.dart';
+import '../attachment/attachment_models.dart';
+import '../session/chat_diff.dart';
 import '../session/chat_models.dart';
 import '../session/session_repository.dart';
 import '../shell/zmo_engine_sheet.dart';
+import '../workspace/workspace_client.dart';
+import '../workspace/workspace_models.dart';
+import '../workspace/workspace_page.dart';
 import 'chat_controller.dart';
 import 'chat_transport.dart';
+import 'turn_diff_page.dart';
 
 /// 会话对话页：消息、流式、思考/工具/摘要、审批与输入主链路。
 class ChatPage extends StatefulWidget {
@@ -27,6 +36,8 @@ class ChatPage extends StatefulWidget {
     required this.modelStore,
     this.onOpenModel,
     this.onRelogin,
+    this.attachmentPicker,
+    this.workspaceBrowser,
   });
 
   final ChatSession session;
@@ -43,6 +54,12 @@ class ChatPage extends StatefulWidget {
   /// 「重新登录」出口。
   final VoidCallback? onRelogin;
 
+  /// 附件选择；为空时用 Android 系统选择器。
+  final AttachmentPicker? attachmentPicker;
+
+  /// 工作区只读浏览；为空时直连引擎 file 服务。
+  final WorkspaceBrowser? workspaceBrowser;
+
   @override
   State<ChatPage> createState() => _ChatPageState();
 }
@@ -57,11 +74,11 @@ class _ChatPageState extends State<ChatPage> {
   late final TextEditingController _input = TextEditingController(text: widget.session.draft);
   final FocusNode _focus = FocusNode();
   final ScrollController _scroll = ScrollController();
+  late final AttachmentPicker _attachments =
+      widget.attachmentPicker ?? const PlatformAttachmentPicker();
+  late final WorkspaceBrowser _workspace = widget.workspaceBrowser ?? EngineWorkspaceBrowser();
   bool _atBottom = true;
-  late final Listenable _repaint = Listenable.merge(<Listenable>[
-    _controller,
-    widget.modelStore,
-  ]);
+  late final Listenable _repaint = Listenable.merge(<Listenable>[_controller, widget.modelStore]);
 
   EffectiveModel get _model => widget.modelStore.value;
 
@@ -82,6 +99,7 @@ class _ChatPageState extends State<ChatPage> {
     _input.dispose();
     _focus.dispose();
     _controller.dispose();
+    unawaited(_workspace.close());
     super.dispose();
   }
 
@@ -117,13 +135,36 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _send() async {
     final String text = _input.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty && _controller.pendingAttachments.isEmpty) return;
     _input.clear();
     await _controller.sendText(text);
-    if (_controller.error != null && mounted) {
+    if (_controller.error != null && text.isNotEmpty && mounted) {
       _input.text = text;
       _input.selection = TextSelection.collapsed(offset: text.length);
     }
+  }
+
+  Future<void> _pickAttachments() async {
+    try {
+      final List<ChatAttachment> picked = await _attachments.pick();
+      if (!mounted || picked.isEmpty) return;
+      _controller.addAttachments(picked);
+      final String? message = _controller.error;
+      if (message != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      }
+    } on AttachmentPickException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  Future<void> _openWorkspace() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => WorkspacePage(browser: _workspace),
+      ),
+    );
   }
 
   @override
@@ -151,6 +192,12 @@ class _ChatPageState extends State<ChatPage> {
                   padding: const EdgeInsets.only(left: 8),
                   child: Text('执行中', style: ZmoType.caption.copyWith(color: tokens.accent)),
                 ),
+              IconButton(
+                key: const Key('chat-workspace'),
+                onPressed: _openWorkspace,
+                icon: const Icon(Icons.folder_outlined),
+                tooltip: '工作区',
+              ),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: ZmoStatusCapsule(
@@ -269,6 +316,7 @@ class _ChatPageState extends State<ChatPage> {
       ChatBlockKind.reasoning => _reasoningBlock(tokens, block),
       ChatBlockKind.tool => _toolBlock(tokens, block),
       ChatBlockKind.summary => _summaryBlock(tokens, block),
+      ChatBlockKind.diff => _diffCard(tokens, block),
       ChatBlockKind.error => _errorBlock(tokens, block),
     };
   }
@@ -286,7 +334,31 @@ class _ChatPageState extends State<ChatPage> {
           borderRadius: BorderRadius.circular(tokens.radiusMd),
           border: Border.all(color: tokens.accent.withValues(alpha: 0.18)),
         ),
-        child: SelectableText(block.text, style: ZmoType.body.copyWith(color: tokens.text)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (block.text.trim().isNotEmpty)
+              SelectableText(block.text, style: ZmoType.body.copyWith(color: tokens.text)),
+            if (block.attachments.isNotEmpty) ...<Widget>[
+              if (block.text.trim().isNotEmpty) const SizedBox(height: 8),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 6,
+                runSpacing: 6,
+                children: block.attachments
+                    .map(
+                      (ChatAttachment attachment) => _attachmentChip(
+                        tokens,
+                        attachment,
+                        key: Key('message-attachment-${block.id}-${attachment.id}'),
+                      ),
+                    )
+                    .toList(growable: false),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -363,8 +435,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _summaryBlock(ZmoTokens tokens, ChatBlock block) {
     final bool unfinished =
-        block.status == ChatBlockStatus.failed ||
-        block.status == ChatBlockStatus.interrupted;
+        block.status == ChatBlockStatus.failed || block.status == ChatBlockStatus.interrupted;
     final List<String> parts = <String>[
       if (unfinished) '未完成',
       if (block.stepCount != null) '${block.stepCount} 步',
@@ -385,6 +456,100 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
           Expanded(child: Divider(height: 1, color: tokens.line)),
+        ],
+      ),
+    );
+  }
+
+  Widget _diffCard(ZmoTokens tokens, ChatBlock block) {
+    final ChatDiff? diff = block.diff;
+    if (diff == null || diff.isEmpty) return const SizedBox.shrink();
+    return Container(
+      key: Key('diff-card-${block.id}'),
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.radiusMd),
+        border: Border.all(color: tokens.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.difference_outlined, size: 16, color: tokens.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '改动了 ${diff.files.length} 个文件',
+                  style: ZmoType.label.copyWith(color: tokens.text),
+                ),
+              ),
+              Text(
+                '+${diff.additions}',
+                key: Key('diff-additions-${block.id}'),
+                style: ZmoType.monoOf(11.5, color: tokens.diffAdd, weight: FontWeight.w600),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '−${diff.deletions}',
+                key: Key('diff-deletions-${block.id}'),
+                style: ZmoType.monoOf(11.5, color: tokens.diffDel, weight: FontWeight.w600),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ...diff.files
+              .take(5)
+              .map(
+                (ChatDiffFile file) => Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.description_outlined, size: 14, color: tokens.textTertiary),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          file.path,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ZmoType.monoOf(11, color: tokens.textSecondary),
+                        ),
+                      ),
+                      Text(
+                        '+${file.additions}',
+                        style: ZmoType.monoOf(10.5, color: tokens.diffAdd),
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        '−${file.deletions}',
+                        style: ZmoType.monoOf(10.5, color: tokens.diffDel),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          if (diff.files.length > 5)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '另有 ${diff.files.length - 5} 个文件',
+                style: ZmoType.caption.copyWith(color: tokens.textTertiary),
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: Key('diff-open-${block.id}'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (BuildContext context) => TurnDiffPage(diff: diff),
+                ),
+              ),
+              child: const Text('查看改动'),
+            ),
+          ),
         ],
       ),
     );
@@ -670,11 +835,210 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Widget _attachmentChip(
+    ZmoTokens tokens,
+    ChatAttachment attachment, {
+    Key? key,
+    bool removable = false,
+  }) {
+    final bool failed = attachment.status == ChatAttachmentStatus.failed;
+    final bool uploading = attachment.status == ChatAttachmentStatus.uploading;
+    final IconData icon = attachment.isImage
+        ? Icons.image_outlined
+        : attachment.isText
+        ? Icons.description_outlined
+        : Icons.insert_drive_file_outlined;
+    return Material(
+      key: key,
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
+        onTap: () => _openAttachment(attachment),
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 220),
+          padding: const EdgeInsets.fromLTRB(8, 5, 5, 5),
+          decoration: BoxDecoration(
+            color: failed ? tokens.dangerSoft : tokens.surface,
+            borderRadius: BorderRadius.circular(tokens.radiusSm),
+            border: Border.all(color: failed ? tokens.danger.withValues(alpha: 0.4) : tokens.line),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (uploading)
+                SizedBox(
+                  width: 13,
+                  height: 13,
+                  child: CircularProgressIndicator(strokeWidth: 1.6, color: tokens.accent),
+                )
+              else
+                Icon(icon, size: 14, color: failed ? tokens.danger : tokens.textSecondary),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      attachment.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ZmoType.caption.copyWith(
+                        color: failed ? tokens.danger : tokens.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    Text(
+                      '${formatBytes(attachment.sizeBytes)} · ${attachment.mime}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ZmoType.monoOf(9.5, color: tokens.textTertiary),
+                    ),
+                  ],
+                ),
+              ),
+              if (failed)
+                TextButton(
+                  key: Key('attachment-retry-${attachment.id}'),
+                  onPressed: () => _controller.retryAttachment(attachment),
+                  child: const Text('重试'),
+                )
+              else if (removable)
+                InkWell(
+                  key: Key('attachment-remove-${attachment.id}'),
+                  borderRadius: BorderRadius.circular(tokens.radiusPill),
+                  onTap: () => _controller.removeAttachment(attachment),
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: Icon(Icons.close, size: 14, color: tokens.textTertiary),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openAttachment(ChatAttachment attachment) async {
+    final ZmoTokens tokens = ZmoTokens.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: tokens.surface,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (BuildContext context) {
+        final bool padded = attachment.isImage;
+        Widget content;
+        if (padded) {
+          content = FutureBuilder<bool>(
+            future: File(attachment.localPath).exists(),
+            builder: (BuildContext context, AsyncSnapshot<bool> snapshot) {
+              if (snapshot.data != true) {
+                return _attachmentPlaceholder(tokens, '本机副本已不存在');
+              }
+              return ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+                child: Image.file(
+                  File(attachment.localPath),
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => _attachmentPlaceholder(tokens, '图片读取失败'),
+                ),
+              );
+            },
+          );
+        } else if (attachment.isText) {
+          content = FutureBuilder<String>(
+            future: File(attachment.localPath).readAsString().then(
+              (String value) => value.length > 8000 ? '${value.substring(0, 8000)}\n…' : value,
+            ),
+            builder: (BuildContext context, AsyncSnapshot<String> snapshot) {
+              if (snapshot.hasError) return _attachmentPlaceholder(tokens, '本机副本已不存在');
+              if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+              final String text = snapshot.data!;
+              return Container(
+                width: double.infinity,
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(tokens.radiusSm),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    text.isEmpty ? '（空文件）' : text,
+                    style: ZmoType.monoOf(11.5, color: tokens.textSecondary),
+                  ),
+                ),
+              );
+            },
+          );
+        } else {
+          content = _attachmentPlaceholder(tokens, '该类型暂不支持预览，可在发送后由 Agent 读取');
+        }
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(tokens.pagePadding, 0, tokens.pagePadding, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  attachment.name,
+                  style: ZmoType.title.copyWith(color: tokens.text),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${formatBytes(attachment.sizeBytes)} · ${attachment.mime}',
+                  style: ZmoType.monoOf(11, color: tokens.textTertiary),
+                ),
+                if ((attachment.error ?? '').isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 4),
+                  Text(attachment.error!, style: ZmoType.caption.copyWith(color: tokens.danger)),
+                ],
+                const SizedBox(height: 12),
+                content,
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _attachmentPlaceholder(ZmoTokens tokens, String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 24),
+      decoration: BoxDecoration(
+        color: tokens.surfaceSubtle,
+        borderRadius: BorderRadius.circular(tokens.radiusSm),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(Icons.insert_drive_file_outlined, size: 28, color: tokens.textTertiary),
+          const SizedBox(height: 8),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _composer(ZmoTokens tokens, bool running) {
     // 失败/中断走「重新发送」；已完成回合只在官方 canRetry 目标存在时给「重试」。
     final bool resendable = _controller.canRetry && !running;
     final bool officialRetry = !running && _controller.canRetryTurn;
     final bool showRetry = resendable || officialRetry;
+    final bool canSubmit =
+        _controller.canSend &&
+        (_input.text.trim().isNotEmpty || _controller.pendingAttachments.isNotEmpty);
     return Container(
       decoration: BoxDecoration(
         color: tokens.bg,
@@ -684,10 +1048,30 @@ class _ChatPageState extends State<ChatPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: _modelChip(tokens),
-          ),
+          Align(alignment: Alignment.centerLeft, child: _modelChip(tokens)),
+          if (_controller.pendingAttachments.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 44,
+              child: ListView.separated(
+                key: const Key('attachment-pending'),
+                scrollDirection: Axis.horizontal,
+                itemCount: _controller.pendingAttachments.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (BuildContext context, int index) {
+                  final ChatAttachment attachment = _controller.pendingAttachments[index];
+                  return Center(
+                    child: _attachmentChip(
+                      tokens,
+                      attachment,
+                      key: Key('attachment-chip-${attachment.id}'),
+                      removable: true,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
           const SizedBox(height: 6),
           if (showRetry || _controller.session.lastError != null)
             Padding(
@@ -696,8 +1080,7 @@ class _ChatPageState extends State<ChatPage> {
                 children: <Widget>[
                   Expanded(
                     child: Text(
-                      _controller.session.lastError ??
-                          (resendable ? '本回合未完成' : '本回合已完成，可重试'),
+                      _controller.session.lastError ?? (resendable ? '本回合未完成' : '本回合已完成，可重试'),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: ZmoType.caption.copyWith(color: tokens.danger),
@@ -719,6 +1102,19 @@ class _ChatPageState extends State<ChatPage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: <Widget>[
+              IconButton(
+                key: const Key('attachment-pick'),
+                onPressed: _controller.uploadingAttachments ? null : _pickAttachments,
+                icon: const Icon(Icons.add),
+                tooltip: '添加附件',
+                style: IconButton.styleFrom(
+                  foregroundColor: tokens.textSecondary,
+                  backgroundColor: tokens.surface,
+                  side: BorderSide(color: tokens.line),
+                  minimumSize: const Size(44, 44),
+                ),
+              ),
+              const SizedBox(width: 6),
               Expanded(
                 child: TextField(
                   key: const Key('chat-input'),
@@ -748,7 +1144,7 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                   ),
                   onSubmitted: (_) {
-                    if (!running) unawaited(_send());
+                    if (!running && canSubmit) unawaited(_send());
                   },
                 ),
               ),
@@ -767,18 +1163,14 @@ class _ChatPageState extends State<ChatPage> {
               else
                 IconButton.filled(
                   key: const Key('chat-send'),
-                  onPressed: _controller.canSend && _input.text.trim().isNotEmpty
-                      ? () => unawaited(_send())
-                      : null,
+                  onPressed: canSubmit ? () => unawaited(_send()) : null,
                   style: IconButton.styleFrom(
                     backgroundColor: tokens.accent,
                     disabledBackgroundColor: tokens.surfaceSubtle,
                   ),
                   icon: Icon(
                     _controller.sending ? Icons.hourglass_top : Icons.arrow_upward,
-                    color: _controller.canSend && _input.text.trim().isNotEmpty
-                        ? tokens.onAccent
-                        : tokens.textTertiary,
+                    color: canSubmit ? tokens.onAccent : tokens.textTertiary,
                   ),
                   tooltip: '发送',
                 ),
