@@ -33,16 +33,18 @@ internal object AccountEntitlement {
 
     private const val NO_PLAN_REASON = "coding_plan_not_entitled"
 
-    /** 官方禁用原因里可能表示鉴权/凭据问题的关键字（小写匹配）。 */
-    private val authReasonMarkers = listOf(
-        "auth",
-        "credential",
+    /** 官方明确表示账号未通过鉴权/未连接的原因值。 */
+    private val authReasons = setOf(
+        "coding_plan_not_authenticated",
+        "coding_plan_not_connected",
+        "coding_plan_auth_failed",
         "unauthorized",
         "unauthenticated",
         "not_authenticated",
         "login_required",
         "token_expired",
         "token_invalid",
+        "auth_required",
     )
 
     /**
@@ -76,13 +78,11 @@ internal object AccountEntitlement {
         }
         val rule = selectedAccountRule(accountRules, providerConfigJson)
         val providerId = providerId(rule)
-        val config = rule.optJSONObject("config") ?: JSONObject()
-        val enabled = if (config.has("enabled") && !config.isNull("enabled")) {
-            config.optBoolean("enabled", false)
-        } else {
-            null
-        }
+        // 兼容两代落盘：provider_config 的 rule.config 与官方 v2 providers[] 的顶层字段。
+        val config = providerConfig(rule)
+        val enabled = nullableBoolean(config, "enabled")
         val reason = config.optString("systemDisabledReason").trim()
+        val entitled = nullableBoolean(access(rule), "entitled")
         if (reason == NO_PLAN_REASON) {
             return Facts(Status.NO_PLAN, reason, providerId)
         }
@@ -93,8 +93,14 @@ internal object AccountEntitlement {
             // 其它官方禁用原因不猜语义，保留原因让上层按「待确认」展示。
             return Facts(Status.UNKNOWN, reason, providerId)
         }
-        if (enabled == true) return Facts(Status.ACTIVE, "", providerId)
+        // 未启用且没有官方禁用原因：无法判定权益，保持 unknown。
         if (enabled == false) return Facts(Status.UNKNOWN, "provider_disabled", providerId)
+        // 官方 v2 把账号资格收敛到 zhipu-account.access.entitled。
+        if (entitled == false) {
+            return Facts(Status.NO_PLAN, "access_not_entitled", providerId)
+        }
+        if (entitled == true) return Facts(Status.ACTIVE, "", providerId)
+        if (enabled == true) return Facts(Status.ACTIVE, "", providerId)
         return Facts(Status.UNKNOWN, "enabled_missing", providerId)
     }
 
@@ -122,16 +128,27 @@ internal object AccountEntitlement {
     private fun objects(array: JSONArray): List<JSONObject> =
         (0 until array.length()).mapNotNull { array.optJSONObject(it) }
 
-    private fun providerId(rule: JSONObject): String? =
-        rule.optString("providerId").trim().takeIf { it.isNotEmpty() }
+    private fun providerId(rule: JSONObject): String? {
+        val id = rule.optString("providerId").ifEmpty { rule.optString("id") }
+        return id.trim().takeIf { it.isNotEmpty() }
+    }
+
+    /** provider_config 的规则字段在 `config` 下；官方 v2 providers[] 直接在顶层。 */
+    private fun providerConfig(rule: JSONObject): JSONObject =
+        rule.optJSONObject("config") ?: rule
+
+    private fun access(rule: JSONObject): JSONObject? =
+        providerConfig(rule).optJSONObject("access")
+
+    private fun nullableBoolean(source: JSONObject?, key: String): Boolean? {
+        if (source == null || !source.has(key) || source.isNull(key)) return null
+        return source.optBoolean(key, false)
+    }
 
     private fun isAccountProvider(rule: JSONObject): Boolean {
         val id = providerId(rule) ?: ""
         if (id.startsWith("account:")) return true
-        val type = rule.optJSONObject("config")
-            ?.optJSONObject("access")
-            ?.optString("type")
-            ?.trim()
+        val type = access(rule)?.optString("type")?.trim()
         return type == "zhipu-account" || type == "zcode-account"
     }
 
@@ -158,6 +175,13 @@ internal object AccountEntitlement {
     private fun isAuthReason(reason: String): Boolean {
         if (reason.isEmpty()) return false
         val lower = reason.lowercase()
-        return authReasonMarkers.any { lower.contains(it) }
+        if (lower in authReasons) return true
+        // 不按裸 "auth" 子串匹配：`oauth_provider_inactive` 不是鉴权失败。
+        return lower.contains("credential") ||
+            lower.contains("auth_failed") ||
+            lower.contains("not_authenticated") ||
+            lower.contains("unauthorized") ||
+            lower.contains("token_expired") ||
+            lower.contains("token_invalid")
     }
 }

@@ -192,4 +192,94 @@ class AccountEntitlementTest {
 
         assertEquals(AccountEntitlement.Status.ACTIVE, facts.status)
     }
+
+    @Test
+    fun `官方 v2 providers：id、顶层 enabled 与 access_entitled 生效`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = """{"schemaVersion":"zcode.model-providers.v2","providers":[{
+                "id":"account:zai-start-plan",
+                "name":"Z.ai",
+                "enabled":true,
+                "access":{"type":"zhipu-account","family":"zai","mode":"start-plan","entitled":true},
+                "apiKey":"",
+                "models":[]
+            }]}""",
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.ACTIVE, facts.status)
+        assertEquals("account:zai-start-plan", facts.providerId)
+    }
+
+    @Test
+    fun `官方 v2 access_entitled=false：no_plan`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = """{"schemaVersion":"zcode.model-providers.v2","providers":[{
+                "id":"account:zai-start-plan",
+                "enabled":true,
+                "access":{"type":"zhipu-account","family":"zai","mode":"start-plan","entitled":false}
+            }]}""",
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.NO_PLAN, facts.status)
+        assertEquals("access_not_entitled", facts.reason)
+    }
+
+    @Test
+    fun `官方 v2 coding_plan_not_authenticated：auth_failed`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = """{"schemaVersion":"zcode.model-providers.v2","providers":[{
+                "id":"account:zai-start-plan",
+                "enabled":true,
+                "systemDisabledReason":"coding_plan_not_authenticated",
+                "access":{"type":"zhipu-account","family":"zai","mode":"start-plan","entitled":false}
+            }]}""",
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.AUTH_FAILED, facts.status)
+        assertEquals("coding_plan_not_authenticated", facts.reason)
+    }
+
+    @Test
+    fun `账号 Provider 未启用：即使有资格也按 unknown 处理`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = """{"schemaVersion":"zcode.model-providers.v2","providers":[{
+                "id":"account:zai-start-plan",
+                "enabled":false,
+                "access":{"type":"zhipu-account","family":"zai","mode":"start-plan","entitled":true}
+            }]}""",
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.UNKNOWN, facts.status)
+        assertEquals("provider_disabled", facts.reason)
+    }
+
+    @Test
+    fun `oauth_provider_inactive 不是鉴权失败，按待确认处理`() {
+        val facts = AccountEntitlement.resolve(
+            modelProvidersJson = """{"schemaVersion":"zcode.model-providers.v2","providers":[{
+                "id":"account:zai-start-plan",
+                "enabled":false,
+                "systemDisabledReason":"oauth_provider_inactive",
+                "access":{"type":"zhipu-account","family":"zai","mode":"start-plan"}
+            }]}""",
+            providerConfigJson = config(),
+            credentialsPresent = true,
+            credentialError = "",
+        )
+
+        assertEquals(AccountEntitlement.Status.UNKNOWN, facts.status)
+        assertEquals("oauth_provider_inactive", facts.reason)
+    }
 }
