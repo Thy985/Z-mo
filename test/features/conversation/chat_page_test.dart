@@ -163,6 +163,54 @@ void main() {
     expect(find.byKey(const Key('chat-jump-bottom')), findsNothing);
   });
 
+  testWidgets('中断保留的半截回合显示轻量「未完成」标记', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      blocks: <ChatBlock>[
+        ChatBlock(id: 'u1', kind: ChatBlockKind.user, text: '跑一下', status: ChatBlockStatus.complete),
+        ChatBlock(
+          id: 'a1',
+          kind: ChatBlockKind.assistant,
+          text: '半截回答',
+          status: ChatBlockStatus.failed,
+          turnId: 'turn-1',
+        ),
+        ChatBlock(
+          id: 'summary-turn-1',
+          kind: ChatBlockKind.summary,
+          status: ChatBlockStatus.failed,
+          turnId: 'turn-1',
+          stepCount: 0,
+          durationMs: 4700,
+          text: '',
+        ),
+      ],
+    );
+
+    expect(find.text('未完成 · 0 步 · 4.7s'), findsOneWidget);
+    expect(find.textContaining('半截回答'), findsOneWidget);
+  });
+
+  testWidgets('正常完成的回合摘要不带「未完成」', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      blocks: <ChatBlock>[
+        ChatBlock(id: 'u2', kind: ChatBlockKind.user, text: '跑一下', status: ChatBlockStatus.complete),
+        ChatBlock(
+          id: 'summary-turn-2',
+          kind: ChatBlockKind.summary,
+          status: ChatBlockStatus.complete,
+          turnId: 'turn-2',
+          stepCount: 2,
+          durationMs: 1200,
+          text: '',
+        ),
+      ],
+    );
+    expect(find.text('2 步 · 1.2s'), findsOneWidget);
+    expect(find.textContaining('未完成'), findsNothing);
+  });
+
   testWidgets('360 宽 1.3 字号：消息与输入区不溢出', (WidgetTester tester) async {
     await _pumpChat(
       tester,

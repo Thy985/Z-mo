@@ -95,6 +95,18 @@ class HomePage extends StatelessWidget {
           _banner(context)!,
           SizedBox(height: tokens.homeGap),
         ],
+        // 回退提示放在主位之前：360dp + 大字号下 ListView 懒构建时也不会被挤到屏幕外。
+        if (modelFallbackNotice != null) ...<Widget>[
+          ZmoModelFallbackNotice(
+            key: const Key('home-model-fallback'),
+            text: modelFallbackNotice!,
+            onSwitch: onOpenModel,
+            onRelogin: onRelogin,
+            switchKey: const Key('home-model-switch'),
+            reloginKey: const Key('home-model-relogin'),
+          ),
+          SizedBox(height: tokens.homeGap),
+        ],
         ZmoHeroComposer(
           key: const Key('home-hero'),
           controller: draft,
@@ -106,16 +118,6 @@ class HomePage extends StatelessWidget {
           onOpenModel: onOpenModel,
           blockedReason: status.canSend ? null : _blockedReason,
         ),
-        if (modelFallbackNotice != null) ...<Widget>[
-          const SizedBox(height: 8),
-          ZmoModelFallbackNotice(
-            key: const Key('home-model-fallback'),
-            text: modelFallbackNotice!,
-            onSwitch: onOpenModel,
-            onRelogin: onRelogin,
-            switchKey: const Key('home-model-switch'),
-            reloginKey: const Key('home-model-relogin'),
-          ),        ],
         SizedBox(height: tokens.homeGap),
         Row(
           children: <Widget>[

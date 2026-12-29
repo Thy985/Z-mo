@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zcode_mobile/app/app.dart';
@@ -466,6 +467,67 @@ void main() {
     final double heroHeight = tester.getSize(find.byKey(const Key('home-hero'))).height;
     expect(heroHeight, lessThanOrEqualTo(780 * 0.25));
   });
+
+  testWidgets('360 宽 1.3 字号：回退提示与两个入口仍可见且不与主位重叠', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+      },
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{
+        'configured': true,
+        'hasKey': true,
+        'providerId': 'byok-developer-amd-com-cn',
+        'defaultModelId': 'Hy4.1-flash',
+        'modelIds': <String>['Hy4.1-flash'],
+      },
+    );
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+      appearance: const AppearanceSettings(fontScale: 1.3),
+      size: const Size(360, 780),
+      lastModel: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        selectionSource: ModelSelectionSource.fallback,
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    expect(find.byKey(const Key('home-model-switch')), findsOneWidget);
+    expect(find.byKey(const Key('home-model-relogin')), findsOneWidget);
+    expect(find.text('切换模型'), findsOneWidget);
+    expect(find.text('重新登录'), findsOneWidget);
+
+    final Rect notice = tester.getRect(find.byKey(const Key('home-model-fallback')));
+    final Rect hero = tester.getRect(find.byKey(const Key('home-hero')));
+    expect(notice.top, greaterThanOrEqualTo(0));
+    expect(notice.bottom, lessThanOrEqualTo(780));
+    expect(notice.bottom, lessThanOrEqualTo(hero.top), reason: '提示不得与主位重叠');
+    expect(notice.width, lessThanOrEqualTo(360), reason: '提示不得横向截断');
+    expect(hero.bottom, lessThanOrEqualTo(780), reason: '主位不得被提示挤出视口');
+    final RenderParagraph noticeText = tester.renderObject<RenderParagraph>(
+      find
+          .descendant(
+            of: find.byKey(const Key('home-model-fallback')),
+            matching: find.byType(Text),
+          )
+          .first,
+    );
+    expect(noticeText.didExceedMaxLines, isFalse, reason: '提示文案不得被省略号截断');  });
 
   testWidgets('360/390/430/1280 明暗与 1.3 字号均无溢出', (WidgetTester tester) async {
     for (final double width in <double>[360, 390, 430, 1280]) {

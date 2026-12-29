@@ -362,7 +362,11 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _summaryBlock(ZmoTokens tokens, ChatBlock block) {
+    final bool unfinished =
+        block.status == ChatBlockStatus.failed ||
+        block.status == ChatBlockStatus.interrupted;
     final List<String> parts = <String>[
+      if (unfinished) '未完成',
       if (block.stepCount != null) '${block.stepCount} 步',
       if (block.durationMs != null) '${(block.durationMs! / 1000).toStringAsFixed(1)}s',
       if (block.outputTokens != null) '${block.outputTokens} tokens',

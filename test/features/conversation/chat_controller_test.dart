@@ -734,6 +734,9 @@ void main() {
         .single;
     expect(half.text, '半截', reason: '半截内容必须保留');
     expect(half.status, ChatBlockStatus.failed, reason: '半截标记未完成');
+    final ChatBlock summary = result.controller.session.blocks
+        .firstWhere((ChatBlock block) => block.kind == ChatBlockKind.summary);
+    expect(summary.status, ChatBlockStatus.failed, reason: '中断回合摘要标未完成');
 
     result.factory.emitDeltas(<Map<String, Object?>>[
       <String, Object?>{'op': 'row.upserted', 'row': assistantRow(9, '新的完整回答')},
@@ -743,6 +746,33 @@ void main() {
       2,
       reason: '新回合回答另起一段，半截仍在',
     );
+    result.controller.dispose();
+  });
+
+  test('中断只标本回合摘要：历史已完成摘要保持完成', () async {
+    final result = await _pumpController();
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'row.upserted',
+        'row': turnHeaderRow('completedSuccess', turnId: 'turn-1'),
+      },
+    ]);
+    final ChatBlock first = result.controller.session.blocks
+        .firstWhere((ChatBlock block) => block.kind == ChatBlockKind.summary);
+    expect(first.status, ChatBlockStatus.complete);
+
+    await result.controller.sendText('再来一次');
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'row.upserted',
+        'row': turnHeaderRow('completedInterrupted', turnId: 'turn-2'),
+      },
+    ]);
+
+    expect(first.status, ChatBlockStatus.complete, reason: '历史摘要不得被后续中断改写');
+    final ChatBlock second = result.controller.session.blocks
+        .lastWhere((ChatBlock block) => block.kind == ChatBlockKind.summary);
+    expect(second.status, ChatBlockStatus.failed, reason: '本回合摘要标未完成');
     result.controller.dispose();
   });
 

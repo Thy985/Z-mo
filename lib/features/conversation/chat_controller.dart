@@ -642,6 +642,7 @@ class ChatController extends ChangeNotifier {
     SessionRunState state, {
     String? message,
     String? staleReason,
+    String? turnId,
   }) {
     _stopWatchdog?.cancel();
     _stopWatchdog = null;
@@ -650,6 +651,21 @@ class ChatController extends ChangeNotifier {
     retrying = false;
     _awaitingTurn = false;
     session.runState = state;
+    if (state == SessionRunState.interrupted || state == SessionRunState.failed) {
+      // 中断/失败保留的半截内容要能看出未完成，而不是只有步数与耗时。
+      // 只动本回合的摘要：历史回合的摘要保持原状态，不能一起被标成未完成。
+      for (final ChatBlock block in session.blocks) {
+        if (block.kind == ChatBlockKind.summary) {
+          if (turnId != null && block.turnId == turnId) {
+            block.status = ChatBlockStatus.failed;
+          }
+        } else if (block.kind == ChatBlockKind.assistant &&
+            (block.status == ChatBlockStatus.streaming ||
+                block.status == ChatBlockStatus.running)) {
+          block.status = ChatBlockStatus.failed;
+        }
+      }
+    }
     final String? text = message?.trim();
     if (text != null && text.isNotEmpty) session.lastError = text;
     if (staleReason != null) _staleApprovals(staleReason);
@@ -942,6 +958,7 @@ class ChatController extends ChangeNotifier {
               SessionRunState.interrupted,
               message: '回合已中断，已保留内容',
               staleReason: '回合已停止，确认已失效',
+              turnId: finishedTurnId,
             );
             _addSummary(finishedTurnId, row);
           case 'failed':
@@ -949,6 +966,7 @@ class ChatController extends ChangeNotifier {
               SessionRunState.failed,
               message: '本回合执行失败，可重试',
               staleReason: '回合已失败，确认已失效',
+              turnId: finishedTurnId,
             );
             _addSummary(finishedTurnId, row);
         }
@@ -1184,7 +1202,10 @@ class ChatController extends ChangeNotifier {
       ChatBlock(
         id: id,
         kind: ChatBlockKind.summary,
-        status: ChatBlockStatus.complete,
+        status: session.runState == SessionRunState.interrupted ||
+                session.runState == SessionRunState.failed
+            ? ChatBlockStatus.failed
+            : ChatBlockStatus.complete,
         turnId: turnId,
         stepCount: steps,
         durationMs: activeMs,

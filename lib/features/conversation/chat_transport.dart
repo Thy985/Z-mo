@@ -360,8 +360,15 @@ class TurnCursor {
         if (item is! Map) continue;
         final Map<String, Object?> delta = Map<String, Object?>.from(item);
         final String op = '${delta['op'] ?? ''}';
-        // 引擎在 delta 上单调推进 state.rev：先消费它，首次 retry 就不必先吃一次 stale。
-        final Object? rev = delta['rev'] ?? delta['stateRevision'];
+        // 引擎在 delta 上单调推进 revision：state.updated 的 patch.revision 是现网形态，
+        // 其余帧可能直接给 rev/stateRevision/revision；都先消费，首次 retry 不吃 stale。
+        final Object? patch = delta['patch'];
+        final Object? rev = delta['rev'] ??
+            delta['stateRevision'] ??
+            delta['revision'] ??
+            (patch is Map
+                ? patch['revision'] ?? patch['stateRevision'] ?? patch['rev']
+                : null);
         if (rev is num && (revision == null || rev.toInt() > revision!)) {
           revision = rev.toInt();
         }

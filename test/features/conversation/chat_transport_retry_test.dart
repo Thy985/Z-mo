@@ -124,6 +124,50 @@ void main() {
     expect(cursor.revision, 4);
   });
 
+  test('state.updated 的 patch.revision（现网形态）：首次 retryTurn 即用最新值', () async {
+    final TurnCursor cursor = TurnCursor();
+    cursor.observe(<String, Object?>{
+      'kind': 'snapshot',
+      'snapshot': <String, Object?>{
+        'revision': 0,
+        'logEpoch': 'epoch-live',
+        'rows': <String, Object?>{
+          'window': <Map<String, Object?>>[
+            <String, Object?>{
+              'rowId': 60,
+              'entityId': 'entity-60',
+              'kind': 'assistantText',
+              'state': 'complete',
+              'actions': <String, Object?>{'canRetry': true},
+            },
+          ],
+        },
+      },
+    });
+    // 现网日志形状：{"op":"state.updated","patch":{"revision":N}}
+    cursor.observe(<String, Object?>{
+      'kind': 'deltas',
+      'deltas': <Map<String, Object?>>[
+        <String, Object?>{
+          'op': 'state.updated',
+          'patch': <String, Object?>{'revision': 12},
+        },
+      ],
+    });
+    expect(cursor.revision, 12);
+
+    final List<int> revisions = <int>[];
+    await sendRetryWithCursor(
+      cursor: cursor,
+      send: (int revision, String epoch) async {
+        revisions.add(revision);
+        return <String, Object?>{'status': 'accepted'};
+      },
+    );
+
+    expect(revisions, <int>[12], reason: '首次 retryTurn 直接用 patch.revision，不再 stale');
+  });
+
   test('delta 的 state.rev 单调更新 revision：首次重试不再 stale', () {
     final TurnCursor cursor = TurnCursor();
     cursor.observe(<String, Object?>{
