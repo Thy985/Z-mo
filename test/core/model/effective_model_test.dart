@@ -127,6 +127,38 @@ void main() {
     }
   });
 
+  test('Registry 重建混入账号默认 GLM-5.4：BYOK 行仍显示 BYOK 真实 modelId', () {
+    const RegistryFacts polluted = RegistryFacts(
+      configured: true,
+      providerId: 'account:zai-start-plan',
+      defaultModelId: 'GLM-5.4',
+      modelIds: <String>['Hy4.1-flash'],
+    );
+
+    final EffectiveModel registryOnly = resolveEffectiveModel(
+      account: _signedIn,
+      registry: polluted,
+    );
+    expect(registryOnly.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(registryOnly.modelId, 'Hy4.1-flash');
+    expect(registryOnly.fallback, isTrue);
+
+    // 观测里也混进了 GLM-5.4：模型行仍必须落在 BYOK 的真实模型上。
+    final EffectiveModel observed = resolveEffectiveModel(
+      account: _signedIn,
+      registry: polluted,
+      observation: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'GLM-5.4',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        selectionSource: ModelSelectionSource.fallback,
+      ),
+    );
+    expect(observed.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(observed.modelId, isNot('GLM-5.4'));
+  });
+
   test('没有观测但 BYOK 已配置：保守显示 BYOK 并提示回退，不显示账号模型', () {
     final EffectiveModel model = resolveEffectiveModel(account: _signedIn, registry: _byok);
 

@@ -84,6 +84,9 @@ class FakeChatTransport implements ChatTransport {
 
   /// 与真实传输同源的游标：snapshot/deltas 解析后供 retry 使用。
   final TurnCursor cursor = TurnCursor();
+
+  @override
+  bool get canRetryTurn => cursor.ready;
   final List<String> sent = <String>[];
   final List<String> resolved = <String>[];
 

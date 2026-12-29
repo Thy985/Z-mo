@@ -59,6 +59,9 @@ class ChatController extends ChangeNotifier {
   Timer? _stopWatchdog;
   bool _disposed = false;
   String? _optimisticUserId;
+
+  /// 重新发送时要复用的原用户块：引擎新回合的 userInput 必须归并到它。
+  String? _pendingUserBlockId;
   bool _awaitingTurn = false;
 
   /// 只有真实内容变化（发送/活跃帧/用户操作）才推进 updatedAt，打开旧会话不重排。
@@ -289,7 +292,11 @@ class ChatController extends ChangeNotifier {
 
   Future<void> sendText(String raw) => _submit(raw.trim(), addOptimistic: true);
 
-  Future<void> _submit(String text, {required bool addOptimistic}) async {
+  Future<void> _submit(
+    String text, {
+    required bool addOptimistic,
+    String? reuseUserBlockId,
+  }) async {
     if (text.isEmpty) return;
     if (engine.status.state != EngineState.ready) {
       error = '引擎未就绪，无法发送';
@@ -308,18 +315,31 @@ class ChatController extends ChangeNotifier {
     _retryMergeBlock = null;
     ChatBlock? optimistic;
     if (addOptimistic) {
-      optimistic = ChatBlock(
-        id: 'local-user-${now.microsecondsSinceEpoch}',
-        kind: ChatBlockKind.user,
-        text: text,
-        status: ChatBlockStatus.complete,
-        createdAt: now,
-      );
-      session.blocks.add(optimistic);
-      _optimisticUserId = optimistic.id;
+      // 失败/中断后再次发送同一文本 = 重新发送：复用原气泡，绝不再加一条。
+      final ChatBlock? reusable = reuseUserBlockId != null
+          ? _blockById(reuseUserBlockId)
+          : _reusableResendBlock(text);
+      if (reusable != null) {
+        reusable
+          ..text = text
+          ..status = ChatBlockStatus.complete;
+        optimistic = reusable;
+        _optimisticUserId = reusable.id;
+      } else {
+        optimistic = ChatBlock(
+          id: 'local-user-${now.microsecondsSinceEpoch}',
+          kind: ChatBlockKind.user,
+          text: text,
+          status: ChatBlockStatus.complete,
+          createdAt: now,
+        );
+        session.blocks.add(optimistic);
+        _optimisticUserId = optimistic.id;
+      }
     } else {
-      // 继续/重发：沿用已有用户气泡，引擎回同文本 userInput 时不再追加第二条。
+      // 重新发送：沿用已有用户气泡，引擎回同文本 userInput 时不再追加第二条。
       _optimisticUserId = null;
+      _pendingUserBlockId = reuseUserBlockId;
     }
     session.updateTitleFromFirstUser();
     session.draft = '';
@@ -360,6 +380,7 @@ class ChatController extends ChangeNotifier {
         optimistic.status = ChatBlockStatus.failed;
         _optimisticUserId = null;
       }
+      _pendingUserBlockId = null;
       session.runState = SessionRunState.failed;
       session.lastError = '发送失败：$failure';
       error = session.lastError;
@@ -398,10 +419,48 @@ class ChatController extends ChangeNotifier {
     }
   }
 
+  /// 失败/中断（含 0.9s 无 assistant 行）的「重新发送」：把原用户提示作为新回合发出。
+  ///
+  /// 不再对 interrupted 行发 retryTurn（引擎会回 guard.actionUnavailable）；
+  /// 半截 assistant 内容保留并标未完成，新回合回答另起一段。
+  Future<void> resendTurn() async {
+    if (turnActive || sending || retrying) return;
+    final ChatBlock? block = _lastUserBlock();
+    final String text = (block != null && block.text.trim().isNotEmpty)
+        ? block.text
+        : (session.pendingInitialSend?.text ?? '');
+    if (text.trim().isEmpty) {
+      error = '没有可重新发送的用户消息';
+      _notify();
+      return;
+    }
+    for (final ChatBlock item in session.blocks) {
+      if (item.kind != ChatBlockKind.assistant) continue;
+      if (item.status == ChatBlockStatus.streaming ||
+          item.status == ChatBlockStatus.running ||
+          item.status == ChatBlockStatus.interrupted) {
+        item.status = ChatBlockStatus.failed;
+      }
+    }
+    error = null;
+    session.lastError = null;
+    await _submit(text, addOptimistic: false, reuseUserBlockId: block?.id);
+  }
+
   Future<void> retry() async {
-    if (retrying || turnActive) return;
+    if (retrying || sending || turnActive) return;
     if (!connected) {
-      error = '尚未连接引擎，无法继续';
+      error = '尚未连接引擎，无法重试';
+      _notify();
+      return;
+    }
+    if (session.runState != SessionRunState.idle) {
+      // 失败/中断回合引擎会拒绝 retryTurn（guard.actionUnavailable），改走重新发送。
+      await resendTurn();
+      return;
+    }
+    if (!(_transport?.canRetryTurn ?? false)) {
+      error = '当前回合不可重试';
       _notify();
       return;
     }
@@ -421,14 +480,7 @@ class ChatController extends ChangeNotifier {
     } on ChatTransportException catch (failure) {
       _retryMergeBlock = null;
       if (failure.kind == ChatTransportErrorKind.cursorUnavailable) {
-        // 0.9s 强杀可能连 assistant 行都没有：协议只支持按 assistant 行 retryTurn，
-        // 没有目标时明确告知，并把原文放回输入框，给出可恢复路径。
-        final String? text = session.pendingInitialSend?.text ?? _lastUserText();
-        if (text != null && text.trim().isNotEmpty) {
-          session.draft = text;
-          _scheduleSave();
-        }
-        error = '该回合还没有可继续的回复。已将内容放回输入框，请重新发送。';
+        error = '该回合没有可重试的回复，请使用重新发送。';
       } else {
         error = failure.message;
       }
@@ -456,6 +508,24 @@ class ChatController extends ChangeNotifier {
     }
     return null;
   }
+
+  /// 文字归一化：空白折叠后比较，避免同一条提示因排版差异生成第二条气泡。
+  static String _normalizeText(String text) =>
+      text.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+  /// 失败/中断后再次发送同一文本：复用最后一条未完成回合的用户气泡。
+  ChatBlock? _reusableResendBlock(String text) {
+    if (session.runState != SessionRunState.failed &&
+        session.runState != SessionRunState.interrupted) {
+      return null;
+    }
+    final ChatBlock? tail = _lastUserBlock();
+    if (tail == null) return null;
+    return _normalizeText(tail.text) == _normalizeText(text) ? tail : null;
+  }
+
+  /// 是否有官方口径的可重试目标（completed 行 + canRetry）。
+  bool get canRetryTurn => _transport?.canRetryTurn ?? false;
 
   /// 引擎回来/重新进入 running 时清掉运输层残留提示；真实错误仍保留。
   void _clearTransportNotice() {
@@ -752,15 +822,23 @@ class ChatController extends ChangeNotifier {
       case 'userInput':
         final String text = '${row['text'] ?? ''}';
         ChatBlock? block;
-        if (_optimisticUserId != null) {
+        // 重新发送优先按原块 id 归并：引擎新回合的 userInput 不能新增气泡。
+        if (_pendingUserBlockId != null) {
+          block = _blockById(_pendingUserBlockId!);
+          _pendingUserBlockId = null;
+          _optimisticUserId = null;
+        }
+        if (block == null && _optimisticUserId != null) {
           block = _blockById(_optimisticUserId!);
           _optimisticUserId = null;
         }
         block ??= _blockByRowId(rowId);
         if (block == null) {
-          // 继续/重发同一条用户消息时，引擎会追加同文本新行：复用已有气泡，不显示两条。
+          // 兜底：同文本的未完成用户消息（重新发送/草稿重发）复用，不显示两条。
           final ChatBlock? tail = _lastUserBlock();
-          if (tail != null && tail.text.trim() == text.trim()) block = tail;
+          if (tail != null && _normalizeText(tail.text) == _normalizeText(text)) {
+            block = tail;
+          }
         }
         if (block == null) {
           block = ChatBlock(

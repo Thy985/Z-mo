@@ -124,6 +124,39 @@ void main() {
     expect(cursor.revision, 4);
   });
 
+  test('delta 的 state.rev 单调更新 revision：首次重试不再 stale', () {
+    final TurnCursor cursor = TurnCursor();
+    cursor.observe(<String, Object?>{
+      'kind': 'snapshot',
+      'snapshot': <String, Object?>{
+        'revision': 0,
+        'logEpoch': 'epoch-live',
+        'rows': <String, Object?>{'window': <Object?>[]},
+      },
+    });
+    expect(cursor.revision, 0);
+
+    cursor.observe(<String, Object?>{
+      'kind': 'deltas',
+      'deltas': <Map<String, Object?>>[
+        <String, Object?>{'op': 'state.rev', 'rev': 6},
+        <String, Object?>{
+          'op': 'row.upserted',
+          'row': <String, Object?>{
+            'rowId': 50,
+            'entityId': 'entity-50',
+            'kind': 'assistantText',
+            'state': 'interrupted',
+          },
+        },
+      ],
+    });
+
+    expect(cursor.revision, 6, reason: '消费 delta rev，首次重试直接用最新 revision');
+    expect(cursor.rowId, 50);
+    expect(cursor.ready, isTrue);
+  });
+
   test('真实中断行没有 actions：按 state=interrupted 接受为继续目标', () {
     final TurnCursor cursor = TurnCursor();
     cursor.observe(<String, Object?>{

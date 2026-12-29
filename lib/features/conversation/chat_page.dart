@@ -12,7 +12,6 @@ import '../../ui/components/zmo_model_fallback.dart';
 import '../../ui/components/zmo_status_capsule.dart';
 import '../session/chat_models.dart';
 import '../session/session_repository.dart';
-import '../session/session_summary.dart';
 import '../shell/zmo_engine_sheet.dart';
 import 'chat_controller.dart';
 import 'chat_transport.dart';
@@ -668,7 +667,10 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Widget _composer(ZmoTokens tokens, bool running) {
-    final bool canRetry = _controller.canRetry && !running;
+    // 失败/中断走「重新发送」；已完成回合只在官方 canRetry 目标存在时给「重试」。
+    final bool resendable = _controller.canRetry && !running;
+    final bool officialRetry = !running && _controller.canRetryTurn;
+    final bool showRetry = resendable || officialRetry;
     return Container(
       decoration: BoxDecoration(
         color: tokens.bg,
@@ -683,26 +685,29 @@ class _ChatPageState extends State<ChatPage> {
             child: _modelChip(tokens),
           ),
           const SizedBox(height: 6),
-          if (canRetry || _controller.session.lastError != null)
+          if (showRetry || _controller.session.lastError != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Row(
                 children: <Widget>[
                   Expanded(
                     child: Text(
-                      _controller.session.lastError ?? '本回合未完成',
+                      _controller.session.lastError ??
+                          (resendable ? '本回合未完成' : '本回合已完成，可重试'),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: ZmoType.caption.copyWith(color: tokens.danger),
                     ),
                   ),
-                  if (canRetry)
+                  if (showRetry)
                     TextButton(
                       key: const Key('chat-retry'),
-                      onPressed: _controller.retrying ? null : _controller.retry,
-                      child: Text(
-                        _controller.session.runState == SessionRunState.interrupted ? '继续' : '重试',
-                      ),
+                      onPressed: _controller.retrying
+                          ? null
+                          : resendable
+                          ? _controller.resendTurn
+                          : _controller.retry,
+                      child: Text(resendable ? '重新发送' : '重试'),
                     ),
                 ],
               ),

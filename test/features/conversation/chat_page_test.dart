@@ -182,7 +182,7 @@ void main() {
     expect(find.byKey(const Key('chat-send')), findsOneWidget);
   });
 
-  testWidgets('手动停止确认后回到空闲：停止键消失、出现继续入口', (WidgetTester tester) async {
+  testWidgets('手动停止确认后回到空闲：停止键消失、出现重新发送入口', (WidgetTester tester) async {
     final result = await _pumpChat(tester);
     result.factory.emitSnapshot(
       rows: <Map<String, Object?>>[userRow(0, '跑测试'), assistantRow(1, '正在处理')],
@@ -202,7 +202,7 @@ void main() {
     expect(find.byKey(const Key('chat-send')), findsOneWidget);
     expect(find.text('执行中'), findsNothing);
     expect(find.byKey(const Key('chat-retry')), findsOneWidget);
-    expect(find.text('继续'), findsOneWidget);
+    expect(find.text('重新发送'), findsOneWidget);
   });
 
   testWidgets('引擎英文审批选项：按钮与回执都用中文，提交仍是原始 optionId', (WidgetTester tester) async {
@@ -328,7 +328,7 @@ void main() {
     expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
   });
 
-  testWidgets('旧中断会话直接显示继续，不依赖停止状态', (WidgetTester tester) async {
+  testWidgets('旧中断会话直接显示重新发送，不依赖停止状态', (WidgetTester tester) async {
     await _pumpChat(
       tester,
       blocks: <ChatBlock>[
@@ -347,7 +347,7 @@ void main() {
     expect(find.byKey(const Key('chat-stop')), findsNothing);
     expect(find.byKey(const Key('chat-send')), findsOneWidget);
     expect(find.byKey(const Key('chat-retry')), findsOneWidget);
-    expect(find.text('继续'), findsOneWidget);
+    expect(find.text('重新发送'), findsOneWidget);
   });
 
   testWidgets('对话模型 chip 显示真实回退模型，并给账号不可用提示', (WidgetTester tester) async {

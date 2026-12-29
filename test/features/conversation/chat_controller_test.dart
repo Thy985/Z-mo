@@ -146,28 +146,35 @@ void main() {
     final int users = controller.session.blocks
         .where((ChatBlock block) => block.kind == ChatBlockKind.user)
         .length;
-    await controller.retry();
-    // transport 用自己维护的 TurnCursor（rowId/entityId + 快照 revision）发 CAS 重试。
-    expect(result.factory.transport.retried, <String>['1:entity-1@3']);
-    expect(controller.turnActive, isTrue, reason: '继续后回到执行中');
-    expect(controller.session.blocks.length, blocks, reason: '继续不新增本地消息');
+    await controller.resendTurn();
+    // 中断回合不发 retryTurn，而是把原提示作为新回合发送。
+    expect(result.factory.transport.retried, isEmpty);
+    expect(result.factory.transport.sent, <String>['改个 bug', '改个 bug']);
+    expect(controller.turnActive, isTrue, reason: '重新发送后回到执行中');
+    expect(controller.session.blocks.length, blocks, reason: '重新发送不新增本地消息');
     expect(
       controller.session.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.user).length,
       users,
-      reason: '继续不重复用户消息',
+      reason: '重新发送不重复用户消息',
     );
 
-    // 继续只会追加到原 assistant 块，不能出现第二段。
+    // 引擎新回合的 userInput 必须归并到原用户块，不能出现第二条。
     result.factory.emitDeltas(<Map<String, Object?>>[
-      <String, Object?>{'op': 'row.upserted', 'row': assistantRow(5, '新回答')},
+      <String, Object?>{'op': 'row.appended', 'row': userRow(5, '改个 bug')},
+      <String, Object?>{'op': 'row.appended', 'row': assistantRow(6, '新回答')},
     ]);
-    final List<ChatBlock> assistantBlocks = controller.session.blocks
-        .where((ChatBlock block) => block.kind == ChatBlockKind.assistant)
-        .toList();
-    expect(assistantBlocks, hasLength(1), reason: '继续不得产生第二段 assistant');
-    // 完全不同的新回答直接替换旧半截，不做粘连。
-    expect(assistantBlocks.single.text, '新回答');
-    expect(result.factory.transport.sent, <String>['改个 bug'], reason: '继续不得再 sendText');
+    expect(
+      controller.session.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.user).length,
+      1,
+      reason: '引擎 userInput 不得新增气泡',
+    );
+    expect(
+      controller.session.blocks
+          .where((ChatBlock block) => block.kind == ChatBlockKind.assistant)
+          .map((ChatBlock block) => block.text),
+      <String>['处理中', '新回答'],
+      reason: '半截保留，新回答另起一段',
+    );
     controller.dispose();
   });
 
@@ -589,10 +596,9 @@ void main() {
     expect(afterDispose.updatedAt, oldUpdatedAt, reason: 'dispose 保存不得刷排序时间');
   });
 
-  test('继续没有 retry 目标：类型化失败保留继续，不重发整条消息', () async {
+  test('中断回合没有 retry 目标：重新发送且用户气泡仍只有 1 条', () async {
     final result = await _pumpController();
     final ChatController controller = result.controller;
-    // 冷启动后的旧会话：有用户消息、回合中断、没有可 retry 的助手行。
     result.factory.emitSnapshot(
       rows: <Map<String, Object?>>[userRow(3, '继续修这个 bug')],
       phase: 'completedInterrupted',
@@ -600,30 +606,42 @@ void main() {
     expect(controller.session.runState, SessionRunState.interrupted);
     expect(controller.canRetry, isTrue);
 
-    await controller.retry();
-    // 没有可重试目标时只报错并保留「继续」，绝不重发整条消息。
-    expect(result.factory.transport.sent, isEmpty);
-    expect(controller.error, isNotNull);
-    expect(controller.canRetry, isTrue);
+    await controller.resendTurn();
+
+    expect(result.factory.transport.retried, isEmpty, reason: '中断行不再发 retryTurn');
+    expect(result.factory.transport.sent, <String>['继续修这个 bug']);
+    expect(controller.error, isNull);
     expect(
       controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.user).length,
       1,
+      reason: '重新发送不得新增用户气泡',
+    );
+
+    // 引擎新回合回同文本 userInput：必须归并到原气泡。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.appended', 'row': userRow(30, '继续修这个 bug')},
+    ]);
+    expect(
+      controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.user).length,
+      1,
+      reason: '引擎 userInput 不得生成第二条用户气泡',
     );
     controller.dispose();
   });
 
-  test('停止→继续：staleRevision 刷新一次后成功，不退回重发', () async {
+  test('已完成回合重试：staleRevision 刷新一次后成功，不退回重发', () async {
     final result = await _pumpController();
     final ChatController controller = result.controller;
     await controller.sendText('改个 bug');
     result.factory.emitSnapshot(
-      rows: <Map<String, Object?>>[userRow(0, '改个 bug'), assistantRow(1, '半截')],
+      rows: <Map<String, Object?>>[
+        userRow(0, '改个 bug'),
+        assistantRow(1, '完成回答', state: 'complete'),
+      ],
+      phase: 'completedSuccess',
     );
-    await controller.stop();
-    result.factory.emitDeltas(<Map<String, Object?>>[
-      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedInterrupted')},
-    ]);
-    expect(controller.canRetry, isTrue);
+    expect(controller.canRetry, isFalse, reason: '已完成回合不再显示重新发送');
+    expect(controller.canRetryTurn, isTrue);
 
     result.factory.transport.staleOnce = true;
     await controller.retry();
@@ -640,14 +658,17 @@ void main() {
     controller.dispose();
   });
 
-  test('继续失败为 stale 超时：只报类型化错误，不重发', () async {
+  test('已完成回合重试 stale 超时：只报类型化错误，不重发', () async {
     final result = await _pumpController();
     final ChatController controller = result.controller;
     result.factory.emitSnapshot(
-      rows: <Map<String, Object?>>[userRow(0, '改个 bug'), assistantRow(1, '半截')],
-      phase: 'completedInterrupted',
+      rows: <Map<String, Object?>>[
+        userRow(0, '改个 bug'),
+        assistantRow(1, '完成回答', state: 'complete'),
+      ],
+      phase: 'completedSuccess',
     );
-    expect(controller.canRetry, isTrue);
+    expect(controller.canRetryTurn, isTrue);
 
     result.factory.transport
       ..failRetry = true
@@ -657,29 +678,28 @@ void main() {
 
     expect(result.factory.transport.sent, isEmpty, reason: 'stale 超时不得重发');
     expect(controller.error, contains('刷新会话快照超时'));
-    expect(controller.canRetry, isTrue, reason: '继续入口必须保留');
+    expect(controller.canRetryTurn, isTrue, reason: '重试入口必须保留');
     expect(controller.turnActive, isFalse);
     controller.dispose();
   });
 
-  Future<({ChatController controller, FakeChatTransportFactory factory})> interrupted(
+  Future<({ChatController controller, FakeChatTransportFactory factory})> completed(
     String oldText,
   ) async {
     final result = await _pumpController();
     await result.controller.sendText('继续写');
     result.factory.emitSnapshot(
-      rows: <Map<String, Object?>>[userRow(0, '继续写'), assistantRow(1, oldText)],
-      phase: 'running',
+      rows: <Map<String, Object?>>[
+        userRow(0, '继续写'),
+        assistantRow(1, oldText, state: 'complete'),
+      ],
+      phase: 'completedSuccess',
     );
-    await result.controller.stop();
-    result.factory.emitDeltas(<Map<String, Object?>>[
-      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedInterrupted')},
-    ]);
-    expect(result.controller.canRetry, isTrue);
+    expect(result.controller.canRetryTurn, isTrue);
     return (controller: result.controller, factory: result.factory);
   }
 
-  test('停止后继续：真实行没有 actions 也走 retryTurn', () async {
+  test('停止后重新发送：真实中断行不发 retryTurn，半截保留且用户气泡 1 条', () async {
     final result = await _pumpController();
     await result.controller.sendText('继续写');
     result.factory.emitSnapshot(
@@ -696,18 +716,37 @@ void main() {
     ]);
     expect(result.controller.canRetry, isTrue);
 
-    await result.controller.retry();
+    await result.controller.resendTurn();
 
-    expect(result.factory.transport.retried, isNotEmpty, reason: '继续必须发 retryTurn');
-    expect(result.factory.transport.sent, <String>['继续写'], reason: '继续不得 sendText');
+    expect(result.factory.transport.retried, isEmpty, reason: '中断行不发 retryTurn');
+    expect(
+      result.factory.transport.sent,
+      <String>['继续写', '继续写'],
+      reason: '重新发送把原提示作为新回合发送',
+    );
     expect(
       result.controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.user).length,
       1,
+      reason: '重新发送不得新增用户气泡',
+    );
+    final ChatBlock half = result.controller.session.blocks
+        .where((ChatBlock b) => b.kind == ChatBlockKind.assistant)
+        .single;
+    expect(half.text, '半截', reason: '半截内容必须保留');
+    expect(half.status, ChatBlockStatus.failed, reason: '半截标记未完成');
+
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.upserted', 'row': assistantRow(9, '新的完整回答')},
+    ]);
+    expect(
+      result.controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.assistant).length,
+      2,
+      reason: '新回合回答另起一段，半截仍在',
     );
     result.controller.dispose();
   });
 
-  test('0.9s 强杀无 assistant 行：继续给出明确提示并把原文放回输入框', () async {
+  test('0.9s 强杀无 assistant 行：重新发送直接发出且不增加气泡', () async {
     final result = await _pumpController(
       prepare: (ChatSession session) {
         session.blocks.add(
@@ -732,16 +771,27 @@ void main() {
       phase: 'completedInterrupted',
     );
 
-    await result.controller.retry();
+    await result.controller.resendTurn();
 
     expect(result.factory.transport.retried, isEmpty);
-    expect(result.factory.transport.sent, isEmpty);
-    expect(result.controller.error, contains('放回输入框'));
-    expect(result.controller.session.draft, '修个 bug', reason: '必须给可恢复路径');
+    expect(result.factory.transport.sent, <String>['修个 bug'], reason: '直接重新发送，不停在草稿');
+    expect(result.controller.error, isNull);
+    expect(
+      result.controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.user).length,
+      1,
+    );
+    // 引擎新回合的 userInput 归并到原块，不产生第二条气泡。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.appended', 'row': userRow(40, '修个 bug')},
+    ]);
+    expect(
+      result.controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.user).length,
+      1,
+    );
     result.controller.dispose();
   });
 
-  test('误目标防护：最后一条 assistant 不可重试时继续失败，不重试旧行', () async {
+  test('误目标防护：最后一条 assistant 不可重试时不重试旧行，改走重新发送', () async {
     final result = await _pumpController();
     await result.controller.sendText('继续写');
     result.factory.emitSnapshot(
@@ -753,16 +803,86 @@ void main() {
       phase: 'completedInterrupted',
     );
 
-    await result.controller.retry();
+    await result.controller.resendTurn();
 
     expect(result.factory.transport.retried, isEmpty, reason: '不能误重试上一段');
-    expect(result.factory.transport.sent, <String>['继续写']);
-    expect(result.controller.error, isNotNull);
+    expect(result.factory.transport.sent, <String>['继续写', '继续写']);
+    expect(result.controller.error, isNull);
+    result.controller.dispose();
+  });
+
+  test('重复点重新发送：用户气泡始终 1 条', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[
+        userRow(0, '再试一次'),
+        assistantRow(1, '半截', state: 'interrupted', canRetry: null),
+      ],
+      phase: 'completedInterrupted',
+    );
+
+    await controller.resendTurn();
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.appended', 'row': userRow(10, '再试一次')},
+    ]);
+    expect(
+      controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.user).length,
+      1,
+    );
+
+    // 再次失败后再点重新发送：仍复用同一条用户气泡。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedInterrupted')},
+    ]);
+    await controller.resendTurn();
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.appended', 'row': userRow(11, '再试一次')},
+    ]);
+    expect(
+      controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.user).length,
+      1,
+      reason: '重复重新发送也不得新增气泡',
+    );
+    expect(result.factory.transport.retried, isEmpty);
+    controller.dispose();
+  });
+
+  test('0.9s 后手动草稿重发：同文本复用原气泡，不出现两条', () async {
+    final result = await _pumpController(
+      prepare: (ChatSession session) {
+        session.blocks.add(
+          ChatBlock(
+            id: 'local-user-killed',
+            kind: ChatBlockKind.user,
+            text: '修个 bug',
+            status: ChatBlockStatus.complete,
+          ),
+        );
+        session.runState = SessionRunState.interrupted;
+      },
+    );
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '修个 bug')],
+      phase: 'completedInterrupted',
+    );
+
+    // 用户没有点「重新发送」，而是把草稿手动再发一次。
+    await result.controller.sendText('修个 bug');
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.appended', 'row': userRow(1, '修个 bug')},
+    ]);
+
+    expect(
+      result.controller.session.blocks.where((ChatBlock b) => b.kind == ChatBlockKind.user).length,
+      1,
+      reason: '草稿重发也必须复用原气泡',
+    );
     result.controller.dispose();
   });
 
   test('继续并块：累计文本用新文本整体替换', () async {
-    final setup = await interrupted('半截');
+    final setup = await completed('半截');
     await setup.controller.retry();
     setup.factory.emitDeltas(<Map<String, Object?>>[
       <String, Object?>{'op': 'row.upserted', 'row': assistantRow(5, '半截 + 完整回答')},
@@ -777,7 +897,7 @@ void main() {
   });
 
   test('继续并块：新文本是已有文本的后缀时保留已有内容', () async {
-    final setup = await interrupted('旧半截回答');
+    final setup = await completed('旧半截回答');
     await setup.controller.retry();
     setup.factory.emitDeltas(<Map<String, Object?>>[
       <String, Object?>{'op': 'row.upserted', 'row': assistantRow(5, '回答')},
@@ -791,7 +911,7 @@ void main() {
   });
 
   test('继续并块：全新回答替换旧半截，不粘连', () async {
-    final setup = await interrupted('旧半截');
+    final setup = await completed('旧半截');
     await setup.controller.retry();
     setup.factory.emitDeltas(<Map<String, Object?>>[
       <String, Object?>{'op': 'row.upserted', 'row': assistantRow(5, '全新的回答')},
@@ -806,7 +926,7 @@ void main() {
   });
 
   test('继续并块：ACK 之前先到的 assistant delta 也写入原块', () async {
-    final setup = await interrupted('旧半截');
+    final setup = await completed('旧半截');
     final Completer<void> gate = Completer<void>();
     setup.factory.transport.retryGate = gate;
     final Future<void> pending = setup.controller.retry();
@@ -828,7 +948,7 @@ void main() {
   });
 
   test('继续并块：incoming 是更短前缀时不截断已有内容', () async {
-    final setup = await interrupted('完整的回答内容');
+    final setup = await completed('完整的回答内容');
     await setup.controller.retry();
     setup.factory.emitDeltas(<Map<String, Object?>>[
       <String, Object?>{'op': 'row.upserted', 'row': assistantRow(5, '完整的')},
@@ -841,7 +961,7 @@ void main() {
   });
 
   test('继续失败后清空并块状态，下次继续不串块', () async {
-    final setup = await interrupted('旧半截');
+    final setup = await completed('旧半截');
     setup.factory.transport
       ..failRetry = true
       ..retryErrorKind = ChatTransportErrorKind.staleRevision
@@ -923,7 +1043,7 @@ void main() {
     controller.dispose();
   });
 
-  test('发送后 0.9s 强杀：持久化为未完成回合，冷启动可继续且用户消息 1 条', () async {
+  test('发送后 0.9s 强杀：持久化为未完成回合，冷启动重新发送且用户消息 1 条', () async {
     final result = await _pumpController();
     final ChatController controller = result.controller;
     await controller.sendText('修个 bug');
@@ -953,27 +1073,15 @@ void main() {
     expect(resumed.canRetry, isTrue);
     // 首页摘要读同一状态源：中断而不是已完成。
     expect((await reopened.recent()).single.state, SessionRunState.interrupted);
-    await resumed.retry();
-    expect(factory.transport.sent, isEmpty, reason: '没有游标时继续不得发消息');
-    expect(resumed.error, isNotNull);
+    await resumed.resendTurn();
+    expect(factory.transport.retried, isEmpty, reason: '无 assistant 行不发 retryTurn');
+    expect(factory.transport.sent, <String>['修个 bug'], reason: '直接重新发送原提示');
 
-    // 拿到 snapshot 的可重试行后，继续必须走 retryTurn。
-    factory.emitSnapshot(
-      rows: <Map<String, Object?>>[userRow(0, '修个 bug'), assistantRow(1, '半截')],
-      phase: 'completedInterrupted',
-    );
-    await resumed.retry();
-    expect(factory.transport.retried, isNotEmpty, reason: '继续走 retryTurn');
-    expect(factory.transport.sent, isEmpty, reason: '继续不得产生 sendText');
-
-    // 继续后回答追加，用户消息仍 1 条、assistant 只 1 段。
+    // 引擎新回合先回同文本 userInput：必须归并，页面仍 1 条用户消息。
     factory.emitDeltas(<Map<String, Object?>>[
-      <String, Object?>{'op': 'row.upserted', 'row': assistantRow(1, '半截已修好')},
+      <String, Object?>{'op': 'row.appended', 'row': userRow(0, '修个 bug')},
+      <String, Object?>{'op': 'row.appended', 'row': assistantRow(1, '修好了')},
     ]);
-    expect(
-      resumed.session.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.assistant).length,
-      1,
-    );
     expect(
       resumed.session.blocks.where((ChatBlock block) => block.kind == ChatBlockKind.user).length,
       1,
@@ -982,7 +1090,7 @@ void main() {
       resumed.session.blocks
           .firstWhere((ChatBlock block) => block.kind == ChatBlockKind.assistant)
           .text,
-      '半截已修好',
+      '修好了',
     );
     resumed.dispose();
     controller.dispose();

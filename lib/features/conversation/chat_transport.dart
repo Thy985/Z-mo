@@ -16,6 +16,9 @@ abstract interface class ChatTransport {
   /// 用 transport 持有的 [TurnCursor] 继续上一回合（CAS 依据不再由页面拼）。
   Future<void> retry();
 
+  /// 官方口径的可重试目标（最新 assistant 行 + revision/logEpoch 齐备）。
+  bool get canRetryTurn;
+
   Future<void> resolveInteraction({required String interactionId, required String optionId});
 
   Future<void> close();
@@ -196,6 +199,9 @@ class _L2ChatTransport implements ChatTransport {
   String get engineSessionId => sessionId;
 
   @override
+  bool get canRetryTurn => cursor.ready;
+
+  @override
   Future<void> sendText(String text) async {
     final Map<String, Object?> ack = await client.sendCommand(
       workspace: workspace,
@@ -354,6 +360,11 @@ class TurnCursor {
         if (item is! Map) continue;
         final Map<String, Object?> delta = Map<String, Object?>.from(item);
         final String op = '${delta['op'] ?? ''}';
+        // 引擎在 delta 上单调推进 state.rev：先消费它，首次 retry 就不必先吃一次 stale。
+        final Object? rev = delta['rev'] ?? delta['stateRevision'];
+        if (rev is num && (revision == null || rev.toInt() > revision!)) {
+          revision = rev.toInt();
+        }
         if (op == 'row.appended' || op == 'row.upserted') {
           final Object? row = delta['row'];
           if (row is Map) _observeRow(Map<String, Object?>.from(row));

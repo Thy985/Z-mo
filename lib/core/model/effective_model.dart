@@ -199,10 +199,20 @@ EffectiveModel resolveEffectiveModel({
   final String? accountLabel = _trim(account?.label);
   final String? accountModel = _trim(account?.defaultModelId);
   final bool byokReady = registry?.configured == true;
-  final String? byokProvider = _trim(registry?.providerId);
+  // registry 重建可能把账号默认模型/Provider 混进来：BYOK 行只能展示 BYOK 自己的模型。
+  final List<String> byokModels = <String>[
+    for (final String id in registry?.modelIds ?? const <String>[])
+      if (id.trim().isNotEmpty) id.trim(),
+  ];
+  final String? byokDefault = _trim(registry?.defaultModelId);
+  final String? byokProvider = registry?.providerId != null &&
+          registry!.providerId!.trim().startsWith('byok')
+      ? _trim(registry.providerId)
+      : null;
   final String? byokModel =
-      _trim(registry?.defaultModelId) ??
-      (registry != null && registry.modelIds.isNotEmpty ? _trim(registry.modelIds.first) : null);
+      byokDefault != null && (byokModels.isEmpty || byokModels.contains(byokDefault))
+      ? byokDefault
+      : (byokModels.isNotEmpty ? byokModels.first : null);
 
   final ModelObservation? trusted = observation != null && observation.trusted ? observation : null;
   final ModelFreshness freshness = trusted != null
@@ -219,8 +229,11 @@ EffectiveModel resolveEffectiveModel({
     final bool requestedByok = requestedProvider != null && requestedProvider.startsWith('byok');
     final bool requestedAccount =
         requestedProvider != null && requestedProvider.startsWith('account');
+    final bool actualIsByok =
+        actualProvider != null && actualProvider.startsWith('byok');
     final bool accountTurn =
         !requestedByok &&
+        !actualIsByok &&
         ((actualProvider != null && actualProvider.startsWith('account')) ||
             (requestedAccount && requestedModel == actualModel));
     final bool byokTurn =
@@ -236,9 +249,13 @@ EffectiveModel resolveEffectiveModel({
         ? ModelSource.byok
         : ModelSource.unknown;
       final bool explicitByok = trusted.selectionSource == ModelSelectionSource.userSelected;
+    final bool actualModelIsByok =
+        actualModel != null && (byokModels.isEmpty || byokModels.contains(actualModel));
+    final String? displayModel =
+        source == ModelSource.byok && !actualModelIsByok ? byokModel : actualModel;
     return EffectiveModel(
       providerId: actualProvider ?? (source == ModelSource.byok ? byokProvider : null),
-      modelId: actualModel,
+      modelId: displayModel,
       source: source,
       freshness: freshness,
       accountLabel: accountLabel,
