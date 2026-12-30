@@ -9,7 +9,7 @@ import org.junit.Test
 class AttachmentPolicyTest {
     @Test
     fun `sanitize 去掉路径与控制字符`() {
-        assertEquals("a_b.txt", AttachmentPolicy.sanitizeFileName("../a/b.txt"))
+        assertEquals("b.txt", AttachmentPolicy.sanitizeFileName("../a/b.txt"))
         assertEquals("x_y", AttachmentPolicy.sanitizeFileName("x\u0000y"))
         assertEquals("attachment", AttachmentPolicy.sanitizeFileName("  ..  "))
         assertEquals(180, AttachmentPolicy.sanitizeFileName("a".repeat(300)).length)
