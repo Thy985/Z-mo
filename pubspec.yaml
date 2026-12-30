@@ -11,6 +11,8 @@ dependencies:
     sdk: flutter
   # Flutter 3.47+ 起 Material 组件从 SDK 迁到官方 material_ui 包。
   material_ui: ^1.14.0
+  # 附件上传需要与引擎一致的 sha256 校验（`sha256:<64 hex>`）。
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:

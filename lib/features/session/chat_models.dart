@@ -2,10 +2,12 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/model/effective_model.dart';
 import '../../core/model/model_observation.dart';
+import '../attachment/attachment_models.dart';
+import 'chat_diff.dart';
 import 'session_summary.dart';
 
-/// 对话块类型：用户、助手正文、思考、工具行、完成摘要、错误。
-enum ChatBlockKind { user, assistant, reasoning, tool, summary, error }
+/// 对话块类型：用户、助手正文、思考、工具行、完成摘要、回合改动、错误。
+enum ChatBlockKind { user, assistant, reasoning, tool, summary, diff, error }
 
 /// 块的引擎/本地状态，持久化为字符串，未知值回落 [ChatBlockStatus.complete]。
 enum ChatBlockStatus { streaming, complete, running, success, failed, interrupted, cancelled }
@@ -30,7 +32,9 @@ class ChatBlock {
     this.stepCount,
     this.collapsed = true,
     this.createdAt,
-  });
+    List<ChatAttachment>? attachments,
+    this.diff,
+  }) : attachments = attachments ?? <ChatAttachment>[];
 
   final String id;
   final ChatBlockKind kind;
@@ -46,6 +50,12 @@ class ChatBlock {
   int? stepCount;
   bool collapsed;
   DateTime? createdAt;
+
+  /// 用户消息携带的附件元数据；文件内容只在私有副本里，不进 JSON。
+  final List<ChatAttachment> attachments;
+
+  /// 回合改动的可读 diff；只有 diff 块使用。
+  ChatDiff? diff;
 
   bool get isStreaming => status == ChatBlockStatus.streaming;
 
@@ -64,6 +74,9 @@ class ChatBlock {
     if (stepCount != null) 'stepCount': stepCount,
     'collapsed': collapsed,
     if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
+    if (attachments.isNotEmpty)
+      'attachments': attachments.map((ChatAttachment item) => item.toMap()).toList(),
+    if (diff != null) 'diff': diff!.toMap(),
   };
 
   static ChatBlock? fromMap(Map<Object?, Object?> map) {
@@ -78,6 +91,16 @@ class ChatBlock {
       orElse: () => ChatBlockStatus.complete,
     );
     final Object? rawCreated = map['createdAt'];
+    final List<ChatAttachment> attachments = <ChatAttachment>[];
+    final Object? rawAttachments = map['attachments'];
+    if (rawAttachments is List) {
+      for (final Object? item in rawAttachments) {
+        if (item is! Map) continue;
+        final ChatAttachment? attachment = ChatAttachment.fromMap(Map<Object?, Object?>.from(item));
+        if (attachment != null) attachments.add(attachment);
+      }
+    }
+    final Object? rawDiff = map['diff'];
     return ChatBlock(
       id: id,
       kind: kind,
@@ -93,6 +116,8 @@ class ChatBlock {
       stepCount: map['stepCount'] is num ? (map['stepCount']! as num).toInt() : null,
       collapsed: map['collapsed'] != false,
       createdAt: rawCreated is String ? DateTime.tryParse(rawCreated) : null,
+      attachments: attachments,
+      diff: rawDiff is Map ? ChatDiff.fromMap(Map<Object?, Object?>.from(rawDiff)) : null,
     );
   }
 }
@@ -229,11 +254,7 @@ class TurnModel {
 /// 首条消息的发送意图：只有「从未发出」的同一 [attemptId] 才允许自动重发一次。
 @immutable
 class TurnIntent {
-  const TurnIntent({
-    required this.attemptId,
-    required this.text,
-    this.dispatched = false,
-  });
+  const TurnIntent({required this.attemptId, required this.text, this.dispatched = false});
 
   final String attemptId;
   final String text;
@@ -243,8 +264,7 @@ class TurnIntent {
 
   bool get neverSent => !dispatched;
 
-  TurnIntent markDispatched() =>
-      TurnIntent(attemptId: attemptId, text: text, dispatched: true);
+  TurnIntent markDispatched() => TurnIntent(attemptId: attemptId, text: text, dispatched: true);
 
   Map<String, Object?> toMap() => <String, Object?>{
     'attemptId': attemptId,
@@ -256,11 +276,7 @@ class TurnIntent {
     final String attemptId = '${map['attemptId'] ?? ''}'.trim();
     final String text = '${map['text'] ?? ''}';
     if (attemptId.isEmpty || text.trim().isEmpty) return null;
-    return TurnIntent(
-      attemptId: attemptId,
-      text: text,
-      dispatched: map['dispatched'] == true,
-    );
+    return TurnIntent(attemptId: attemptId, text: text, dispatched: map['dispatched'] == true);
   }
 
   @override
@@ -287,7 +303,8 @@ TurnModel sessionTurnModelFor(EffectiveModel model) {
       selectionSource: ModelSelectionSource.fallback,
     );
   }
-  if (model.source == ModelSource.byok && model.selectionSource == ModelSelectionSource.userSelected) {
+  if (model.source == ModelSource.byok &&
+      model.selectionSource == ModelSelectionSource.userSelected) {
     // 只有用户显式保存过 BYOK 才写 userSelected；未登录/无观测的 BYOK 不能这么推断。
     return TurnModel(
       requestedProviderId: model.providerId,
@@ -412,9 +429,7 @@ class ChatSession {
     final String unfinished = '上次发送未完成，可继续';
     if (runState == SessionRunState.running || runState == SessionRunState.pending) {
       runState = SessionRunState.interrupted;
-      lastError = hasAssistantContent
-          ? (lastError ?? '上次运行中断，已保留内容')
-          : unfinished;
+      lastError = hasAssistantContent ? (lastError ?? '上次运行中断，已保留内容') : unfinished;
     } else if (runState == SessionRunState.idle && hasUser && !hasAssistantContent) {
       runState = SessionRunState.interrupted;
       lastError ??= unfinished;
@@ -443,12 +458,20 @@ class ChatSession {
     return null;
   }
 
+  /// 本会话所有附件元数据（冷启动清理时作为“被引用”集合）。
+  Iterable<ChatAttachment> get attachments sync* {
+    for (final ChatBlock block in blocks) {
+      yield* block.attachments;
+    }
+  }
+
   void refreshPreview() {
     for (int i = blocks.length - 1; i >= 0; i--) {
       final ChatBlock block = blocks[i];
       final String text = switch (block.kind) {
         ChatBlockKind.user || ChatBlockKind.assistant => block.text.trim(),
         ChatBlockKind.tool => '${block.title ?? '工具'} ${block.detail ?? ''}'.trim(),
+        ChatBlockKind.diff => '改动了 ${block.diff?.files.length ?? 0} 个文件',
         ChatBlockKind.error => block.text.trim(),
         _ => '',
       };
@@ -505,12 +528,13 @@ class ChatSession {
         ? TurnModel.fromMap(Map<Object?, Object?>.from(rawTurnModel)) ?? const TurnModel()
         // v1 旧记录把模型字段平铺在会话上，只迁移成消息元数据，不写全局观测。
         : TurnModel.fromMap(<String, Object?>{
-            'providerId': map['actualProviderId'] ?? map['providerId'],
-            'modelId': map['actualModelId'] ?? map['modelId'],
-            'requestedProviderId': map['requestedProviderId'],
-            'requestedModelId': map['requestedModelId'],
-            'registryFallback': map['registryFallback'],
-          }) ?? const TurnModel();
+                'providerId': map['actualProviderId'] ?? map['providerId'],
+                'modelId': map['actualModelId'] ?? map['modelId'],
+                'requestedProviderId': map['requestedProviderId'],
+                'requestedModelId': map['requestedModelId'],
+                'registryFallback': map['registryFallback'],
+              }) ??
+              const TurnModel();
     final Object? rawIntent = map['pendingInitialSend'];
     final ChatSession session = ChatSession(
       id: id,

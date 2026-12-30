@@ -24,6 +24,9 @@ const String kAgentChannel = 'zcode-agent';
 /// 官方 `ServiceChannels.Project`：远端客户端必须先有项目，createSession 才允许预留目录。
 const String kProjectChannel = 'project';
 
+/// 官方 `ServiceChannels.File`：`readdir` / `stat` / `readTextFile` 只读浏览工作区。
+const String kFileChannel = 'file';
+
 /// V4 physical wire 版本（`V4_WIRE_PROTOCOL_VERSION`）。
 const int kWireProtocolVersion = 3;
 
@@ -286,6 +289,102 @@ class L2RpcClient {
     ], timeout: const Duration(seconds: 120));
   }
 
+  // ---- 官方 file 频道（只读工作区浏览）----
+
+  Future<List<Map<String, Object?>>> readDirectory(String path) async {
+    final Map<String, Object?> result = await _call('readdir', <Object?>[
+      <String, Object?>{'path': path, 'includeHidden': false},
+    ], channelName: kFileChannel);
+    final Object? items = result['value'];
+    if (items is! List) return const <Map<String, Object?>>[];
+    return items
+        .whereType<Map<Object?, Object?>>()
+        .map((Map<Object?, Object?> item) => Map<String, Object?>.from(item))
+        .toList(growable: false);
+  }
+
+  Future<Map<String, Object?>> statFile(String path) => _call('stat', <Object?>[
+    <String, Object?>{'path': path},
+  ], channelName: kFileChannel);
+
+  Future<Map<String, Object?>> readTextFile(
+    String path, {
+    int offset = 0,
+    int length = 256 * 1024,
+  }) => _call('readTextFile', <Object?>[
+    <String, Object?>{'path': path, 'offset': offset, 'length': length},
+  ], channelName: kFileChannel);
+
+  // ---- 官方 v4 附件事务与回合改动查询 ----
+
+  Future<Map<String, Object?>> conversationFileChanges({
+    required WorkspaceProject workspace,
+    required String sessionId,
+    required int rowId,
+    required String entityId,
+    required int baseRevision,
+    required String baseLogEpoch,
+  }) => _call('conversationFileChangesV4', <Object?>[
+    <String, Object?>{
+      'workspacePath': workspace.workspacePath,
+      if (workspace.workspaceIdentity != null) 'workspaceIdentity': workspace.workspaceIdentity,
+      'sessionId': sessionId,
+      'target': <String, Object?>{'rowId': rowId, 'entityId': entityId},
+      'baseRevision': baseRevision,
+      'baseLogEpoch': baseLogEpoch,
+    },
+  ], timeout: const Duration(seconds: 30));
+
+  Future<Map<String, Object?>> attachmentBegin({
+    required WorkspaceProject workspace,
+    required String sessionId,
+    required String uploadId,
+    required String fileName,
+    required String mime,
+    required int totalBytes,
+    required int totalChunks,
+    required String checksum,
+  }) => _call('attachmentBeginV4', <Object?>[
+    <String, Object?>{
+      'workspacePath': workspace.workspacePath,
+      if (workspace.workspaceIdentity != null) 'workspaceIdentity': workspace.workspaceIdentity,
+      'sessionId': sessionId,
+      'uploadId': uploadId,
+      'fileName': fileName,
+      'mime': mime,
+      'totalBytes': totalBytes,
+      'totalChunks': totalChunks,
+      'checksum': checksum,
+    },
+  ], timeout: const Duration(seconds: 30));
+
+  Future<Map<String, Object?>> attachmentChunk({
+    required String sessionId,
+    required String uploadId,
+    required int chunkIndex,
+    required String dataBase64,
+  }) => _call('attachmentChunkV4', <Object?>[
+    <String, Object?>{
+      'sessionId': sessionId,
+      'uploadId': uploadId,
+      'chunkIndex': chunkIndex,
+      'dataBase64': dataBase64,
+    },
+  ]);
+
+  Future<Map<String, Object?>> attachmentCommit({
+    required String sessionId,
+    required String uploadId,
+  }) => _call('attachmentCommitV4', <Object?>[
+    <String, Object?>{'sessionId': sessionId, 'uploadId': uploadId},
+  ]);
+
+  Future<void> attachmentAbort({required String sessionId, required String uploadId}) async {
+    await _call('attachmentAbortV4', <Object?>[
+      <String, Object?>{'sessionId': sessionId, 'uploadId': uploadId},
+    ]);
+  }
+
   /// v4 命令统一入口（createSession / sendText / stop）。
   Future<Map<String, Object?>> sendCommand({
     required WorkspaceProject workspace,
@@ -317,13 +416,20 @@ class L2RpcClient {
     };
   }
 
-  Map<String, Object?> sendTextEnvelope({required String sessionId, required String text}) {
+  Map<String, Object?> sendTextEnvelope({
+    required String sessionId,
+    required String text,
+    List<Map<String, Object?>> attachments = const <Map<String, Object?>>[],
+  }) {
     return <String, Object?>{
       'commandId': _newId('cmd'),
       'clientId': clientId,
       'sessionId': sessionId,
       'type': 'sendText',
-      'payload': <String, Object?>{'text': text},
+      'payload': <String, Object?>{
+        'text': text,
+        if (attachments.isNotEmpty) 'attachments': attachments,
+      },
       'issuedAt': DateTime.now().millisecondsSinceEpoch,
     };
   }

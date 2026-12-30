@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:zcode_mobile/engine/l2_rpc_client.dart';
+import 'package:zcode_mobile/features/attachment/attachment_models.dart';
 import 'package:zcode_mobile/features/conversation/chat_transport.dart';
+import 'package:zcode_mobile/features/session/chat_diff.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
 
 /// 测试用对话传输：记录发送/停止/重试/审批回执，并由测试主动注入引擎帧。
@@ -15,8 +17,7 @@ class FakeChatTransportFactory implements ChatTransportFactory {
   /// 每次 connect 的回调都留档：用于验证迟到的 close/帧不会污染新连接。
   final List<void Function(ConversationFrame frame)> frameHandlers =
       <void Function(ConversationFrame frame)>[];
-  final List<void Function(Object? error)> closedHandlers =
-      <void Function(Object? error)>[];
+  final List<void Function(Object? error)> closedHandlers = <void Function(Object? error)>[];
   int connects = 0;
   bool failConnect = false;
 
@@ -88,7 +89,9 @@ class FakeChatTransport implements ChatTransport {
   @override
   bool get canRetryTurn => cursor.ready;
   final List<String> sent = <String>[];
+  final List<List<ChatAttachment>> sentAttachments = <List<ChatAttachment>>[];
   final List<String> resolved = <String>[];
+  final List<String> uploaded = <String>[];
 
   /// 每次 retry 实际发出的 `rowId:entityId@revision`。
   final List<String> retried = <String>[];
@@ -98,17 +101,34 @@ class FakeChatTransport implements ChatTransport {
   bool failSend = false;
   bool failRetry = false;
   bool failClose = false;
+  bool failUpload = false;
   bool staleOnce = false;
+  ChatDiff? diffResult;
   Completer<void>? retryGate;
   ChatTransportErrorKind retryErrorKind = ChatTransportErrorKind.staleRevision;
   String retryFailure = '重试被拒绝：proto.staleRevision';
   Completer<void>? resolveGate;
 
   @override
-  Future<void> sendText(String text) async {
+  Future<void> sendText(
+    String text, {
+    List<ChatAttachment> attachments = const <ChatAttachment>[],
+  }) async {
     if (failSend) throw ChatTransportException('send failed');
     sent.add(text);
+    sentAttachments.add(List<ChatAttachment>.of(attachments));
   }
+
+  @override
+  Future<String> uploadAttachment(ChatAttachment attachment) async {
+    if (failUpload) throw ChatTransportException('upload failed');
+    uploaded.add(attachment.id);
+    return 'ref-${attachment.id}';
+  }
+
+  @override
+  Future<ChatDiff?> loadTurnDiff({required int rowId, required String entityId}) async =>
+      diffResult;
 
   @override
   Future<void> stop() async {

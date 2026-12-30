@@ -521,13 +521,11 @@ void main() {
     expect(hero.bottom, lessThanOrEqualTo(780), reason: '主位不得被提示挤出视口');
     final RenderParagraph noticeText = tester.renderObject<RenderParagraph>(
       find
-          .descendant(
-            of: find.byKey(const Key('home-model-fallback')),
-            matching: find.byType(Text),
-          )
+          .descendant(of: find.byKey(const Key('home-model-fallback')), matching: find.byType(Text))
           .first,
     );
-    expect(noticeText.didExceedMaxLines, isFalse, reason: '提示文案不得被省略号截断');  });
+    expect(noticeText.didExceedMaxLines, isFalse, reason: '提示文案不得被省略号截断');
+  });
 
   testWidgets('360/390/430/1280 明暗与 1.3 字号均无溢出', (WidgetTester tester) async {
     for (final double width in <double>[360, 390, 430, 1280]) {

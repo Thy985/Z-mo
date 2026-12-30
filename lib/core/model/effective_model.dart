@@ -222,9 +222,7 @@ class EffectiveModel {
   String get configTitle => switch (source) {
     ModelSource.account => '模型配置：ZCode 账号生效',
     ModelSource.byok => '模型配置：BYOK 生效',
-    ModelSource.unknown => freshness == ModelFreshness.observed
-        ? '模型配置：已配置'
-        : '模型配置：未配置',
+    ModelSource.unknown => freshness == ModelFreshness.observed ? '模型配置：已配置' : '模型配置：未配置',
   };
 
   /// 模型配置卡「默认」行：回退时说明账号默认未生效，默认标记跟实际模型走。
@@ -264,8 +262,8 @@ EffectiveModel resolveEffectiveModel({
       if (id.trim().isNotEmpty) id.trim(),
   ];
   final String? byokDefault = _trim(registry?.defaultModelId);
-  final String? byokProvider = registry?.providerId != null &&
-          registry!.providerId!.trim().startsWith('byok')
+  final String? byokProvider =
+      registry?.providerId != null && registry!.providerId!.trim().startsWith('byok')
       ? _trim(registry.providerId)
       : null;
   final String? byokModel =
@@ -288,8 +286,7 @@ EffectiveModel resolveEffectiveModel({
     final bool requestedByok = requestedProvider != null && requestedProvider.startsWith('byok');
     final bool requestedAccount =
         requestedProvider != null && requestedProvider.startsWith('account');
-    final bool actualIsByok =
-        actualProvider != null && actualProvider.startsWith('byok');
+    final bool actualIsByok = actualProvider != null && actualProvider.startsWith('byok');
     final bool accountTurn =
         !requestedByok &&
         !actualIsByok &&
@@ -310,8 +307,9 @@ EffectiveModel resolveEffectiveModel({
     final bool explicitByok = trusted.selectionSource == ModelSelectionSource.userSelected;
     final bool actualModelIsByok =
         actualModel != null && (byokModels.isEmpty || byokModels.contains(actualModel));
-    final String? displayModel =
-        source == ModelSource.byok && !actualModelIsByok ? byokModel : actualModel;
+    final String? displayModel = source == ModelSource.byok && !actualModelIsByok
+        ? byokModel
+        : actualModel;
     return EffectiveModel(
       providerId: actualProvider ?? (source == ModelSource.byok ? byokProvider : null),
       modelId: displayModel,
@@ -326,10 +324,8 @@ EffectiveModel resolveEffectiveModel({
       planStatus: planStatus,
       planReason: planReason,
       // 账号真正生效 = 观测落点就是账号；BYOK 只有「用户显式选择」才不算回退。
-      fallback: signedIn &&
-          (source == ModelSource.account
-              ? trusted.registryFallback
-              : !explicitByok),
+      fallback:
+          signedIn && (source == ModelSource.account ? trusted.registryFallback : !explicitByok),
     );
   }
 

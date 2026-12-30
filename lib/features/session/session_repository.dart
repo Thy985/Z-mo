@@ -69,10 +69,12 @@ class EmptySessionRepository implements SessionRepository {
 ///
 /// v2 起会话模型字段收敛为 `turnModel`，全局模型单独存 `modelObservation`；
 /// v1 快照做幂等迁移：缺字段的记录标记 needsRefresh，由当前账号/registry 重新裁决。
+/// v3 只新增可选字段（用户块附件元数据、回合 diff），旧记录按无附件/无 diff 读取，
+/// 首次落盘即写成 v3；不做破坏性改写。
 class LocalSessionRepository implements SessionRepository {
   LocalSessionRepository({SessionStore? store}) : _store = store ?? const ChannelSessionStore();
 
-  static const int _schemaVersion = 2;
+  static const int _schemaVersion = 3;
 
   final SessionStore _store;
   final List<ChatSession> _sessions = <ChatSession>[];

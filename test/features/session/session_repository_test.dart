@@ -77,7 +77,11 @@ void main() {
         providerId: 'account:zai-start-plan',
         accountActive: true,
       ),
-      registry: const RegistryFacts(configured: true, providerId: 'byok-x', modelIds: <String>['M']),
+      registry: const RegistryFacts(
+        configured: true,
+        providerId: 'byok-x',
+        modelIds: <String>['M'],
+      ),
       observation: const ModelObservation(
         providerId: 'account:zai-start-plan',
         modelId: 'GLM-5.4',
@@ -272,9 +276,7 @@ void main() {
   });
 
   test('saveModelObservation 拒绝 needsRefresh：旧观测不得成为全局事实', () async {
-    final LocalSessionRepository repository = LocalSessionRepository(
-      store: MemorySessionStore(),
-    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
     await repository.saveModelObservation(
       const ModelObservation(
         providerId: 'account:zai-start-plan',
@@ -324,7 +326,7 @@ void main() {
     final ChatSession session = (await reopened.list()).single;
     expect(session.turnModel.modelId, 'Hy4.1-flash', reason: '只迁移成消息元数据');
     final Map<String, Object?> persisted = jsonDecode(store.raw!) as Map<String, Object?>;
-    expect(persisted['version'], 2, reason: '迁移后写成 v2');
+    expect(persisted['version'], 3, reason: '迁移后写成当前 schema v3');
     expect(persisted.containsKey('lastModel'), isFalse);
   });
 
@@ -365,7 +367,39 @@ void main() {
     final ChatSession again = (await second.list()).single;
     expect(again.turnModel.needsRefresh, isTrue);
     expect(store.raw, migrated);
-    expect(store.writes, writes, reason: 'v2 已迁移，不再重复写');
+    expect(store.writes, writes, reason: 'v3 已迁移，不再重复写');
+  });
+
+  test('v2 旧快照可直接读：无附件/无 diff，落盘升级到 v3', () async {
+    final MemorySessionStore store = MemorySessionStore();
+    await store.write(
+      jsonEncode(<String, Object?>{
+        'version': 2,
+        'sessions': <Object?>[
+          <String, Object?>{
+            'id': 'sess_v2',
+            'title': 'v2 会话',
+            'createdAt': 1750000000000,
+            'updatedAt': 1750000000000,
+            'turnModel': <String, Object?>{
+              'providerId': 'account:zai-start-plan',
+              'modelId': 'GLM-5.4',
+            },
+            'blocks': <Object?>[
+              <String, Object?>{'id': 'u1', 'kind': 'user', 'text': '旧消息', 'status': 'complete'},
+            ],
+          },
+        ],
+      }),
+    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: store);
+    final ChatSession session = (await repository.list()).single;
+    expect(session.blocks.single.text, '旧消息');
+    expect(session.blocks.single.attachments, isEmpty);
+    expect(session.blocks.single.diff, isNull);
+    final Map<String, Object?> persisted = jsonDecode(store.raw!) as Map<String, Object?>;
+    expect(persisted['version'], 3, reason: '首次加载后整份写回 v3');
+    expect(persisted['sessions'], isA<List<Object?>>());
   });
 
   test('打开多条旧会话 + 两次冷启动：全局模型保持不变', () async {
@@ -433,8 +467,9 @@ void main() {
     final ModelObservation? migrated = await first.lastModel();
     expect(migrated!.selectionSource, ModelSelectionSource.fallback);
     final Map<String, Object?> persisted = jsonDecode(store.raw!) as Map<String, Object?>;
-    final Map<String, Object?> rawObservation =
-        Map<String, Object?>.from(persisted['modelObservation']! as Map);
+    final Map<String, Object?> rawObservation = Map<String, Object?>.from(
+      persisted['modelObservation']! as Map,
+    );
     expect(rawObservation['selectionSource'], 'fallback');
     final int writes = store.writes;
 
@@ -457,13 +492,8 @@ void main() {
     );
     await repository.saveModelObservation(current);
     final ChatSession session = repository.create()
-      ..turnModel = const TurnModel(
-        providerId: 'account:zai-start-plan',
-        modelId: 'GLM-5.4',
-      )
-      ..blocks.add(
-        ChatBlock(id: 'u1', kind: ChatBlockKind.user, text: '你好'),
-      );
+      ..turnModel = const TurnModel(providerId: 'account:zai-start-plan', modelId: 'GLM-5.4')
+      ..blocks.add(ChatBlock(id: 'u1', kind: ChatBlockKind.user, text: '你好'));
     await repository.save(session);
     expect(await repository.lastModel(), current, reason: '保存会话不得顺带写全局模型');
 
@@ -485,7 +515,7 @@ void main() {
     final LocalSessionRepository repository = LocalSessionRepository(store: store);
     await repository.save(repository.create());
     final Map<String, Object?> decoded = jsonDecode(store.raw!) as Map<String, Object?>;
-    expect(decoded['version'], 2);
+    expect(decoded['version'], 3);
     expect(decoded['sessions'], isA<List<Object?>>());
 
     final Map<String, Object?> minimal = <String, Object?>{
