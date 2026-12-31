@@ -117,6 +117,15 @@ class ChatController extends ChangeNotifier {
       !uploadingAttachments &&
       session.runState != SessionRunState.running;
 
+  /// 运行中排队：仅文本、队列深度 1；不得绕过 canSend/turnActive 门控。
+  bool get hasQueuedTurn => session.queuedTurn != null;
+
+  bool get canQueue =>
+      connected &&
+      engine.status.state == EngineState.ready &&
+      turnActive &&
+      pendingAttachments.isEmpty;
+
   int get pendingApprovalCount =>
       approvals.where((ChatApproval approval) => approval.actionable).length;
 
@@ -308,11 +317,53 @@ class ChatController extends ChangeNotifier {
     _scheduleSave();
   }
 
-  Future<void> sendText(String raw) => _submit(
-    raw.trim(),
-    addOptimistic: true,
-    attachments: List<ChatAttachment>.of(pendingAttachments),
-  );
+  Future<void> sendText(String raw) {
+    final String text = raw.trim();
+    final List<ChatAttachment> attachments = List<ChatAttachment>.of(pendingAttachments);
+    if (turnActive) return _enqueueWhileActive(text, attachments);
+    return _submit(text, addOptimistic: true, attachments: attachments);
+  }
+
+  /// 运行中提交：只接受纯文本，写入深度 1 的 queuedTurn；不改 updatedAt/pendingInitialSend。
+  Future<void> _enqueueWhileActive(String text, List<ChatAttachment> attachments) async {
+    if (engine.status.state != EngineState.ready) {
+      error = '引擎未就绪，无法发送';
+      _notify();
+      return;
+    }
+    if (!connected) {
+      error = '尚未连接引擎，无法发送';
+      _notify();
+      return;
+    }
+    if (attachments.isNotEmpty) {
+      error = '回合进行中，排队仅支持文本';
+      _notify();
+      return;
+    }
+    if (text.isEmpty) return;
+    final QueuedTurn? existing = session.queuedTurn;
+    if (existing != null && existing.text != text) {
+      // 替换排队：旧排队文本回填草稿，不丢用户输入。
+      session.draft = existing.text;
+    } else {
+      session.draft = '';
+    }
+    session.queuedTurn = QueuedTurn(text: text, createdAt: DateTime.now().toIso8601String());
+    error = null;
+    _notify();
+    _scheduleSave();
+    unawaited(_saveNow());
+  }
+
+  /// 取消排队：只清 queuedTurn，不写草稿。
+  Future<void> cancelQueuedTurn() async {
+    if (session.queuedTurn == null) return;
+    session.queuedTurn = null;
+    _notify();
+    _scheduleSave();
+    await _saveNow();
+  }
 
   /// 待发送附件：选择后只登记元数据；真正上传发生在发送时，失败可重试。
   void addAttachments(List<ChatAttachment> items) {
@@ -457,6 +508,7 @@ class ChatController extends ChangeNotifier {
       final List<ChatAttachment>? resolved = await _uploadAttachments(attachments);
       sending = false;
       if (resolved == null) {
+        if (session.draft.trim().isEmpty && text.isNotEmpty) session.draft = text;
         _notify();
         return;
       }
@@ -547,6 +599,7 @@ class ChatController extends ChangeNotifier {
       session.runState = SessionRunState.failed;
       session.lastError = '发送失败：$failure';
       error = session.lastError;
+      if (session.draft.trim().isEmpty && text.isNotEmpty) session.draft = text;
       _saveNow();
     }
     _notify();
@@ -825,6 +878,31 @@ class ChatController extends ChangeNotifier {
     final String? text = message?.trim();
     if (text != null && text.isNotEmpty) session.lastError = text;
     if (staleReason != null) _staleApprovals(staleReason);
+
+    final QueuedTurn? queued = session.queuedTurn;
+    if (queued != null) {
+      if (state == SessionRunState.idle &&
+          connected &&
+          engine.status.state == EngineState.ready) {
+        // completed 终态才自动发送：清队列后走正常 sendText 路径（1 条用户气泡）。
+        session.queuedTurn = null;
+        session.draft = '';
+        unawaited(_submit(queued.text, addOptimistic: true));
+      } else if (state == SessionRunState.idle ||
+          state == SessionRunState.interrupted ||
+          state == SessionRunState.failed) {
+        // interrupted/failed/stop 或引擎不可用：回填草稿，不自动发送。
+        session.queuedTurn = null;
+        session.draft = session.draft.trim().isEmpty
+            ? queued.text
+            : '${queued.text}\n${session.draft}';
+        if (state != SessionRunState.idle) {
+          session.lastError = '上次回合中断，排队消息未发送';
+        }
+        _scheduleSave();
+        unawaited(_saveNow());
+      }
+    }
   }
 
   void _onFrame(ConversationFrame frame) {
