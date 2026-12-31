@@ -84,8 +84,9 @@ void main() {
     await pumpHome(tester, engine: FakeEngineBridge(EngineStatus.initial));
 
     expect(find.byType(ZmoWordmark), findsOneWidget);
-    // 顶栏胶囊 + 工作台读数各一处「异常」（未准备归入异常）。
-    expect(find.text('异常'), findsNWidgets(2));
+    // 引擎状态只保留顶栏胶囊一处（首页 header 不再重复 LED 读数）。
+    expect(find.text('异常'), findsOneWidget);
+    expect(find.byKey(const Key('home-engine-readout')), findsNothing);
     expect(find.text('运行时未准备，启动后才能发送。'), findsWidgets);
     expect(find.byKey(const Key('home-empty')), findsOneWidget);
     expect(find.text('还没有会话'), findsOneWidget);
@@ -320,7 +321,8 @@ void main() {
     );
     await pumpHome(tester, engine: engine);
 
-    expect(find.text('已停止'), findsNWidgets(2));
+    expect(find.text('已停止'), findsOneWidget);
+    expect(find.byKey(const Key('home-engine-readout')), findsNothing);
     expect(find.text('引擎已停止，发送前需要启动。'), findsOneWidget);
     expect(find.text('启动引擎'), findsWidgets);
     expect(engine.starts, 0);
@@ -342,15 +344,31 @@ void main() {
       facts: deviceFacts(availableBytes: 4 * 1024 * 1024 * 1024),
     );
 
-    expect(find.text('zmo-app'), findsWidgets);
+    expect(find.text('zmo-app'), findsOneWidget);
     expect(find.text('4.0 GB 可用'), findsOneWidget);
     expect(find.text('描述要改的代码，或粘贴报错…'), findsOneWidget);
-    expect(find.text('可发送'), findsNWidgets(2));
+    expect(find.text('可发送'), findsOneWidget);
+    expect(find.text('发送：立即发送'), findsNothing);
+    expect(find.text('立即发送'), findsNothing);
     expect(tester.widget<InkWell>(find.byKey(const Key('home-send'))).onTap, isNull);
 
     await tester.enterText(find.byKey(const Key('home-composer-input')), '修复登录 401');
     await tester.pump();
     expect(tester.widget<InkWell>(find.byKey(const Key('home-send'))).onTap, isNotNull);
+  });
+
+  testWidgets('工作区尾段 default 语义化为默认工作区，且首页只保留一处工作区名', (WidgetTester tester) async {
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+      workspacePath: '/data/user/0/com.zcode.mobile/files/zcode-server/.zcode/workspace/default',
+    );
+
+    expect(find.text('默认工作区'), findsOneWidget, reason: 'header 语义化工作区名');
+    expect(find.textContaining('default'), findsNothing, reason: '不向用户暴露内部目录名');
+    expect(find.text('在 默认工作区 内读写 · 发送前可查看上下文'), findsOneWidget);
+    expect(find.text('发送：立即发送'), findsNothing);
+    expect(find.text('立即发送'), findsNothing);
   });
 
   testWidgets('读不到工作区与空间时显示未知，不伪造数据', (WidgetTester tester) async {

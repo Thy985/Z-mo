@@ -63,7 +63,9 @@ class HomePage extends StatelessWidget {
         .split(RegExp(r'[\\/]'))
         .where((String part) => part.isNotEmpty)
         .toList(growable: false);
-    return parts.isEmpty ? path : parts.last;
+    final String tail = parts.isEmpty ? path : parts.last;
+    // 引擎内部默认目录名 `default` 对用户无意义：语义化为「默认工作区」。
+    return tail == 'default' ? '默认工作区' : tail;
   }
 
   String get _blockedReason {
@@ -86,9 +88,7 @@ class HomePage extends StatelessWidget {
         _WorkbenchHeader(
           workspaceName: _workspaceName,
           workspacePath: workspacePath,
-          status: status,
           availableBytes: availableBytes,
-          onOpenEngine: onOpenEngine,
         ),
         SizedBox(height: tokens.homeGap),
         if (_banner(context) != null) ...<Widget>[
@@ -112,7 +112,6 @@ class HomePage extends StatelessWidget {
           controller: draft,
           canSend: canSend,
           modelSummary: modelSummary,
-          workspaceName: _workspaceName,
           onSend: onSend,
           onStartEngine: status.canStartEngine ? onStartEngine : null,
           onOpenModel: onOpenModel,
@@ -242,25 +241,16 @@ class _WorkbenchHeader extends StatelessWidget {
   const _WorkbenchHeader({
     required this.workspaceName,
     required this.workspacePath,
-    required this.status,
     required this.availableBytes,
-    required this.onOpenEngine,
   });
 
   final String workspaceName;
   final String? workspacePath;
-  final EngineStatus status;
   final int? availableBytes;
-  final VoidCallback onOpenEngine;
 
   @override
   Widget build(BuildContext context) {
     final ZmoTokens tokens = ZmoTokens.of(context);
-    final Color led = switch (status.phase) {
-      ZmoEnginePhase.idle => tokens.textTertiary,
-      ZmoEnginePhase.busy => tokens.accent,
-      ZmoEnginePhase.bad => tokens.danger,
-    };
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool compact = constraints.maxWidth < 356;
@@ -289,36 +279,6 @@ class _WorkbenchHeader extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: ZmoType.caption.copyWith(color: tokens.textSecondary),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              SizedBox(width: 8),
-              Container(width: 1, height: 12, color: tokens.line),
-              const SizedBox(width: 8),
-              InkWell(
-                key: const Key('home-engine-readout'),
-                onTap: onOpenEngine,
-                borderRadius: BorderRadius.circular(tokens.radiusXs),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          color: led,
-                          borderRadius: BorderRadius.circular(1),
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        status.phaseLabel,
-                        maxLines: 1,
-                        style: ZmoType.caption.copyWith(color: tokens.textSecondary),
                       ),
                     ],
                   ),

@@ -6,7 +6,7 @@ import 'zmo_glass.dart';
 
 /// 首页主位：默认「新会话」，输入域保持不透明 surface，只有整块容器用玻璃。
 ///
-/// 1.3 字号 + 窄屏（<400dp）时压缩内边距、隐藏眉标与「发送：」前缀，
+/// 1.3 字号 + 窄屏（<400dp）时压缩内边距、隐藏眉标，
 /// 保证主位占屏 ≤25%、发送键不换到左侧。
 class ZmoHeroComposer extends StatelessWidget {
   const ZmoHeroComposer({
@@ -14,7 +14,6 @@ class ZmoHeroComposer extends StatelessWidget {
     required this.controller,
     required this.canSend,
     required this.modelSummary,
-    required this.workspaceName,
     this.onSend,
     this.onStartEngine,
     this.onOpenModel,
@@ -25,7 +24,6 @@ class ZmoHeroComposer extends StatelessWidget {
   final TextEditingController controller;
   final bool canSend;
   final String modelSummary;
-  final String workspaceName;
   final VoidCallback? onSend;
   final VoidCallback? onStartEngine;
   final VoidCallback? onOpenModel;
@@ -110,10 +108,6 @@ class ZmoHeroComposer extends StatelessWidget {
               ),
               SizedBox(height: gap),
               _ModelChip(summary: modelSummary, onTap: onOpenModel),
-              SizedBox(height: gap),
-              Divider(height: 1, thickness: 1, color: tokens.line),
-              const SizedBox(height: 7),
-              _HeroFoot(tokens: tokens, workspaceName: workspaceName, compact: compact),
               if (blockedReason != null) ...<Widget>[
                 const SizedBox(height: 6),
                 Row(
@@ -230,38 +224,6 @@ class _ModelChip extends StatelessWidget {
           child: chip,
         ),
       ),
-    );
-  }
-}
-
-class _HeroFoot extends StatelessWidget {
-  const _HeroFoot({required this.tokens, required this.workspaceName, required this.compact});
-
-  final ZmoTokens tokens;
-  final String workspaceName;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        Icon(Icons.folder_outlined, size: 15, color: tokens.textTertiary),
-        const SizedBox(width: 5),
-        Expanded(
-          child: Text(
-            workspaceName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: ZmoType.caption.copyWith(color: tokens.textTertiary),
-          ),
-        ),
-        const SizedBox(width: 6),
-        Text(
-          compact ? '立即发送' : '发送：立即发送',
-          maxLines: 1,
-          style: ZmoType.caption.copyWith(color: tokens.textTertiary),
-        ),
-      ],
     );
   }
 }
