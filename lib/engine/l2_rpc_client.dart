@@ -359,12 +359,15 @@ class L2RpcClient {
   ], timeout: const Duration(seconds: 30));
 
   Future<Map<String, Object?>> attachmentChunk({
+    required WorkspaceProject workspace,
     required String sessionId,
     required String uploadId,
     required int chunkIndex,
     required String dataBase64,
   }) => _call('attachmentChunkV4', <Object?>[
     <String, Object?>{
+      'workspacePath': workspace.workspacePath,
+      if (workspace.workspaceIdentity != null) 'workspaceIdentity': workspace.workspaceIdentity,
       'sessionId': sessionId,
       'uploadId': uploadId,
       'chunkIndex': chunkIndex,
@@ -373,15 +376,30 @@ class L2RpcClient {
   ]);
 
   Future<Map<String, Object?>> attachmentCommit({
+    required WorkspaceProject workspace,
     required String sessionId,
     required String uploadId,
   }) => _call('attachmentCommitV4', <Object?>[
-    <String, Object?>{'sessionId': sessionId, 'uploadId': uploadId},
+    <String, Object?>{
+      'workspacePath': workspace.workspacePath,
+      if (workspace.workspaceIdentity != null) 'workspaceIdentity': workspace.workspaceIdentity,
+      'sessionId': sessionId,
+      'uploadId': uploadId,
+    },
   ]);
 
-  Future<void> attachmentAbort({required String sessionId, required String uploadId}) async {
+  Future<void> attachmentAbort({
+    required WorkspaceProject workspace,
+    required String sessionId,
+    required String uploadId,
+  }) async {
     await _call('attachmentAbortV4', <Object?>[
-      <String, Object?>{'sessionId': sessionId, 'uploadId': uploadId},
+      <String, Object?>{
+        'workspacePath': workspace.workspacePath,
+        if (workspace.workspaceIdentity != null) 'workspaceIdentity': workspace.workspaceIdentity,
+        'sessionId': sessionId,
+        'uploadId': uploadId,
+      },
     ]);
   }
 

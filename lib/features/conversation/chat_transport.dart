@@ -300,6 +300,7 @@ class _L2ChatTransport implements ChatTransport {
         final int start = index * chunkBytes;
         final int end = min(start + chunkBytes, bytes.length);
         final Map<String, Object?> chunk = await client.attachmentChunk(
+          workspace: workspace,
           sessionId: sessionId,
           uploadId: uploadId,
           chunkIndex: index,
@@ -313,6 +314,7 @@ class _L2ChatTransport implements ChatTransport {
         }
       }
       final Map<String, Object?> commitResult = await client.attachmentCommit(
+        workspace: workspace,
         sessionId: sessionId,
         uploadId: uploadId,
       );
@@ -327,7 +329,7 @@ class _L2ChatTransport implements ChatTransport {
         // 失败时尽力回收未完成的 staging。
         unawaited(
           client
-              .attachmentAbort(sessionId: sessionId, uploadId: uploadId)
+              .attachmentAbort(workspace: workspace, sessionId: sessionId, uploadId: uploadId)
               .catchError((Object _) {}),
         );
       }
