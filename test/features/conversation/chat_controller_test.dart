@@ -421,8 +421,8 @@ void main() {
         registryFallback: true,
       ),
     );
-    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
-    expect(model.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
+    expect(model.chipLabel, '自定义模型 · Hy4.1-flash');
+    expect(model.fallbackNotice, contains('已使用自定义模型 · Hy4.1-flash'));
 
     await controller.flushSaves();
     final LocalSessionRepository reopened = LocalSessionRepository(store: result.store);

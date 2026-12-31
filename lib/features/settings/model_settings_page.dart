@@ -805,7 +805,7 @@ class _AccountCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              '登录成功后会自动重启引擎；应用在后台时先保留旧引擎，回到应用后再重启。BYOK 仍作为备选保留。退出登录的完整清理在后续批次。',
+              '登录成功后会自动重启引擎；应用在后台时先保留旧引擎，回到应用后再重启。自定义模型仍作为备选保留。退出登录的完整清理在后续批次。',
               style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
             ),
           ],
@@ -847,7 +847,7 @@ class _StatusCard extends StatelessWidget {
             const SizedBox(height: 6),
             Text(effective.currentLine, style: theme.textTheme.bodySmall),
             Text(
-              '${effective.source == ModelSource.account ? 'BYOK 模型' : '模型'}：$models',
+              '${effective.source == ModelSource.account ? '自定义模型' : '模型'}：$models',
               style: theme.textTheme.bodySmall,
             ),
             if (effective.modelId != null)

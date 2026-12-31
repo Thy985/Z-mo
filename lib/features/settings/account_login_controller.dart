@@ -331,7 +331,7 @@ class AccountLoginController extends ChangeNotifier {
         AccountSnapshot(
           phase: AccountPhase.success,
           message: model == null
-              ? '已登录：$account，但未检测到默认模型：可能没有 Coding Plan，可用 BYOK 配置模型'
+              ? '已登录：$account，但未检测到默认模型：可能没有 Coding Plan，可用自定义模型配置'
               : '已登录：$account · 默认 $model，引擎已就绪',
           accountLabel: current ?? accountLabel,
         ),

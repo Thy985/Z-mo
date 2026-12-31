@@ -40,7 +40,7 @@ void main() {
     requestedModelId: 'GLM-5.4',
     registryFallback: true,
   );
-  const String expectedNotice = '账号无可用套餐，已使用 BYOK · Hy4.1-flash';
+  const String expectedNotice = '账号无可用套餐，已使用自定义模型 · Hy4.1-flash';
 
   setUp(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -149,7 +149,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.text('账号 · GLM-5.4'), findsNothing);
     expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
 
@@ -162,7 +162,7 @@ void main() {
     addTearDown(store.dispose);
     store.start();
     await store.refresh();
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(store.value.freshness, ModelFreshness.observed);
 
     await tester.pumpWidget(
@@ -216,7 +216,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('model-fallback')), findsOneWidget);
-    expect(find.text('当前使用：BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('当前使用：自定义模型 · Hy4.1-flash'), findsOneWidget);
   });
 
   testWidgets('首页/对话/设置/模型页的回退文案与模型行完全一致', (WidgetTester tester) async {
@@ -239,7 +239,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final String homeNotice = noticeText(tester, const Key('home-model-fallback'));
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
 
     // 对话页：chip + 提示条。
     final EffectiveModelStore chatStore = await newStore();
@@ -268,7 +268,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final String chatNotice = noticeText(tester, const Key('chat-model-fallback'));
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
 
     // 设置页：提示条 + 账号与模型行。
     final EffectiveModelStore settingsStore = await newStore();
@@ -296,7 +296,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final String settingsNotice = noticeText(tester, const Key('settings-model-fallback'));
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
 
     // 模型页：提示条 + 当前使用。
     final EffectiveModelStore modelStore = await newStore();
@@ -313,7 +313,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final String modelNotice = noticeText(tester, const Key('model-fallback'));
-    expect(find.text('当前使用：BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('当前使用：自定义模型 · Hy4.1-flash'), findsOneWidget);
 
     expect(<String>[
       homeNotice,
@@ -366,21 +366,21 @@ void main() {
     await pumpHome(tester, account: accountWith('active'));
 
     expect(find.text('账号 · GLM-5.4'), findsOneWidget);
-    expect(find.text('BYOK · Hy4.1-flash'), findsNothing);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsNothing);
     expect(find.byKey(const Key('home-model-fallback')), findsNothing);
   });
 
   testWidgets('unknown 权益：提示账号状态待确认，不说无可用套餐', (WidgetTester tester) async {
     await pumpHome(tester, account: accountWith('unknown'), lastModel: observedByok);
 
-    expect(noticeText(tester, const Key('home-model-fallback')), '账号状态待确认，已使用 BYOK · Hy4.1-flash');
+    expect(noticeText(tester, const Key('home-model-fallback')), '账号状态待确认，已使用自定义模型 · Hy4.1-flash');
     expect(find.textContaining('无可用套餐'), findsNothing);
   });
 
   testWidgets('no_plan 权益：提示账号无可用套餐', (WidgetTester tester) async {
     await pumpHome(tester, account: accountWith('no_plan'), lastModel: observedByok);
 
-    expect(noticeText(tester, const Key('home-model-fallback')), '账号无可用套餐，已使用 BYOK · Hy4.1-flash');
+    expect(noticeText(tester, const Key('home-model-fallback')), '账号无可用套餐，已使用自定义模型 · Hy4.1-flash');
   });
 
   testWidgets('用户显式选择 BYOK：无套餐也不提示回退', (WidgetTester tester) async {
@@ -396,7 +396,7 @@ void main() {
       ),
     );
 
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.byKey(const Key('home-model-fallback')), findsNothing);
   });
 }

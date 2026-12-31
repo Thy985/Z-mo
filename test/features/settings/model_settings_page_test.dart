@@ -209,7 +209,7 @@ void main() {
     // 只展示账号身份，不暴露内部 provider id。
     expect(find.text('当前使用：账号 · GLM-5.4'), findsOneWidget);
     expect(find.textContaining('account:zai-start-plan'), findsNothing);
-    expect(find.text('BYOK 模型：Hy4.1-flash、Qwen3.8-Flash-Next'), findsOneWidget);
+    expect(find.text('自定义模型：Hy4.1-flash、Qwen3.8-Flash-Next'), findsOneWidget);
     expect(find.text('默认：GLM-5.4'), findsOneWidget);
     // BYOK 列表不能挂「默认模型」标签（账号生效时默认以 provider_config 为准）。
     expect(find.text('默认模型'), findsNothing);
@@ -237,14 +237,14 @@ void main() {
       ),
     );
 
-    expect(find.text('模型配置：BYOK 生效'), findsOneWidget);
-    expect(find.text('当前使用：BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('模型配置：自定义模型生效'), findsOneWidget);
+    expect(find.text('当前使用：自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.text('默认：Hy4.1-flash（账号默认 GLM-5.4 未生效）'), findsOneWidget);
     expect(find.byKey(const Key('model-fallback')), findsOneWidget);
     expect(find.textContaining('账号状态待确认'), findsOneWidget);
     expect(find.byKey(const Key('model-switch')), findsOneWidget);
     expect(find.byKey(const Key('model-relogin')), findsOneWidget);
-    expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）'), findsOneWidget);
+    expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退到自定义模型）'), findsOneWidget);
     // BYOK 列表的默认标记跟实际模型走，不再挂账号的 GLM。
     await tester.drag(find.byType(ListView), const Offset(0, -700));
     await tester.pumpAndSettle();
@@ -287,7 +287,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）'), findsOneWidget);
+    expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退到自定义模型）'), findsOneWidget);
     expect(find.byKey(const Key('model-fallback')), findsOneWidget);
 
     // 回退事实消失（例如新一轮回合落回账号）：账号卡必须恢复，不能卡在回退文案。
@@ -301,7 +301,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('已登录：星辰远征客 · 默认 GLM-5.4'), findsOneWidget);
-    expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）'), findsNothing);
+    expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退到自定义模型）'), findsNothing);
     expect(find.byKey(const Key('model-fallback')), findsNothing);
     expect(find.text('模型配置：ZCode 账号生效'), findsOneWidget);
   });

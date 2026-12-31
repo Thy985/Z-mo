@@ -95,7 +95,7 @@ void main() {
     await store.refresh();
     // 冷启动没有任何可信观测：已登录 + BYOK 已配置 → 保守显示 BYOK + 回退提示。
     expect(store.value.freshness, ModelFreshness.registryOnly);
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(store.value.fallback, isTrue);
 
     // 真实回合观测经仓库单写者落盘，store 只靠订阅刷新，不需要页面自己裁决。
@@ -110,9 +110,9 @@ void main() {
     );
     await store.refresh();
     expect(store.value.freshness, ModelFreshness.observed);
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(store.value.fallback, isTrue);
-    expect(store.value.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
+    expect(store.value.fallbackNotice, contains('已使用自定义模型 · Hy4.1-flash'));
   });
 
   test('engine 就绪触发 refresh：账号通道后到也能补上回退态', () async {
@@ -147,7 +147,7 @@ void main() {
     await store.refresh();
     expect(store.value.fallback, isTrue);
     expect(store.value.accountLabel, '星辰远征客');
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
   });
 
   test('未登录配 BYOK：新会话来源只能是 unknown，登录后必须提示回退', () async {
@@ -162,7 +162,7 @@ void main() {
     store.start();
     await store.refresh();
 
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(store.value.selectionSource, ModelSelectionSource.unknown);
     final TurnModel turnModel = sessionTurnModelFor(store.value);
     expect(turnModel.selectionSource, ModelSelectionSource.unknown);
@@ -186,9 +186,9 @@ void main() {
     await store.refresh();
 
     expect(store.value.fallback, isTrue);
-    expect(store.value.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
+    expect(store.value.fallbackNotice, contains('已使用自定义模型 · Hy4.1-flash'));
     expect(store.value.accountNote, contains('账号当前未生效'));
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
   });
 
   test('v1 旧记录：store 标 stale 并重新裁决，不默认账号模型', () async {
@@ -224,7 +224,7 @@ void main() {
     await store.refresh();
 
     expect(store.value.freshness, ModelFreshness.stale);
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(store.value.chipLabel, isNot('账号 · Hy4.1-flash'));
     expect(store.value.fallback, isTrue, reason: 'v1 缺字段不得默认 fallback=false');
   });
@@ -265,7 +265,7 @@ void main() {
     await store.refresh();
     expect(store.value.fallback, isTrue);
     expect(store.value.accountSignedIn, isTrue);
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(account.reads, greaterThanOrEqualTo(2));
   });
 
@@ -296,7 +296,7 @@ void main() {
     store.start();
     await store.refresh();
 
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(store.value.fallback, isTrue, reason: '缺 selectionSource 不得当作用户主动选择');
     expect((await repository.lastModel())!.selectionSource, ModelSelectionSource.fallback);
   });
@@ -344,7 +344,7 @@ void main() {
     await repository.saveModelObservation(null);
     await store.refresh();
     expect(store.value.freshness, ModelFreshness.registryOnly);
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(store.value.fallback, isTrue);
     expect(store.value.fallbackNotice, isNotNull);
   });
@@ -363,13 +363,13 @@ void main() {
       ),
     );
     addTearDown(store.dispose);
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(store.value.fallback, isTrue);
 
     await store.refresh();
     // 持久化观测为空：按保守规则重新裁决（BYOK 已配置 → BYOK + 回退）。
     expect(store.value.freshness, ModelFreshness.registryOnly);
-    expect(store.value.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(store.value.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(store.value.fallback, isTrue);
   });
 
@@ -400,17 +400,17 @@ void main() {
     await store.refresh();
 
     expect(store.value.planStatus, AccountPlanStatus.noPlan);
-    expect(store.value.fallbackNotice, '账号无可用套餐，已使用 BYOK · Hy4.1-flash');
+    expect(store.value.fallbackNotice, '账号无可用套餐，已使用自定义模型 · Hy4.1-flash');
 
     mockChannels(account: accountWithPlan('unknown'), byokValue: byokConfigured());
     await store.refresh();
     expect(store.value.planStatus, AccountPlanStatus.unknown);
-    expect(store.value.fallbackNotice, '账号状态待确认，已使用 BYOK · Hy4.1-flash');
+    expect(store.value.fallbackNotice, '账号状态待确认，已使用自定义模型 · Hy4.1-flash');
 
     mockChannels(account: accountWithPlan('auth_failed'), byokValue: byokConfigured());
     await store.refresh();
     expect(store.value.planStatus, AccountPlanStatus.authFailed);
-    expect(store.value.fallbackNotice, '账号鉴权失败，已使用 BYOK · Hy4.1-flash');
+    expect(store.value.fallbackNotice, '账号鉴权失败，已使用自定义模型 · Hy4.1-flash');
   });
 
   test('v1 迁移 + 账号 active：按账号重新裁决，不继续误标 BYOK', () async {

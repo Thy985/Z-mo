@@ -384,10 +384,10 @@ void main() {
       settle: false,
     );
 
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.text('账号 · GLM-5.4'), findsNothing);
     await tester.pumpAndSettle();
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
   });
 
   testWidgets('旧中断会话直接显示重新发送，不依赖停止状态', (WidgetTester tester) async {
@@ -470,7 +470,7 @@ void main() {
     );
 
     expect(find.byKey(const Key('chat-model-chip')), findsOneWidget);
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.byKey(const Key('chat-model-fallback')), findsOneWidget);
     expect(find.textContaining('账号状态待确认'), findsOneWidget);
   });

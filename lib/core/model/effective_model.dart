@@ -166,7 +166,7 @@ class EffectiveModel {
     if (model.isEmpty) return '未配置模型';
     return switch (source) {
       ModelSource.account => '账号 · $model',
-      ModelSource.byok => 'BYOK · $model',
+      ModelSource.byok => '自定义模型 · $model',
       ModelSource.unknown => model,
     };
   }
@@ -182,7 +182,7 @@ class EffectiveModel {
     final String model = (modelId ?? '').trim();
     final String provider = (providerId ?? '').trim();
     final String via = source == ModelSource.byok || provider.startsWith('byok')
-        ? 'BYOK'
+        ? '自定义模型'
         : provider.isEmpty
         ? '其他供应商'
         : provider;
@@ -192,7 +192,8 @@ class EffectiveModel {
       AccountPlanStatus.authFailed => '账号鉴权失败',
       AccountPlanStatus.unknown => '账号状态待确认',
     };
-    return '$reason，已使用 $via${model.isEmpty ? '' : ' · $model'}';
+    final String used = via == '自定义模型' ? via : ' $via';
+    return '$reason，已使用$used${model.isEmpty ? '' : ' · $model'}';
   }
 
   /// 设置页账号卡第二行：账号未生效要说清楚，不把账号模型当成生效模型。
@@ -200,7 +201,7 @@ class EffectiveModel {
     if (!fallback) return null;
     final String who = (accountLabel ?? '').trim();
     final String prefix = who.isEmpty ? '已登录' : '已登录：$who';
-    return '$prefix · 账号当前未生效（已回退 BYOK）';
+    return '$prefix · 账号当前未生效（已回退到自定义模型）';
   }
 
   /// 账号卡正文：未登录/已登录都要如实说明，且优先解释账号未生效。
@@ -221,7 +222,7 @@ class EffectiveModel {
   /// 模型配置卡标题：明确当前是谁在生效。
   String get configTitle => switch (source) {
     ModelSource.account => '模型配置：ZCode 账号生效',
-    ModelSource.byok => '模型配置：BYOK 生效',
+    ModelSource.byok => '模型配置：自定义模型生效',
     ModelSource.unknown => freshness == ModelFreshness.observed ? '模型配置：已配置' : '模型配置：未配置',
   };
 

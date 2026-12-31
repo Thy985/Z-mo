@@ -172,7 +172,7 @@ void main() {
 
     expect(controller.snapshot.phase, AccountPhase.success);
     expect(controller.snapshot.message, contains('未检测到默认模型'));
-    expect(controller.snapshot.message, contains('BYOK'));
+    expect(controller.snapshot.message, contains('自定义模型'));
     controller.dispose();
   });
 

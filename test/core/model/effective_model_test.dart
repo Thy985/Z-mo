@@ -35,12 +35,12 @@ void main() {
 
     expect(model.freshness, ModelFreshness.observed);
     expect(model.source, ModelSource.byok);
-    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(model.fallback, isTrue);
-    expect(model.fallbackNotice, '账号状态待确认，已使用 BYOK · Hy4.1-flash');
-    expect(model.accountNote, '已登录：星辰远征客 · 账号当前未生效（已回退 BYOK）');
-    expect(model.configTitle, '模型配置：BYOK 生效');
-    expect(model.currentLine, '当前使用：BYOK · Hy4.1-flash');
+    expect(model.fallbackNotice, '账号状态待确认，已使用自定义模型 · Hy4.1-flash');
+    expect(model.accountNote, '已登录：星辰远征客 · 账号当前未生效（已回退到自定义模型）');
+    expect(model.configTitle, '模型配置：自定义模型生效');
+    expect(model.currentLine, '当前使用：自定义模型 · Hy4.1-flash');
     expect(model.defaultLine, '默认：Hy4.1-flash（账号默认 GLM-5.4 未生效）');
   });
 
@@ -58,11 +58,11 @@ void main() {
       observation: _byokTurn,
     );
 
-    expect(withPlan(AccountPlanStatus.noPlan).fallbackNotice, '账号无可用套餐，已使用 BYOK · Hy4.1-flash');
-    expect(withPlan(AccountPlanStatus.authFailed).fallbackNotice, '账号鉴权失败，已使用 BYOK · Hy4.1-flash');
-    expect(withPlan(AccountPlanStatus.unknown).fallbackNotice, '账号状态待确认，已使用 BYOK · Hy4.1-flash');
+    expect(withPlan(AccountPlanStatus.noPlan).fallbackNotice, '账号无可用套餐，已使用自定义模型 · Hy4.1-flash');
+    expect(withPlan(AccountPlanStatus.authFailed).fallbackNotice, '账号鉴权失败，已使用自定义模型 · Hy4.1-flash');
+    expect(withPlan(AccountPlanStatus.unknown).fallbackNotice, '账号状态待确认，已使用自定义模型 · Hy4.1-flash');
     // active 但这一轮实际仍落在 BYOK：只说明账号模型未生效，不说「无套餐」。
-    expect(withPlan(AccountPlanStatus.active).fallbackNotice, '账号模型未生效，已使用 BYOK · Hy4.1-flash');
+    expect(withPlan(AccountPlanStatus.active).fallbackNotice, '账号模型未生效，已使用自定义模型 · Hy4.1-flash');
   });
 
   test('账号权益 active 且默认指向账号：冷启动无回合也显示账号模型，不误标 BYOK', () {
@@ -100,7 +100,7 @@ void main() {
 
     expect(model.fallback, isTrue);
     expect(model.planStatus, AccountPlanStatus.unknown);
-    expect(model.fallbackNotice, '账号状态待确认，已使用 BYOK · Hy4.1-flash');
+    expect(model.fallbackNotice, '账号状态待确认，已使用自定义模型 · Hy4.1-flash');
   });
 
   test('引擎明确 registryFallback：读不到 BYOK 配置时也提示回退', () {
@@ -115,9 +115,9 @@ void main() {
       ),
     );
 
-    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(model.fallback, isTrue);
-    expect(model.fallbackNotice, '账号状态待确认，已使用 BYOK · Hy4.1-flash');
+    expect(model.fallbackNotice, '账号状态待确认，已使用自定义模型 · Hy4.1-flash');
   });
 
   test('账号模型真的生效：账号优先，不给回退提示', () {
@@ -153,7 +153,7 @@ void main() {
     );
 
     expect(model.source, ModelSource.byok);
-    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(model.fallback, isFalse);
     expect(model.fallbackNotice, isNull);
   });
@@ -176,7 +176,7 @@ void main() {
         ),
       );
       expect(model.fallback, isTrue, reason: '$source 不得当作主动选择 BYOK');
-      expect(model.fallbackNotice, contains('已使用 BYOK'));
+      expect(model.fallbackNotice, contains('已使用自定义模型'));
     }
   });
 
@@ -192,7 +192,7 @@ void main() {
       account: _signedIn,
       registry: polluted,
     );
-    expect(registryOnly.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(registryOnly.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(registryOnly.modelId, 'Hy4.1-flash');
     expect(registryOnly.fallback, isTrue);
 
@@ -208,7 +208,7 @@ void main() {
         selectionSource: ModelSelectionSource.fallback,
       ),
     );
-    expect(observed.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(observed.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(observed.modelId, isNot('GLM-5.4'));
   });
 
@@ -216,10 +216,10 @@ void main() {
     final EffectiveModel model = resolveEffectiveModel(account: _signedIn, registry: _byok);
 
     expect(model.freshness, ModelFreshness.registryOnly);
-    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(model.chipLabel, isNot('账号 · GLM-5.4'));
     expect(model.fallback, isTrue);
-    expect(model.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
+    expect(model.fallbackNotice, contains('已使用自定义模型 · Hy4.1-flash'));
   });
 
   test('没有观测且没有 BYOK：只能按账号默认展示，不伪造回退', () {
@@ -242,9 +242,9 @@ void main() {
 
     expect(model.freshness, ModelFreshness.registryOnly);
     expect(model.source, ModelSource.byok);
-    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(model.fallback, isTrue);
-    expect(model.fallbackNotice, contains('已使用 BYOK · Hy4.1-flash'));
+    expect(model.fallbackNotice, contains('已使用自定义模型 · Hy4.1-flash'));
   });
 
   test('账号凭据读取失败：明确报错，不用 BYOK 冒充账号模型', () {
@@ -259,7 +259,7 @@ void main() {
     final EffectiveModel model = resolveEffectiveModel(registry: _byok);
 
     expect(model.source, ModelSource.byok);
-    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(model.fallback, isFalse);
   });
 
@@ -277,7 +277,7 @@ void main() {
     );
 
     expect(model.freshness, ModelFreshness.stale);
-    expect(model.chipLabel, 'BYOK · Hy4.1-flash');
+    expect(model.chipLabel, '自定义模型 · Hy4.1-flash');
     expect(model.chipLabel, isNot('账号 · GLM-5.4'), reason: '不许默认账号模型');
     expect(model.fallback, isTrue, reason: '不许默认 fallback=false');
   });

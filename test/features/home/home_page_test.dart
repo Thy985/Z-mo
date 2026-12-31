@@ -114,7 +114,7 @@ void main() {
     );
     await pumpHome(tester, engine: FakeEngineBridge(EngineStatus.initial));
 
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
   });
 
   testWidgets('登录后首页模型 chip 显示账号与账号默认模型', (WidgetTester tester) async {
@@ -185,7 +185,7 @@ void main() {
       ],
     );
 
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
     expect(find.textContaining('账号状态待确认'), findsOneWidget);
     expect(find.byKey(const Key('home-model-switch')), findsOneWidget);
@@ -223,7 +223,7 @@ void main() {
       ),
     );
 
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.text('账号 · GLM-5.4'), findsNothing);
   });
 
@@ -281,7 +281,7 @@ void main() {
       storedSessions: <ChatSession>[session],
     );
 
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
     expect(find.textContaining('账号状态待确认'), findsOneWidget);
     expect(find.byKey(const Key('home-model-switch')), findsOneWidget);
@@ -523,7 +523,7 @@ void main() {
     );
 
     expect(tester.takeException(), isNull);
-    expect(find.text('BYOK · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
     expect(find.byKey(const Key('home-model-switch')), findsOneWidget);
     expect(find.byKey(const Key('home-model-relogin')), findsOneWidget);
