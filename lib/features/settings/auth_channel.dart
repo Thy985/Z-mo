@@ -277,9 +277,13 @@ class AuthChannel implements AuthBackend {
   }
 
   /// 旧原生不带 flowId（兼容）；新原生必须与当前代次一致。
+  ///
+  /// 例外：无登录流程（[_activeFlowId] 为 null）时的 state 快照事件（原生 emitState，
+  /// 冷启动 flowId=0）携带 planStatus/signedIn，是 EffectiveModelStore 唯一的权益变化信号，
+  /// 必须透传；只有活跃登录流程才按代次过滤，防止旧流程终态污染新流程。
   bool _matchesFlow(int? flowId) {
-    if (flowId == null) return true;
     final int? active = _activeFlowId;
+    if (flowId == null || flowId == 0) return active == null || active <= 0;
     return active != null && active > 0 && active == flowId;
   }
 
