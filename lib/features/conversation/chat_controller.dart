@@ -317,6 +317,9 @@ class ChatController extends ChangeNotifier {
     _scheduleSave();
   }
 
+  /// 会话管理层改名后同步界面（仓库已落盘，不重复写）。
+  void refreshFromSession() => _notify();
+
   Future<void> sendText(String raw) {
     final String text = raw.trim();
     final List<ChatAttachment> attachments = List<ChatAttachment>.of(pendingAttachments);
@@ -881,9 +884,7 @@ class ChatController extends ChangeNotifier {
 
     final QueuedTurn? queued = session.queuedTurn;
     if (queued != null) {
-      if (state == SessionRunState.idle &&
-          connected &&
-          engine.status.state == EngineState.ready) {
+      if (state == SessionRunState.idle && connected && engine.status.state == EngineState.ready) {
         // completed 终态才自动发送：清队列后走正常 sendText 路径（1 条用户气泡）。
         session.queuedTurn = null;
         session.draft = '';

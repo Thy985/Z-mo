@@ -16,6 +16,7 @@ import '../attachment/attachment_channel.dart';
 import '../attachment/attachment_models.dart';
 import '../session/chat_diff.dart';
 import '../session/chat_models.dart';
+import '../session/session_actions_sheet.dart';
 import '../session/session_repository.dart';
 import '../shell/zmo_engine_sheet.dart';
 import '../workspace/workspace_client.dart';
@@ -38,6 +39,7 @@ class ChatPage extends StatefulWidget {
     this.onRelogin,
     this.attachmentPicker,
     this.workspaceBrowser,
+    this.onControllerReady,
   });
 
   final ChatSession session;
@@ -59,6 +61,9 @@ class ChatPage extends StatefulWidget {
 
   /// 工作区只读浏览；为空时直连引擎 file 服务。
   final WorkspaceBrowser? workspaceBrowser;
+
+  /// 控制器就绪回调（仅会话接线用，用于外层跟踪运行中会话的 stop）。
+  final ValueChanged<ChatController>? onControllerReady;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -88,6 +93,7 @@ class _ChatPageState extends State<ChatPage> {
     _controller.addListener(_onControllerChanged);
     _scroll.addListener(_onScroll);
     _input.addListener(_onInputChanged);
+    widget.onControllerReady?.call(_controller);
     unawaited(_controller.initialize());
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottomSoon());
   }
@@ -167,6 +173,24 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Future<void> _renameTitle() async {
+    final String? title = await showSessionRenameDialog(
+      context,
+      initialTitle: _controller.session.title,
+    );
+    if (title == null || !mounted) return;
+    await widget.repository.rename(_controller.session.id, title);
+    if (!mounted) return;
+    final String trimmed = title.trim();
+    final String clipped = trimmed.runes.length > 40
+        ? String.fromCharCodes(trimmed.runes.take(40))
+        : trimmed;
+    _controller.session
+      ..title = clipped
+      ..titleLocked = true;
+    _controller.refreshFromSession();
+  }
+
   @override
   Widget build(BuildContext context) {
     final ZmoTokens tokens = ZmoTokens.of(context);
@@ -180,11 +204,15 @@ class _ChatPageState extends State<ChatPage> {
             toolbarHeight: 56,
             titleSpacing: 0,
             backgroundColor: tokens.bg,
-            title: Text(
-              _controller.session.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: ZmoType.title.copyWith(color: tokens.text),
+            title: GestureDetector(
+              key: const Key('chat-title'),
+              onLongPress: _renameTitle,
+              child: Text(
+                _controller.session.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: ZmoType.title.copyWith(color: tokens.text),
+              ),
             ),
             actions: <Widget>[
               if (running)
@@ -1039,6 +1067,7 @@ class _ChatPageState extends State<ChatPage> {
     final bool canSubmit =
         _controller.canSend &&
         (_input.text.trim().isNotEmpty || _controller.pendingAttachments.isNotEmpty);
+    final bool canQueueSubmit = _controller.canQueue && _input.text.trim().isNotEmpty;
     return Container(
       decoration: BoxDecoration(
         color: tokens.bg,
@@ -1049,6 +1078,7 @@ class _ChatPageState extends State<ChatPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Align(alignment: Alignment.centerLeft, child: _modelChip(tokens)),
+          if (_controller.hasQueuedTurn) ...<Widget>[const SizedBox(height: 6), _queueChip(tokens)],
           if (_controller.pendingAttachments.isNotEmpty) ...<Widget>[
             const SizedBox(height: 6),
             SizedBox(
@@ -1144,12 +1174,27 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                   ),
                   onSubmitted: (_) {
-                    if (!running && canSubmit) unawaited(_send());
+                    if (running ? canQueueSubmit : canSubmit) unawaited(_send());
                   },
                 ),
               ),
               const SizedBox(width: 8),
-              if (running)
+              if (running) ...<Widget>[
+                IconButton.filled(
+                  key: const Key('chat-queue-send'),
+                  onPressed: canQueueSubmit ? () => unawaited(_send()) : null,
+                  style: IconButton.styleFrom(
+                    backgroundColor: tokens.accent,
+                    disabledBackgroundColor: tokens.surfaceSubtle,
+                    minimumSize: const Size(44, 44),
+                  ),
+                  icon: Icon(
+                    Icons.queue,
+                    color: canQueueSubmit ? tokens.onAccent : tokens.textTertiary,
+                  ),
+                  tooltip: _controller.pendingAttachments.isNotEmpty ? '回合进行中，排队仅支持文本' : '排队发送',
+                ),
+                const SizedBox(width: 6),
                 IconButton.filled(
                   key: const Key('chat-stop'),
                   onPressed: _controller.stopping ? null : _controller.stop,
@@ -1162,8 +1207,8 @@ class _ChatPageState extends State<ChatPage> {
                     color: tokens.onAccent,
                   ),
                   tooltip: '停止',
-                )
-              else
+                ),
+              ] else
                 IconButton.filled(
                   key: const Key('chat-send'),
                   onPressed: canSubmit ? () => unawaited(_send()) : null,
@@ -1178,6 +1223,40 @@ class _ChatPageState extends State<ChatPage> {
                   tooltip: '发送',
                 ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _queueChip(ZmoTokens tokens) {
+    final QueuedTurn? queued = _controller.session.queuedTurn;
+    if (queued == null) return const SizedBox.shrink();
+    return Container(
+      key: const Key('chat-queued-turn'),
+      constraints: const BoxConstraints(minHeight: 36),
+      padding: const EdgeInsets.only(left: 10),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        borderRadius: BorderRadius.circular(tokens.radiusXs),
+        border: Border.all(color: tokens.line),
+      ),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              '排队中：${queued.text}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: ZmoType.label.copyWith(color: tokens.textSecondary),
+            ),
+          ),
+          IconButton(
+            key: const Key('chat-queue-cancel'),
+            onPressed: () => unawaited(_controller.cancelQueuedTurn()),
+            tooltip: '取消排队',
+            style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+            icon: Icon(Icons.close, size: 18, color: tokens.textTertiary),
           ),
         ],
       ),

@@ -340,10 +340,7 @@ class QueuedTurn {
   /// ISO8601 字符串，随会话 JSON 持久化。
   final String createdAt;
 
-  Map<String, Object?> toMap() => <String, Object?>{
-    'text': text,
-    'createdAt': createdAt,
-  };
+  Map<String, Object?> toMap() => <String, Object?>{'text': text, 'createdAt': createdAt};
 
   static QueuedTurn? fromMap(Map<Object?, Object?> map) {
     final String text = '${map['text'] ?? ''}';

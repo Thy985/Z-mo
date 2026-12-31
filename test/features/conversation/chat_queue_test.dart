@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcode_mobile/core/model/effective_model.dart';
 import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/attachment/attachment_models.dart';
@@ -62,7 +61,11 @@ void main() {
     expect(controller.session.queuedTurn?.text, '排队消息');
     expect(controller.session.draft, isEmpty, reason: '排队提交成功清空草稿');
     expect(_userBlocks(controller), hasLength(1), reason: '入队不新增用户气泡');
-    expect(controller.session.pendingInitialSend?.attemptId, firstIntent, reason: '排队不写 pendingInitialSend');
+    expect(
+      controller.session.pendingInitialSend?.attemptId,
+      firstIntent,
+      reason: '排队不写 pendingInitialSend',
+    );
 
     result.factory.emitDeltas(<Map<String, Object?>>[
       <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedSuccess')},
@@ -73,7 +76,11 @@ void main() {
     expect(result.factory.transport.sent, <String>['第一轮', '排队消息'], reason: 'completed 后自动发送排队文本');
     expect(controller.session.queuedTurn, isNull);
     expect(_userBlocks(controller), hasLength(2), reason: '自动发送产生 1 条新用户气泡');
-    expect(controller.session.pendingInitialSend?.attemptId, firstIntent, reason: '排队发送不写新的 pendingInitialSend');
+    expect(
+      controller.session.pendingInitialSend?.attemptId,
+      firstIntent,
+      reason: '排队发送不写新的 pendingInitialSend',
+    );
     controller.dispose();
   });
 
@@ -154,7 +161,10 @@ void main() {
     expect(_userBlocks(controller), hasLength(1), reason: '重新发送仍只有 1 条用户气泡');
 
     result.factory.emitDeltas(<Map<String, Object?>>[
-      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedSuccess', turnId: 'turn-2')},
+      <String, Object?>{
+        'op': 'row.upserted',
+        'row': turnHeaderRow('completedSuccess', turnId: 'turn-2'),
+      },
     ]);
     await Future<void>.delayed(Duration.zero);
     expect(result.factory.transport.sent, <String>['第一轮', '第一轮', '再次排队']);

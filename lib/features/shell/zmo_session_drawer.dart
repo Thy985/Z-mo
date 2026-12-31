@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -6,26 +7,144 @@ import '../../core/theme/zmo_tokens.dart';
 import '../../core/theme/zmo_type.dart';
 import '../../ui/components/zmo_brand.dart';
 import '../../ui/components/zmo_glass.dart';
+import '../../ui/components/zmo_state_view.dart';
+import '../session/session_actions_sheet.dart';
 import '../session/session_summary.dart';
 
 /// 会话抽屉：任意主页面同一入口；本体实底，仅右缘 14dp 用玻璃。
 ///
-/// A 阶段没有会话落库，[sessions] 为空时显示真空态并保留「新会话」主操作。
-class ZmoSessionDrawer extends StatelessWidget {
+/// B2-3：顶部搜索（200ms 防抖）、会话项 44dp 管理键与长按操作、已归档分组。
+class ZmoSessionDrawer extends StatefulWidget {
   const ZmoSessionDrawer({
     super.key,
     required this.sessions,
+    this.archivedSessions = const <SessionSummary>[],
     required this.onNewSession,
     required this.onSettings,
     required this.onSessionTap,
     required this.freeSpaceLabel,
+    this.onRename,
+    this.onSetPinned,
+    this.onArchive,
+    this.onUnarchive,
+    this.onDelete,
+    this.onSearch,
   });
 
   final List<SessionSummary> sessions;
+  final List<SessionSummary> archivedSessions;
   final VoidCallback onNewSession;
   final VoidCallback onSettings;
   final ValueChanged<SessionSummary> onSessionTap;
   final String freeSpaceLabel;
+  final Future<void> Function(String id, String title)? onRename;
+  final Future<void> Function(String id, bool pinned)? onSetPinned;
+  final Future<void> Function(String id)? onArchive;
+  final Future<void> Function(String id)? onUnarchive;
+  final Future<void> Function(String id)? onDelete;
+  final Future<List<SessionSummary>> Function(String query)? onSearch;
+
+  @override
+  State<ZmoSessionDrawer> createState() => _ZmoSessionDrawerState();
+}
+
+class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
+  final TextEditingController _search = TextEditingController();
+  final FocusNode _searchFocus = FocusNode(debugLabel: 'drawer-search');
+  Timer? _debounce;
+  String _query = '';
+  List<SessionSummary>? _results;
+  bool _searching = false;
+  String? _searchError;
+  bool _showArchived = false;
+  bool _searchFocused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchFocus.addListener(_onFocusChanged);
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _searchFocus.removeListener(_onFocusChanged);
+    _searchFocus.dispose();
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChanged() {
+    if (_searchFocus.hasFocus != _searchFocused && mounted) {
+      setState(() => _searchFocused = _searchFocus.hasFocus);
+    }
+  }
+
+  void _onQueryChanged(String value) {
+    _debounce?.cancel();
+    setState(() {
+      _query = value;
+      _searchError = null;
+      if (value.trim().isEmpty) {
+        _results = null;
+        _searching = false;
+      } else {
+        _searching = true;
+      }
+    });
+    if (value.trim().isEmpty) return;
+    _debounce = Timer(const Duration(milliseconds: 200), () => _runSearch());
+  }
+
+  Future<void> _runSearch() async {
+    final String query = _query.trim();
+    if (query.isEmpty) return;
+    final Future<List<SessionSummary>> Function(String query)? search = widget.onSearch;
+    if (search == null) {
+      if (mounted) setState(() => _searching = false);
+      return;
+    }
+    try {
+      final List<SessionSummary> results = await search(query);
+      if (!mounted || query != _query.trim()) return;
+      setState(() {
+        _results = results;
+        _searching = false;
+        _searchError = null;
+      });
+    } on Object {
+      if (!mounted || query != _query.trim()) return;
+      setState(() {
+        _searching = false;
+        _searchError = '搜索失败';
+      });
+    }
+  }
+
+  void _clearSearch() {
+    _debounce?.cancel();
+    _search.clear();
+    _searchFocus.unfocus();
+    setState(() {
+      _query = '';
+      _results = null;
+      _searching = false;
+      _searchError = null;
+      _searchFocused = false;
+    });
+  }
+
+  Future<void> _openActions(SessionSummary session) async {
+    await showSessionActionsSheet(
+      context,
+      session: session,
+      onRename: widget.onRename ?? (String _, String _) async {},
+      onSetPinned: widget.onSetPinned ?? (String _, bool _) async {},
+      onArchive: widget.onArchive ?? (String _) async {},
+      onUnarchive: widget.onUnarchive ?? (String _) async {},
+      onDelete: widget.onDelete ?? (String _) async {},
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +181,7 @@ class ZmoSessionDrawer extends StatelessWidget {
                       key: const Key('drawer-new-session'),
                       onPressed: () {
                         Scaffold.of(context).closeDrawer();
-                        onNewSession();
+                        widget.onNewSession();
                       },
                       icon: const Icon(Icons.add_comment_outlined, size: 18),
                       label: const Text('新会话'),
@@ -72,30 +191,9 @@ class ZmoSessionDrawer extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Expanded(
-                      child: sessions.isEmpty
-                          ? const Center(
-                              child: _DrawerEmpty(
-                                key: Key('drawer-empty'),
-                                title: '还没有会话',
-                                message: '发送第一条消息后，会话会出现在这里。',
-                              ),
-                            )
-                          : ListView.separated(
-                              itemCount: sessions.length,
-                              separatorBuilder: (_, _) => Divider(height: 1, color: tokens.line),
-                              itemBuilder: (BuildContext context, int index) {
-                                final SessionSummary session = sessions[index];
-                                return _DrawerSessionRow(
-                                  session: session,
-                                  onTap: () {
-                                    Scaffold.of(context).closeDrawer();
-                                    onSessionTap(session);
-                                  },
-                                );
-                              },
-                            ),
-                    ),
+                    _searchField(tokens),
+                    const SizedBox(height: 6),
+                    Expanded(child: _body(tokens)),
                     Divider(height: 1, color: tokens.line),
                     const SizedBox(height: 4),
                     Row(
@@ -104,14 +202,14 @@ class ZmoSessionDrawer extends StatelessWidget {
                           key: const Key('drawer-settings'),
                           onPressed: () {
                             Scaffold.of(context).closeDrawer();
-                            onSettings();
+                            widget.onSettings();
                           },
                           icon: const Icon(Icons.settings_outlined, size: 17),
                           label: const Text('设置'),
                         ),
                         const Spacer(),
                         Text(
-                          freeSpaceLabel,
+                          widget.freeSpaceLabel,
                           style: ZmoType.monoOf(11.5, color: tokens.textTertiary),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -137,6 +235,199 @@ class ZmoSessionDrawer extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _searchField(ZmoTokens tokens) {
+    return SizedBox(
+      height: 44,
+      child: TextField(
+        key: const Key('drawer-search'),
+        controller: _search,
+        focusNode: _searchFocus,
+        minLines: 1,
+        maxLines: 1,
+        textInputAction: TextInputAction.search,
+        onChanged: _onQueryChanged,
+        style: ZmoType.body.copyWith(color: tokens.text),
+        decoration: InputDecoration(
+          hintText: '搜索会话',
+          hintStyle: ZmoType.body.copyWith(color: tokens.textTertiary),
+          filled: true,
+          fillColor: tokens.surface,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          prefixIcon: Icon(Icons.search, size: 18, color: tokens.textTertiary),
+          prefixIconConstraints: const BoxConstraints(minWidth: 36, minHeight: 44),
+          suffixIcon: _query.isEmpty
+              ? null
+              : IconButton(
+                  key: const Key('drawer-search-clear'),
+                  onPressed: _clearSearch,
+                  tooltip: '清除搜索',
+                  icon: Icon(Icons.close, size: 18, color: tokens.textTertiary),
+                  style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+                ),
+          suffixIconConstraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(tokens.radiusSm),
+            borderSide: BorderSide(color: tokens.line),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(tokens.radiusSm),
+            borderSide: BorderSide(color: tokens.accent),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _body(ZmoTokens tokens) {
+    if (_searchError != null) {
+      return _searchErrorView(tokens);
+    }
+    if (_query.trim().isNotEmpty) {
+      final List<SessionSummary> results = _results ?? const <SessionSummary>[];
+      if (_searching && results.isEmpty) {
+        return Center(
+          child: SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(strokeWidth: 2, color: tokens.accent),
+          ),
+        );
+      }
+      if (results.isEmpty) {
+        return Center(
+          child: ZmoStateView(
+            compact: true,
+            icon: Icons.search_off,
+            title: '未找到“${_query.trim()}”',
+            message: '换个关键词试试。',
+            actions: <Widget>[
+              TextButton(
+                key: const Key('drawer-search-clear-empty'),
+                onPressed: _clearSearch,
+                style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                child: const Text('清除搜索'),
+              ),
+            ],
+          ),
+        );
+      }
+      return ListView.separated(
+        key: const Key('drawer-search-results'),
+        itemCount: results.length,
+        separatorBuilder: (_, _) => Divider(height: 1, color: tokens.line),
+        itemBuilder: (BuildContext context, int index) {
+          final SessionSummary session = results[index];
+          return _DrawerSessionRow(
+            session: session,
+            highlightQuery: _query.trim(),
+            snippet: session.matchSnippet,
+            onTap: () {
+              Scaffold.of(context).closeDrawer();
+              widget.onSessionTap(session);
+            },
+            onMore: () => _openActions(session),
+          );
+        },
+      );
+    }
+    if (_searchFocused && _query.trim().isEmpty) {
+      return const Center(
+        child: ZmoStateView(
+          compact: true,
+          icon: Icons.search,
+          title: '搜索会话',
+          message: '按标题、消息内容或文件名搜索。',
+        ),
+      );
+    }
+    if (widget.sessions.isEmpty && widget.archivedSessions.isEmpty) {
+      return const Center(
+        child: _DrawerEmpty(
+          key: Key('drawer-empty'),
+          title: '还没有会话',
+          message: '发送第一条消息后，会话会出现在这里。',
+        ),
+      );
+    }
+    return ListView(
+      children: <Widget>[
+        for (final SessionSummary session in widget.sessions) ...<Widget>[
+          _DrawerSessionRow(
+            session: session,
+            onTap: () {
+              Scaffold.of(context).closeDrawer();
+              widget.onSessionTap(session);
+            },
+            onMore: () => _openActions(session),
+          ),
+          Divider(height: 1, color: tokens.line),
+        ],
+        if (widget.archivedSessions.isNotEmpty) ...<Widget>[
+          TextButton.icon(
+            key: const Key('drawer-archived-toggle'),
+            onPressed: () => setState(() => _showArchived = !_showArchived),
+            style: TextButton.styleFrom(
+              minimumSize: const Size.fromHeight(44),
+              foregroundColor: tokens.textSecondary,
+            ),
+            icon: Icon(_showArchived ? Icons.expand_less : Icons.expand_more, size: 18),
+            label: Text('已归档（${widget.archivedSessions.length}）'),
+          ),
+          if (_showArchived)
+            for (final SessionSummary session in widget.archivedSessions) ...<Widget>[
+              _DrawerSessionRow(
+                key: Key('drawer-archived-${session.id}'),
+                session: session,
+                onTap: () {
+                  Scaffold.of(context).closeDrawer();
+                  widget.onSessionTap(session);
+                },
+                onMore: () => _openActions(session),
+                trailing: TextButton(
+                  key: Key('drawer-unarchive-${session.id}'),
+                  onPressed: widget.onUnarchive == null
+                      ? null
+                      : () => widget.onUnarchive!(session.id),
+                  style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                  child: const Text('恢复'),
+                ),
+              ),
+              Divider(height: 1, color: tokens.line),
+            ],
+        ],
+      ],
+    );
+  }
+
+  Widget _searchErrorView(ZmoTokens tokens) {
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: tokens.dangerSoft,
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
+          border: Border(left: BorderSide(color: tokens.danger, width: 2)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Flexible(
+              child: Text(_searchError ?? '搜索失败', style: ZmoType.body.copyWith(color: tokens.text)),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              key: const Key('drawer-search-retry'),
+              onPressed: _runSearch,
+              style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+              child: const Text('重试'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -185,10 +476,22 @@ class _DrawerEmpty extends StatelessWidget {
 }
 
 class _DrawerSessionRow extends StatelessWidget {
-  const _DrawerSessionRow({required this.session, required this.onTap});
+  const _DrawerSessionRow({
+    super.key,
+    required this.session,
+    required this.onTap,
+    this.onMore,
+    this.trailing,
+    this.highlightQuery,
+    this.snippet,
+  });
 
   final SessionSummary session;
   final VoidCallback onTap;
+  final VoidCallback? onMore;
+  final Widget? trailing;
+  final String? highlightQuery;
+  final String? snippet;
 
   @override
   Widget build(BuildContext context) {
@@ -204,6 +507,7 @@ class _DrawerSessionRow extends StatelessWidget {
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onMore,
         splashColor: tokens.surfaceSubtle,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 52),
@@ -211,6 +515,18 @@ class _DrawerSessionRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             child: Row(
               children: <Widget>[
+                if (session.pinned) ...<Widget>[
+                  Container(
+                    key: Key('drawer-pin-${session.id}'),
+                    width: 3,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: tokens.accent,
+                      borderRadius: BorderRadius.circular(1.5),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                ],
                 Container(
                   width: 6,
                   height: 6,
@@ -237,33 +553,127 @@ class _DrawerSessionRow extends StatelessWidget {
                             const SizedBox(width: 6),
                           ],
                           Expanded(
+                            child: highlightQuery == null || highlightQuery!.isEmpty
+                                ? Text(
+                                    session.title,
+                                    style: ZmoType.label.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: tokens.text,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  )
+                                : _highlighted(
+                                    session.title,
+                                    highlightQuery!,
+                                    tokens,
+                                    base: ZmoType.label.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: tokens.text,
+                                    ),
+                                  ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        children: <Widget>[
+                          Flexible(
                             child: Text(
-                              session.title,
-                              style: ZmoType.label.copyWith(
-                                fontWeight: FontWeight.w600,
-                                color: tokens.text,
+                              '${sessionRelativeTime(session.updatedAt)} · ${session.state.label}',
+                              style: ZmoType.caption.copyWith(
+                                color: tokens.textTertiary,
+                                fontSize: 11.5,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (session.hasDraft) ...<Widget>[
+                            const SizedBox(width: 6),
+                            Container(
+                              key: Key('drawer-draft-${session.id}'),
+                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: tokens.accentSoft,
+                                borderRadius: BorderRadius.circular(tokens.radiusXs),
+                              ),
+                              child: Text(
+                                '草稿',
+                                style: ZmoType.micro.copyWith(color: tokens.textSecondary),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${sessionRelativeTime(session.updatedAt)} · ${session.state.label}',
-                        style: ZmoType.caption.copyWith(color: tokens.textTertiary, fontSize: 11.5),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      if (snippet != null && snippet!.isNotEmpty) ...<Widget>[
+                        const SizedBox(height: 2),
+                        highlightQuery == null || highlightQuery!.isEmpty
+                            ? Text(
+                                snippet!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                              )
+                            : _highlighted(
+                                snippet!,
+                                highlightQuery!,
+                                tokens,
+                                base: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                                maxLines: 2,
+                              ),
+                      ],
                     ],
                   ),
                 ),
+                if (trailing case final Widget child) child,
+                if (onMore != null)
+                  IconButton(
+                    key: Key('drawer-more-${session.id}'),
+                    onPressed: onMore,
+                    tooltip: '会话操作',
+                    style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+                    icon: Icon(Icons.more_horiz, size: 20, color: tokens.textTertiary),
+                  ),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _highlighted(
+    String text,
+    String query,
+    ZmoTokens tokens, {
+    required TextStyle base,
+    int maxLines = 1,
+  }) {
+    final String lower = text.toLowerCase();
+    final String needle = query.toLowerCase();
+    final List<InlineSpan> spans = <InlineSpan>[];
+    int start = 0;
+    while (true) {
+      final int index = lower.indexOf(needle, start);
+      if (index < 0) {
+        spans.add(TextSpan(text: text.substring(start)));
+        break;
+      }
+      if (index > start) spans.add(TextSpan(text: text.substring(start, index)));
+      spans.add(
+        TextSpan(
+          text: text.substring(index, index + needle.length),
+          style: base.copyWith(color: tokens.accent, fontWeight: FontWeight.w600),
+        ),
+      );
+      start = index + needle.length;
+      if (start >= text.length) break;
+    }
+    return Text.rich(
+      TextSpan(style: base, children: spans),
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
     );
   }
 }

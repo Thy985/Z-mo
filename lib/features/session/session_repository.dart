@@ -33,11 +33,7 @@ abstract interface class SessionRepository implements ModelObservationSource {
   Future<void> unarchive(String id);
 
   /// 搜索标题 + 预览 + user/assistant 正文；默认不含归档；不落盘不写日志。
-  Future<List<SessionSummary>> search(
-    String query, {
-    bool includeArchived = false,
-    int limit = 50,
-  });
+  Future<List<SessionSummary>> search(String query, {bool includeArchived = false, int limit = 50});
 
   ChatSession create();
 

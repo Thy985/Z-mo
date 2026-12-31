@@ -413,6 +413,18 @@ class _RecentRow extends StatelessWidget {
           ),
           child: Row(
             children: <Widget>[
+              if (session.pinned) ...<Widget>[
+                Container(
+                  key: Key('home-pin-${session.id}'),
+                  width: 3,
+                  height: 28,
+                  decoration: BoxDecoration(
+                    color: tokens.accent,
+                    borderRadius: BorderRadius.circular(1.5),
+                  ),
+                ),
+                const SizedBox(width: 5),
+              ],
               if (session.state != SessionRunState.idle) ...<Widget>[
                 Container(
                   width: 6,
@@ -452,12 +464,33 @@ class _RecentRow extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      '${sessionRelativeTime(session.updatedAt)} · ${session.state.label}'
-                      '${session.preview == null ? '' : ' · ${session.preview}'}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ZmoType.caption.copyWith(color: tokens.textTertiary),
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            '${sessionRelativeTime(session.updatedAt)} · ${session.state.label}'
+                            '${session.preview == null ? '' : ' · ${session.preview}'}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: ZmoType.caption.copyWith(color: tokens.textTertiary),
+                          ),
+                        ),
+                        if (session.hasDraft) ...<Widget>[
+                          const SizedBox(width: 6),
+                          Container(
+                            key: Key('home-draft-${session.id}'),
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: tokens.accentSoft,
+                              borderRadius: BorderRadius.circular(tokens.radiusXs),
+                            ),
+                            child: Text(
+                              '草稿',
+                              style: ZmoType.micro.copyWith(color: tokens.textSecondary),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
                 ),

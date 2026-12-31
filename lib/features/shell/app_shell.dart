@@ -9,6 +9,7 @@ import '../../engine/engine_status_view.dart';
 import '../../engine/platform_engine_bridge.dart';
 import '../attachment/attachment_channel.dart';
 import '../attachment/attachment_models.dart';
+import '../conversation/chat_controller.dart';
 import '../conversation/chat_page.dart';
 import '../home/home_page.dart';
 import '../onboarding/device_check.dart';
@@ -79,6 +80,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int? _availableBytes;
   bool _prunedAttachments = false;
   List<SessionSummary> _recentSessions = const <SessionSummary>[];
+  List<SessionSummary> _archivedSessions = const <SessionSummary>[];
+  ChatController? _activeController;
 
   @override
   void initState() {
@@ -160,7 +163,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   Future<void> _loadSessions() async {
     try {
-      final List<ChatSession> all = await _sessions.list();
+      final List<ChatSession> all = await _sessions.list(includeArchived: true);
       // 没有用户消息、没有内容的空会话（极早期强杀遗留）直接清掉，不算历史任务。
       for (final ChatSession session in all) {
         if (session.blocks.isEmpty) {
@@ -170,20 +173,75 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       }
       if (!_prunedAttachments) {
         _prunedAttachments = true;
-        // 附件清理口径：未被任何会话引用且超过 7 天的私有副本在冷启动时删除。
+        // 附件清理口径：未被任何会话引用且超过 7 天的私有副本在冷启动时删除；
+        // 归档会话仍计入引用，避免归档后被 prune 误删。
+        final List<ChatSession> remaining = await _sessions.list(includeArchived: true);
         final Set<String> referenced = <String>{
-          for (final ChatSession session in all)
+          for (final ChatSession session in remaining)
             for (final ChatAttachment attachment in session.attachments)
               if (attachment.id.trim().isNotEmpty) attachment.id,
         };
         unawaited(const PlatformAttachmentPicker().prune(referenced));
       }
       final List<SessionSummary> sessions = await _sessions.recent(limit: 50);
-      if (mounted) setState(() => _recentSessions = sessions);
+      final List<ChatSession> archived = (await _sessions.list(includeArchived: true))
+          .where((ChatSession session) => session.archived)
+          .toList(growable: false);
+      if (mounted) {
+        setState(() {
+          _recentSessions = sessions;
+          _archivedSessions = archived
+              .map((ChatSession session) => session.toSummary())
+              .toList(growable: false);
+        });
+      }
     } on Object {
-      if (mounted) setState(() => _recentSessions = const <SessionSummary>[]);
+      if (mounted) {
+        setState(() {
+          _recentSessions = const <SessionSummary>[];
+          _archivedSessions = const <SessionSummary>[];
+        });
+      }
     }
   }
+
+  Future<void> _renameSession(String id, String title) async {
+    await _sessions.rename(id, title);
+    unawaited(_loadSessions());
+  }
+
+  Future<void> _setPinned(String id, bool pinned) async {
+    await _sessions.setPinned(id, pinned);
+    unawaited(_loadSessions());
+  }
+
+  Future<void> _archiveSession(String id) async {
+    await _sessions.archive(id);
+    unawaited(_loadSessions());
+  }
+
+  Future<void> _unarchiveSession(String id) async {
+    await _sessions.unarchive(id);
+    unawaited(_loadSessions());
+  }
+
+  Future<void> _deleteSession(String id) async {
+    final ChatController? active = _activeController;
+    if (active != null && active.session.id == id && active.turnActive) {
+      await active.stop();
+    }
+    await _sessions.delete(id);
+    final List<ChatSession> remaining = await _sessions.list(includeArchived: true);
+    final Set<String> referenced = <String>{
+      for (final ChatSession session in remaining)
+        for (final ChatAttachment attachment in session.attachments)
+          if (attachment.id.trim().isNotEmpty) attachment.id,
+    };
+    unawaited(const PlatformAttachmentPicker().prune(referenced));
+    unawaited(_loadSessions());
+  }
+
+  Future<List<SessionSummary>> _searchSessions(String query) => _sessions.search(query);
 
   bool get _canSend => _status.canSend && _draft.text.trim().isNotEmpty;
 
@@ -226,9 +284,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           modelStore: _models,
           onOpenModel: _openModel,
           onRelogin: _openModel,
+          onControllerReady: (ChatController controller) => _activeController = controller,
         ),
       ),
     );
+    _activeController = null;
     if (session.blocks.isEmpty && session.draft.trim().isEmpty) {
       // 连接失败就退回，不留下空白假会话。
       await _sessions.delete(session.id);
@@ -253,9 +313,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           modelStore: _models,
           onOpenModel: _openModel,
           onRelogin: _openModel,
+          onControllerReady: (ChatController controller) => _activeController = controller,
         ),
       ),
     );
+    _activeController = null;
     unawaited(_loadSessions());
   }
 
@@ -303,10 +365,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       drawerEdgeDragWidth: 20,
       drawer: ZmoSessionDrawer(
         sessions: _recentSessions,
+        archivedSessions: _archivedSessions,
         freeSpaceLabel: formatSpaceBytes(_availableBytes),
         onNewSession: _focusComposer,
         onSettings: _openSettings,
         onSessionTap: _openSession,
+        onRename: _renameSession,
+        onSetPinned: _setPinned,
+        onArchive: _archiveSession,
+        onUnarchive: _unarchiveSession,
+        onDelete: _deleteSession,
+        onSearch: _searchSessions,
       ),
       appBar: ZmoTopBar(
         status: _status,

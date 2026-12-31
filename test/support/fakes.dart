@@ -117,10 +117,7 @@ class FakeSessionRepository implements SessionRepository {
 
   @override
   Future<List<SessionSummary>> recent({int limit = 3, bool includeArchived = false}) async =>
-      items
-          .where((SessionSummary item) => includeArchived || !item.archived)
-          .take(limit)
-          .toList();
+      items.where((SessionSummary item) => includeArchived || !item.archived).take(limit).toList();
 
   @override
   Future<ModelObservation?> lastModel() async => lastModelValue;
@@ -136,9 +133,8 @@ class FakeSessionRepository implements SessionRepository {
   }
 
   @override
-  Future<List<ChatSession>> list({bool includeArchived = false}) async => includeArchived
-      ? sessions
-      : sessions.where((ChatSession item) => !item.archived).toList();
+  Future<List<ChatSession>> list({bool includeArchived = false}) async =>
+      includeArchived ? sessions : sessions.where((ChatSession item) => !item.archived).toList();
 
   @override
   Future<ChatSession?> load(String id) async {

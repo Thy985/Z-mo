@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:zcode_mobile/core/model/effective_model.dart';
 import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/features/session/chat_diff.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
@@ -58,7 +57,8 @@ void main() {
                       'name': 'a.png',
                       'mime': 'image/png',
                       'sizeBytes': 2048,
-                      'localPath': '/data/user/0/com.zcode.mobile/files/attachments/att_12345678/a.png',
+                      'localPath':
+                          '/data/user/0/com.zcode.mobile/files/attachments/att_12345678/a.png',
                       'remoteRef': 'ref-1',
                       'status': 'sent',
                     },
@@ -238,7 +238,10 @@ void main() {
       final DateTime before = seeded.a.updatedAt;
 
       await repo.archive(seeded.a.id);
-      expect(await repo.recent(limit: 10), everyElement(predicate<SessionSummary>((s) => s.id != seeded.a.id)));
+      expect(
+        await repo.recent(limit: 10),
+        everyElement(predicate<SessionSummary>((s) => s.id != seeded.a.id)),
+      );
       expect(await repo.list(), everyElement(predicate<ChatSession>((s) => s.id != seeded.a.id)));
       final List<ChatSession> all = await repo.list(includeArchived: true);
       final ChatSession archived = all.firstWhere((ChatSession item) => item.id == seeded.a.id);
@@ -249,9 +252,8 @@ void main() {
 
       // 归档会话不能置顶
       await repo.setPinned(seeded.a.id, true);
-      final ChatSession stillArchived = (await repo.list(includeArchived: true)).firstWhere(
-        (ChatSession item) => item.id == seeded.a.id,
-      );
+      final ChatSession stillArchived = (await repo.list(includeArchived: true))
+          .firstWhere((ChatSession item) => item.id == seeded.a.id);
       expect(stillArchived.pinned, isFalse, reason: '归档会话不能置顶');
 
       await repo.unarchive(seeded.a.id);
@@ -269,7 +271,10 @@ void main() {
       await repo.saveModelObservation(observation);
       await repo.delete(seeded.a.id);
       expect(await repo.load(seeded.a.id), isNull);
-      expect((await repo.recent(limit: 10)).map((SessionSummary s) => s.id), isNot(contains(seeded.a.id)));
+      expect(
+        (await repo.recent(limit: 10)).map((SessionSummary s) => s.id),
+        isNot(contains(seeded.a.id)),
+      );
       expect(await repo.lastModel(), observation, reason: '删除会话不得改全局模型');
     });
 
@@ -306,7 +311,11 @@ void main() {
       session.draft = 'DRAFT_SECRET';
       await repo.save(session);
 
-      expect((await repo.search('login')).map((s) => s.id), contains(session.id), reason: '标题 ASCII 大小写不敏感');
+      expect(
+        (await repo.search('login')).map((s) => s.id),
+        contains(session.id),
+        reason: '标题 ASCII 大小写不敏感',
+      );
       expect((await repo.search('中文提示')).single.id, session.id, reason: '正文命中');
       expect((await repo.search('中文提示')).single.matchSnippet, isNotNull);
       expect((await repo.search('TOOL_SECRET_TOKEN')), isEmpty, reason: '工具文本不命中');
