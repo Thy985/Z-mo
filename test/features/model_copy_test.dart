@@ -43,6 +43,7 @@ void main() {
   const String expectedNotice = '账号无可用套餐，已使用自定义模型 · Hy4.1-flash';
 
   setUp(() {
+    ZmoFallbackNoticeDismissal.instance.reset();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       auth,
       (MethodCall call) async => <String, Object?>{
@@ -71,6 +72,7 @@ void main() {
   });
 
   tearDown(() {
+    ZmoFallbackNoticeDismissal.instance.reset();
     for (final MethodChannel channel in <MethodChannel>[auth, byok]) {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
@@ -240,6 +242,7 @@ void main() {
     await tester.pumpAndSettle();
     final String homeNotice = noticeText(tester, const Key('home-model-fallback'));
     expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('home-model-fallback-close')), findsOneWidget);
 
     // 对话页：chip + 提示条。
     final EffectiveModelStore chatStore = await newStore();
@@ -269,6 +272,7 @@ void main() {
     await tester.pumpAndSettle();
     final String chatNotice = noticeText(tester, const Key('chat-model-fallback'));
     expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('chat-model-fallback-close')), findsOneWidget);
 
     // 设置页：提示条 + 账号与模型行。
     final EffectiveModelStore settingsStore = await newStore();
@@ -297,6 +301,7 @@ void main() {
     await tester.pumpAndSettle();
     final String settingsNotice = noticeText(tester, const Key('settings-model-fallback'));
     expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('settings-model-fallback-close')), findsOneWidget);
 
     // 模型页：提示条 + 当前使用。
     final EffectiveModelStore modelStore = await newStore();
@@ -314,6 +319,7 @@ void main() {
     await tester.pumpAndSettle();
     final String modelNotice = noticeText(tester, const Key('model-fallback'));
     expect(find.text('当前使用：自定义模型 · Hy4.1-flash'), findsOneWidget);
+    expect(find.byKey(const Key('model-fallback-close')), findsOneWidget);
 
     expect(<String>[
       homeNotice,
@@ -398,5 +404,205 @@ void main() {
 
     expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.byKey(const Key('home-model-fallback')), findsNothing);
+  });
+
+  testWidgets('unknown 态补中性说明行，no_plan / auth_failed 不显示', (WidgetTester tester) async {
+    await pumpHome(tester, account: accountWith('unknown'), lastModel: observedByok);
+    expect(find.text(ZmoModelFallbackNotice.unknownDetail), findsOneWidget);
+    expect(find.text('未连接到账号服务，状态待确认；联网后自动重查'), findsOneWidget);
+
+    await pumpHome(tester, account: accountWith('no_plan'), lastModel: observedByok);
+    expect(find.text(ZmoModelFallbackNotice.unknownDetail), findsNothing);
+    expect(find.text('账号无可用套餐，已使用自定义模型 · Hy4.1-flash'), findsOneWidget);
+
+    await pumpHome(tester, account: accountWith('auth_failed'), lastModel: observedByok);
+    expect(find.text(ZmoModelFallbackNotice.unknownDetail), findsNothing);
+    expect(find.text('账号鉴权失败，已使用自定义模型 · Hy4.1-flash'), findsOneWidget);
+  });
+
+  testWidgets('提示条可关闭：当前状态不再显示，状态变化后重新显示', (WidgetTester tester) async {
+    await pumpHome(tester, account: accountWith('no_plan'), lastModel: observedByok);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    final Finder close = find.byKey(const Key('home-model-fallback-close'));
+    expect(close, findsOneWidget);
+    expect(tester.getSize(close).width, greaterThanOrEqualTo(44));
+    expect(tester.getSize(close).height, greaterThanOrEqualTo(44));
+
+    await tester.tap(close);
+    await tester.pump();
+    expect(find.byKey(const Key('home-model-fallback')), findsNothing);
+    expect(find.text('账号无可用套餐，已使用自定义模型 · Hy4.1-flash'), findsNothing);
+
+    // 状态变化：no_plan → unknown，提示条重新显示，并带 unknown 说明行。
+    await pumpHome(tester, account: accountWith('unknown'), lastModel: observedByok);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    expect(find.text(ZmoModelFallbackNotice.unknownDetail), findsOneWidget);
+    expect(find.byKey(const Key('home-model-fallback-close')), findsOneWidget);
+  });
+
+  testWidgets('unknown 关闭后仍为 unknown 不反复弹；变化为 no_plan 后重新显示', (WidgetTester tester) async {
+    await pumpHome(tester, account: accountWith('unknown'), lastModel: observedByok);
+    await tester.tap(find.byKey(const Key('home-model-fallback-close')));
+    await tester.pump();
+    expect(find.byKey(const Key('home-model-fallback')), findsNothing);
+
+    // 仍是 unknown：保持关闭。
+    await pumpHome(tester, account: accountWith('unknown'), lastModel: observedByok);
+    expect(find.byKey(const Key('home-model-fallback')), findsNothing);
+
+    // 状态变为 no_plan：重新显示。
+    await pumpHome(tester, account: accountWith('no_plan'), lastModel: observedByok);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+  });
+
+  testWidgets('前台触发 refreshPlan，权益事件回流后首页提示条更新', (WidgetTester tester) async {
+    final List<String> calls = <String>[];
+    String planStatus = 'no_plan';
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async {
+        calls.add(call.method);
+        return <String, Object?>{...accountWith(planStatus), 'state': 'idle'};
+      },
+    );
+    final FakeSessionRepository sessions = FakeSessionRepository();
+    sessions.lastModelValue = observedByok;
+    await tester.pumpWidget(
+      ZCodeApp(
+        key: UniqueKey(),
+        engineBridge: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+        deviceCheckChannel: FakeDeviceChannel(factsValue: deviceFacts()),
+        workspaceClient: FakeWorkspaceClient('/tmp/zmo-app'),
+        sessionRepository: sessions,
+        initialLastModel: observedByok,
+        appearanceController: AppearanceController(
+          initialSettings: AppearanceSettings.defaults,
+          lowEndProbe: () async => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('账号无可用套餐，已使用自定义模型 · Hy4.1-flash'), findsOneWidget);
+
+    // 回到前台：应触发一次权益重查（refreshPlan）。
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(calls.where((String m) => m == 'refreshPlan'), isNotEmpty);
+
+    // 原生权益重查结果经 flowId=0 的 state 事件回流（fd08749 兼容路径）。
+    planStatus = 'unknown';
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+      'zmo/auth',
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('authEvent', <String, Object?>{
+          'event': 'state',
+          'state': 'idle',
+          'signedIn': true,
+          'accountLabel': '星辰远征客',
+          'defaultModelId': 'GLM-5.4',
+          'providerId': 'account:zai-start-plan',
+          'accountActive': true,
+          'planStatus': 'unknown',
+          'flowId': 0,
+        }),
+      ),
+      (ByteData? _) {},
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('账号状态待确认，已使用自定义模型 · Hy4.1-flash'), findsOneWidget);
+    expect(find.text(ZmoModelFallbackNotice.unknownDetail), findsOneWidget);
+  });
+
+  testWidgets('对话/设置/模型页关闭键行为与首页一致', (WidgetTester tester) async {
+    // 对话页
+    ZmoFallbackNoticeDismissal.instance.reset();
+    final EffectiveModelStore chatStore = await newStore();
+    addTearDown(chatStore.dispose);
+    final ChatSession session = ChatSession(
+      id: 'sess_close',
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+      title: '会话',
+      turnModel: const TurnModel(providerId: 'byok-developer-amd-com-cn', modelId: 'Hy4.1-flash'),
+      blocks: <ChatBlock>[ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '你好')],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: ChatPage(
+          session: session,
+          repository: LocalSessionRepository(store: MemorySessionStore()),
+          engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+          transportFactory: FakeChatTransportFactory(),
+          modelStore: chatStore,
+          onOpenModel: () {},
+          onRelogin: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-model-fallback')), findsOneWidget);
+    expect(find.byKey(const Key('chat-model-fallback-close')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chat-model-fallback-close')));
+    await tester.pump();
+    expect(find.byKey(const Key('chat-model-fallback')), findsNothing);
+
+    // 设置页
+    ZmoFallbackNoticeDismissal.instance.reset();
+    final EffectiveModelStore settingsStore = await newStore();
+    addTearDown(settingsStore.dispose);
+    final FakeSessionRepository settingsSessions = FakeSessionRepository();
+    settingsSessions.lastModelValue = observedByok;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: ZmoAppearanceScope(
+          controller: AppearanceController(
+            initialSettings: AppearanceSettings.defaults,
+            lowEndProbe: () async => false,
+          ),
+          child: SettingsPage(
+            engineBridge: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+            byokChannel: ByokChannel(),
+            authBackend: AuthChannel(),
+            sessionRepository: settingsSessions,
+            modelStore: settingsStore,
+            workspaceClient: FakeWorkspaceClient('/tmp/zmo-app'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings-model-fallback')), findsOneWidget);
+    expect(find.byKey(const Key('settings-model-fallback-close')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('settings-model-fallback-close')));
+    await tester.pump();
+    expect(find.byKey(const Key('settings-model-fallback')), findsNothing);
+
+    // 模型页
+    ZmoFallbackNoticeDismissal.instance.reset();
+    final EffectiveModelStore modelStore = await newStore();
+    addTearDown(modelStore.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: ModelSettingsPage(
+          engineBridge: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+          authBackend: AuthChannel(),
+          modelStore: modelStore,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('model-fallback')), findsOneWidget);
+    expect(find.byKey(const Key('model-fallback-close')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('model-fallback-close')));
+    await tester.pump();
+    expect(find.byKey(const Key('model-fallback')), findsNothing);
   });
 }

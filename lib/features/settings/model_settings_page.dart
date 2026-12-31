@@ -97,6 +97,7 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   }
 
   void _onModelChanged() {
+    ZmoFallbackNoticeDismissal.instance.syncStatus(_effective.planStatus);
     if (!mounted) return;
     setState(_syncAccountCardMessage);
   }
@@ -532,17 +533,28 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
             ),
             const SizedBox(height: 16),
             _StatusCard(status: _status, engine: _engineStatus, effective: _effective),
-            if (_effective.fallbackNotice != null) ...<Widget>[
-              const SizedBox(height: 12),
-              ZmoModelFallbackNotice(
-                key: const Key('model-fallback'),
-                text: _effective.fallbackNotice!,
-                onSwitch: _scrollToModels,
-                onRelogin: _account?.login,
-                switchKey: const Key('model-switch'),
-                reloginKey: const Key('model-relogin'),
+            if (_effective.fallbackNotice != null)
+              ListenableBuilder(
+                listenable: ZmoFallbackNoticeDismissal.instance,
+                builder: (BuildContext context, Widget? _) {
+                  if (!ZmoFallbackNoticeDismissal.instance.shouldShow(_effective.planStatus)) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: ZmoModelFallbackNotice(
+                      key: const Key('model-fallback'),
+                      text: _effective.fallbackNotice!,
+                      planStatus: _effective.planStatus,
+                      onSwitch: _scrollToModels,
+                      onRelogin: _account?.login,
+                      switchKey: const Key('model-switch'),
+                      reloginKey: const Key('model-relogin'),
+                      closeKey: const Key('model-fallback-close'),
+                    ),
+                  );
+                },
               ),
-            ],
             const SizedBox(height: 20),
             TextField(
               controller: _baseUrl,

@@ -198,6 +198,7 @@ class _ChatPageState extends State<ChatPage> {
       animation: _repaint,
       builder: (BuildContext context, Widget? _) {
         final bool running = _controller.turnActive;
+        ZmoFallbackNoticeDismissal.instance.syncStatus(_model.planStatus);
         return Scaffold(
           backgroundColor: tokens.bg,
           appBar: AppBar(
@@ -245,7 +246,16 @@ class _ChatPageState extends State<ChatPage> {
             child: Column(
               children: <Widget>[
                 if (_bannerText() != null) _banner(tokens, _bannerText()!),
-                if (_model.fallbackNotice != null) _modelFallback(tokens, _model.fallbackNotice!),
+                if (_model.fallbackNotice != null)
+                  ListenableBuilder(
+                    listenable: ZmoFallbackNoticeDismissal.instance,
+                    builder: (BuildContext context, Widget? _) {
+                      if (!ZmoFallbackNoticeDismissal.instance.shouldShow(_model.planStatus)) {
+                        return const SizedBox.shrink();
+                      }
+                      return _modelFallback(tokens, _model.fallbackNotice!);
+                    },
+                  ),
                 Expanded(child: _messageList(tokens)),
                 if (_controller.pendingApprovalCount > 0)
                   Padding(
@@ -855,10 +865,12 @@ class _ChatPageState extends State<ChatPage> {
       child: ZmoModelFallbackNotice(
         key: const Key('chat-model-fallback'),
         text: text,
+        planStatus: _model.planStatus,
         onSwitch: widget.onOpenModel ?? () {},
         onRelogin: widget.onRelogin,
         switchKey: const Key('chat-model-switch'),
         reloginKey: const Key('chat-model-relogin'),
+        closeKey: const Key('chat-model-fallback-close'),
       ),
     );
   }

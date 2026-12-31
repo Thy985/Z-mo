@@ -79,6 +79,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _onModelChanged() {
+    ZmoFallbackNoticeDismissal.instance.syncStatus(_effective.planStatus);
     if (mounted) setState(() {});
   }
 
@@ -200,17 +201,28 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          if (_effective.fallbackNotice != null) ...<Widget>[
-            const SizedBox(height: 8),
-            ZmoModelFallbackNotice(
-              key: const Key('settings-model-fallback'),
-              text: _effective.fallbackNotice!,
-              onSwitch: _openModels,
-              onRelogin: _openModels,
-              switchKey: const Key('settings-model-switch'),
-              reloginKey: const Key('settings-relogin'),
+          if (_effective.fallbackNotice != null)
+            ListenableBuilder(
+              listenable: ZmoFallbackNoticeDismissal.instance,
+              builder: (BuildContext context, Widget? _) {
+                if (!ZmoFallbackNoticeDismissal.instance.shouldShow(_effective.planStatus)) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: ZmoModelFallbackNotice(
+                    key: const Key('settings-model-fallback'),
+                    text: _effective.fallbackNotice!,
+                    planStatus: _effective.planStatus,
+                    onSwitch: _openModels,
+                    onRelogin: _openModels,
+                    switchKey: const Key('settings-model-switch'),
+                    reloginKey: const Key('settings-relogin'),
+                    closeKey: const Key('settings-model-fallback-close'),
+                  ),
+                );
+              },
             ),
-          ],
           const SizedBox(height: 20),
           const ZmoSectionLabel('偏好'),
           ZmoListGroup(

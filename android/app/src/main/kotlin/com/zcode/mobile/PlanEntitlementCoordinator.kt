@@ -80,7 +80,12 @@ internal class PlanEntitlementCoordinator(
     private var pendingForceToken: AccountProfile.AccessToken? = null
     private var coldStart = true
 
+    /** 已为哪一次过期缓存条目触发过 TTL 重查；同一过期条目不再重复触发。 */
+    private var staleRefreshFor: Long? = null
+
     fun fetchedAt(): Long? = synchronized(lock) { entry?.fetchedAt }
+
+    fun cacheTtlMs(): Long = TTL_MS
 
     fun snapshot(
         offline: AccountEntitlement.Facts,
@@ -96,8 +101,18 @@ internal class PlanEntitlementCoordinator(
 
         val cold = synchronized(lock) { coldStart }
         synchronized(lock) { coldStart = false }
+        // TTL 过期（fetchedAt 早于 10 分钟）时触发一次重查；同一过期条目失败后不重复风暴。
+        val expiredRefresh = synchronized(lock) {
+            val current = entry
+            if (fresh == null && current != null && staleRefreshFor != current.fetchedAt) {
+                staleRefreshFor = current.fetchedAt
+                true
+            } else {
+                false
+            }
+        }
         // 冷启动一次后台校正；cache 命中时先回 cache，离线已知时先回离线结果。
-        val shouldRefresh = force || cold
+        val shouldRefresh = force || cold || expiredRefresh
         if (shouldRefresh) requestRefresh(token, offline, force)
         return base
     }

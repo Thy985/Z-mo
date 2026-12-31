@@ -245,4 +245,59 @@ class PlanEntitlementCoordinatorTest {
         assertEquals(1, logs.size)
         assertNotNull(PlanEntitlementCache(cacheFile).read())
     }
+
+    @Test
+    fun `缓存过期且冷启动已消费：再次 snapshot 触发一次刷新，失败不重复风暴`() {
+        writeCache(
+            PlanEntitlementCache.Entry(
+                AccountEntitlement.Status.NO_PLAN,
+                "old",
+                now - 60_000,
+            ),
+        )
+        var fetches = 0
+        val coordinator = coordinator(
+            fetcher = {
+                fetches++
+                AccountEntitlement.NetworkResult(AccountEntitlement.Status.ACTIVE, "coding_plan")
+            },
+        )
+        // 冷启动第一次 snapshot 消费 coldStart 并刷新，fetchedAt 更新为 now。
+        coordinator.snapshot(offline(AccountEntitlement.Status.UNKNOWN), token, force = false)
+        assertEquals(1, fetches)
+
+        // 推进 11 分钟：缓存过期（TTL 10 分钟）。
+        now += 11 * 60 * 1_000L
+        coordinator.snapshot(offline(AccountEntitlement.Status.UNKNOWN), token, force = false)
+        assertEquals(2, fetches)
+        // 同一过期缓存条目不再重复触发刷新（避免每次 status 都发请求）。
+        coordinator.snapshot(offline(AccountEntitlement.Status.UNKNOWN), token, force = false)
+        assertEquals(2, fetches)
+    }
+
+    @Test
+    fun `缓存过期且冷启动已消费：刷新失败后不重复自动重试`() {
+        writeCache(
+            PlanEntitlementCache.Entry(
+                AccountEntitlement.Status.NO_PLAN,
+                "old",
+                now - 60_000,
+            ),
+        )
+        var fetches = 0
+        val coordinator = coordinator(
+            fetcher = {
+                fetches++
+                AccountEntitlement.NetworkResult(AccountEntitlement.Status.UNKNOWN, "network_timeout")
+            },
+        )
+        coordinator.snapshot(offline(AccountEntitlement.Status.UNKNOWN), token, force = false)
+        assertEquals(1, fetches)
+
+        now += 11 * 60 * 1_000L
+        coordinator.snapshot(offline(AccountEntitlement.Status.UNKNOWN), token, force = false)
+        assertEquals(2, fetches)
+        coordinator.snapshot(offline(AccountEntitlement.Status.UNKNOWN), token, force = false)
+        assertEquals(2, fetches)
+    }
 }

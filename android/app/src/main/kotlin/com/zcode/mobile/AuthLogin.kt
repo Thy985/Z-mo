@@ -2,6 +2,8 @@ package com.zcode.mobile
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -66,6 +68,43 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             },
             onChanged = { emitState() },
         )
+    }
+
+    /** TTL 到期触发一次权益重查（只在前台进程内有效；冷启动由 coldStart 负责）。 */
+    private val ttlRefresh = Runnable { worker.execute { status(force = true) } }
+
+    init {
+        registerNetworkRecovery()
+    }
+
+    private fun registerNetworkRecovery() {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private var hadNetwork = manager.activeNetwork != null
+
+            override fun onLost(network: Network) {
+                hadNetwork = false
+            }
+
+            override fun onAvailable(network: Network) {
+                // 网络恢复：触发一次权益重查，结果经 onChanged → emitState 回流 Dart。
+                if (!hadNetwork) {
+                    hadNetwork = true
+                    worker.execute { status(force = true) }
+                } else {
+                    hadNetwork = true
+                }
+            }
+        }
+        runCatching { manager.registerDefaultNetworkCallback(callback) }
+    }
+
+    /** 按缓存 fetchedAt 安排 TTL 到期重查；已过期或未缓存时不重复排程。 */
+    private fun scheduleTtlRefresh() {
+        main.removeCallbacks(ttlRefresh)
+        val fetchedAt = planCoordinator.fetchedAt() ?: return
+        val remaining = planCoordinator.cacheTtlMs() - (System.currentTimeMillis() - fetchedAt)
+        if (remaining > 0L) main.postDelayed(ttlRefresh, remaining)
     }
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
@@ -293,7 +332,7 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             )
         }
         val entitlement = tokenResult.token?.let { token ->
-            planCoordinator.snapshot(offline, token, force)
+            planCoordinator.snapshot(offline, token, force).also { scheduleTtlRefresh() }
         } ?: offline
         if (selection.accountActive && selection.providerId != null) {
             // 内部 provider id 只留在日志，UI 用账号身份展示。

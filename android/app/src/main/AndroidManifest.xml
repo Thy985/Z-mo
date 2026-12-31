@@ -3,6 +3,8 @@
          Android 也要求 INTERNET 权限才能创建 AF_INET socket，缺失时 bind 会直接 EACCES。
          Flutter 模板只把这条写在 debug/profile manifest 里，release 包必须在这里声明。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- 网络恢复时触发一次权益重查（ConnectivityManager.NetworkCallback）。 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- 前台服务保活：引擎在切后台/锁屏/划掉最近任务后继续提供本机 HTTP/WS 服务。
          targetSdk 34+ 必须声明具体类型，这里的 specialUse 附 subtype 说明用途。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>

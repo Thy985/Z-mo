@@ -69,9 +69,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   late EngineStatus _status = _engine.status;
   StreamSubscription<EngineStatus>? _subscription;
+  late final AuthAccountFactsSource _accountFacts = AuthAccountFactsSource(
+    backend: widget.authBackend,
+  );
   late final EffectiveModelStore _models = EffectiveModelStore(
     observations: _sessions,
-    account: AuthAccountFactsSource(backend: widget.authBackend),
+    account: _accountFacts,
     registry: ByokRegistryFactsSource(channel: widget.byokChannel),
     engine: _engine,
     seed: widget.initialLastModel,
@@ -136,7 +139,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _autoStartOnResume() async {
-    // 回到前台补齐账号/BYOK 通道：仍只触发同一个 refresh。
+    // 回到前台补齐账号/BYOK 通道：仍只触发同一个 refresh；并触发一次权益重查。
+    unawaited(_accountFacts.refreshPlan());
     unawaited(_models.refresh());
     final EngineStatus current = await _engine.refresh();
     final bool canAutoStart =
@@ -387,6 +391,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         status: _status,
         modelSummary: _models.value.chipLabel,
         modelFallbackNotice: _models.value.fallbackNotice,
+        modelPlanStatus: _models.value.planStatus,
         workspacePath: _workspacePath,
         availableBytes: _availableBytes,
         sessions: recent,

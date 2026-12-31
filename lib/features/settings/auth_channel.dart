@@ -117,6 +117,11 @@ abstract interface class AuthBackend {
   Future<String> providerConfigPath();
 }
 
+/// 可触发权益重查的后端（原生 refreshPlan：后台网络查询，结果经 states 事件回流）。
+abstract interface class PlanRefreshBackend {
+  Future<void> refreshPlan();
+}
+
 /// 登录进程在拿到授权链接前就结束（失败）时抛出，[message] 已脱敏。
 class AuthStartException implements Exception {
   AuthStartException(this.message);
@@ -136,7 +141,7 @@ class AuthCanceledException implements Exception {
 }
 
 /// `zmo/auth` 通道实现：原生在 proot 里跑官方 CLI 的 `login zai --no-browser`。
-class AuthChannel implements AuthBackend {
+class AuthChannel implements AuthBackend, PlanRefreshBackend {
   AuthChannel({MethodChannel? channel, this.urlTimeout = const Duration(seconds: 60)})
     : _channel = channel ?? const MethodChannel('zmo/auth') {
     _channel.setMethodCallHandler(_onCall);
@@ -219,6 +224,11 @@ class AuthChannel implements AuthBackend {
 
   @override
   Future<void> cancel() => _channel.invokeMethod<void>('cancel');
+
+  @override
+  Future<void> refreshPlan() async {
+    await _channel.invokeMethod<Object?>('refreshPlan');
+  }
 
   @override
   Future<AuthStatus> status() async {

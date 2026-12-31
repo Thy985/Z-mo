@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/model/effective_model.dart';
 import '../../core/theme/zmo_tokens.dart';
 import '../../core/theme/zmo_type.dart';
 import '../../engine/engine_bridge.dart';
@@ -18,6 +19,7 @@ class HomePage extends StatelessWidget {
     required this.status,
     required this.modelSummary,
     this.modelFallbackNotice,
+    this.modelPlanStatus = AccountPlanStatus.unknown,
     required this.workspacePath,
     required this.availableBytes,
     required this.sessions,
@@ -39,6 +41,9 @@ class HomePage extends StatelessWidget {
 
   /// 账号不可用、已回退 BYOK 时的提示条；为空表示无需提示。
   final String? modelFallbackNotice;
+
+  /// 当前账号权益状态：决定 unknown 说明行与提示条关闭记忆。
+  final AccountPlanStatus modelPlanStatus;
   final String? workspacePath;
   final int? availableBytes;
   final List<SessionSummary> sessions;
@@ -82,6 +87,7 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ZmoTokens tokens = ZmoTokens.of(context);
+    ZmoFallbackNoticeDismissal.instance.syncStatus(modelPlanStatus);
     return ListView(
       padding: EdgeInsets.fromLTRB(tokens.pagePadding, tokens.homePaddingY, tokens.pagePadding, 28),
       children: <Widget>[
@@ -96,17 +102,28 @@ class HomePage extends StatelessWidget {
           SizedBox(height: tokens.homeGap),
         ],
         // 回退提示放在主位之前：360dp + 大字号下 ListView 懒构建时也不会被挤到屏幕外。
-        if (modelFallbackNotice != null) ...<Widget>[
-          ZmoModelFallbackNotice(
-            key: const Key('home-model-fallback'),
-            text: modelFallbackNotice!,
-            onSwitch: onOpenModel,
-            onRelogin: onRelogin,
-            switchKey: const Key('home-model-switch'),
-            reloginKey: const Key('home-model-relogin'),
+        if (modelFallbackNotice != null)
+          ListenableBuilder(
+            listenable: ZmoFallbackNoticeDismissal.instance,
+            builder: (BuildContext context, Widget? _) {
+              if (!ZmoFallbackNoticeDismissal.instance.shouldShow(modelPlanStatus)) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: EdgeInsets.only(bottom: tokens.homeGap),
+                child: ZmoModelFallbackNotice(
+                  key: const Key('home-model-fallback'),
+                  text: modelFallbackNotice!,
+                  planStatus: modelPlanStatus,
+                  onSwitch: onOpenModel,
+                  onRelogin: onRelogin,
+                  switchKey: const Key('home-model-switch'),
+                  reloginKey: const Key('home-model-relogin'),
+                  closeKey: const Key('home-model-fallback-close'),
+                ),
+              );
+            },
           ),
-          SizedBox(height: tokens.homeGap),
-        ],
         ZmoHeroComposer(
           key: const Key('home-hero'),
           controller: draft,

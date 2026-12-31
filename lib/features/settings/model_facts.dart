@@ -33,6 +33,17 @@ class AuthAccountFactsSource implements AccountFactsSource {
     return _facts(last ?? status);
   }
 
+  /// 触发一次权益重查（原生后台网络查询，结果经 states 事件回流）。
+  Future<void> refreshPlan() async {
+    final AuthBackend backend = _backend;
+    if (backend is! PlanRefreshBackend) return;
+    try {
+      await (backend as PlanRefreshBackend).refreshPlan();
+    } on Object {
+      // 原生不可用时忽略：下一次 refresh 仍会读取 status 事实。
+    }
+  }
+
   static AccountFacts _facts(AuthStatus status) => AccountFacts(
     signedIn: status.signedIn,
     label: status.accountLabel,
