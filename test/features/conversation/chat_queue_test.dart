@@ -361,4 +361,39 @@ void main() {
     expect(await result.repository.lastModel(), observation, reason: '排队自动发送不产生第二套模型裁决');
     controller.dispose();
   });
+
+  test('resendTurn 重发原消息不清空该会话草稿', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    await controller.sendText('原消息');
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedInterrupted')},
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    controller.setDraft('未发送草稿');
+
+    await controller.resendTurn();
+    expect(result.factory.transport.sent, <String>['原消息', '原消息']);
+    expect(controller.session.draft, '未发送草稿', reason: '重新发送原消息不得清空用户草稿');
+    expect(_userBlocks(controller), hasLength(1), reason: '重新发送仍只有 1 条用户气泡');
+    controller.dispose();
+  });
+
+  test('中断回填的排队草稿在 resendTurn 后仍保留', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    await controller.sendText('原消息');
+    await controller.sendText('排队消息');
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedInterrupted')},
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.session.draft, '排队消息');
+
+    await controller.resendTurn();
+    expect(result.factory.transport.sent, <String>['原消息', '原消息']);
+    expect(controller.session.draft, '排队消息', reason: '排队回填的草稿不得被重新发送清掉');
+    expect(controller.session.queuedTurn, isNull);
+    controller.dispose();
+  });
 }

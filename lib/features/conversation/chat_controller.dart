@@ -511,7 +511,9 @@ class ChatController extends ChangeNotifier {
       final List<ChatAttachment>? resolved = await _uploadAttachments(attachments);
       sending = false;
       if (resolved == null) {
-        if (session.draft.trim().isEmpty && text.isNotEmpty) session.draft = text;
+        if (addOptimistic && session.draft.trim().isEmpty && text.isNotEmpty) {
+          session.draft = text;
+        }
         _notify();
         return;
       }
@@ -560,7 +562,8 @@ class ChatController extends ChangeNotifier {
     if (session.title == '新会话' && text.isEmpty && uploaded.isNotEmpty) {
       session.title = uploaded.first.name;
     }
-    session.draft = '';
+    // 普通发送成功清空草稿；resendTurn 重发原消息，保留用户未发送草稿。
+    if (addOptimistic) session.draft = '';
     session.updatedAt = now;
     session.refreshPreview();
     // 发送即建立可恢复回合：冷启动（含 1s 内强杀）能识别为未完成而不是已完成。
@@ -602,7 +605,9 @@ class ChatController extends ChangeNotifier {
       session.runState = SessionRunState.failed;
       session.lastError = '发送失败：$failure';
       error = session.lastError;
-      if (session.draft.trim().isEmpty && text.isNotEmpty) session.draft = text;
+      if (addOptimistic && session.draft.trim().isEmpty && text.isNotEmpty) {
+        session.draft = text;
+      }
       _saveNow();
     }
     _notify();
