@@ -330,6 +330,39 @@ TurnModel sessionTurnModelFor(EffectiveModel model) {
   return const TurnModel();
 }
 
+/// 运行中排队的单条文本消息（队列深度 1，替换式；仅文本）。
+@immutable
+class QueuedTurn {
+  const QueuedTurn({required this.text, required this.createdAt});
+
+  final String text;
+
+  /// ISO8601 字符串，随会话 JSON 持久化。
+  final String createdAt;
+
+  Map<String, Object?> toMap() => <String, Object?>{
+    'text': text,
+    'createdAt': createdAt,
+  };
+
+  static QueuedTurn? fromMap(Map<Object?, Object?> map) {
+    final String text = '${map['text'] ?? ''}';
+    if (text.trim().isEmpty) return null;
+    final String createdAt = '${map['createdAt'] ?? ''}'.trim();
+    return QueuedTurn(
+      text: text,
+      createdAt: createdAt.isEmpty ? DateTime.now().toIso8601String() : createdAt,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is QueuedTurn && other.text == text && other.createdAt == createdAt;
+
+  @override
+  int get hashCode => Object.hash(text, createdAt);
+}
+
 /// 一条本地会话：标题、消息块、草稿、回合状态、未读与最后预览。
 class ChatSession {
   ChatSession({
@@ -347,6 +380,10 @@ class ChatSession {
     this.pendingApprovals = 0,
     this.turnModel = const TurnModel(),
     this.pendingInitialSend,
+    this.pinned = false,
+    this.archivedAt,
+    this.titleLocked = false,
+    this.queuedTurn,
   }) : blocks = blocks ?? <ChatBlock>[];
 
   final String id;
@@ -371,6 +408,14 @@ class ChatSession {
 
   /// 首条消息的发送意图（持久化）；只有从未发出的同一 attempt 才自动重发一次。
   TurnIntent? pendingInitialSend;
+
+  /// 会话管理字段（schema v4，可选，缺省即默认值）。
+  bool pinned;
+  String? archivedAt;
+  bool titleLocked;
+  QueuedTurn? queuedTurn;
+
+  bool get archived => archivedAt != null;
 
   /// 真实回合实际使用的 Provider/模型（来自 [turnModel]，只读视图）。
   String? get actualProviderId => turnModel.providerId;
@@ -402,6 +447,10 @@ class ChatSession {
     pendingApprovals: pendingApprovals,
     turnModel: turnModel,
     pendingInitialSend: pendingInitialSend,
+    pinned: pinned,
+    archivedAt: archivedAt,
+    titleLocked: titleLocked,
+    queuedTurn: queuedTurn,
   );
 
   /// 冷启动时进程已离开：running/pending 以及仍标流式/运行中的块统一回落
@@ -437,6 +486,15 @@ class ChatSession {
       runState = SessionRunState.interrupted;
       lastError ??= '上次运行中断，已保留内容';
     }
+    // 冷启动恢复的排队消息绝不自动发送：保守回填草稿，交给用户确认。
+    final QueuedTurn? queued = queuedTurn;
+    if (queued != null) {
+      final String pending = queued.text;
+      if (pending.trim().isNotEmpty) {
+        draft = draft.trim().isEmpty ? pending : '$pending\n$draft';
+      }
+      queuedTurn = null;
+    }
     pendingApprovals = 0;
   }
 
@@ -447,6 +505,9 @@ class ChatSession {
     preview: lastPreview.isEmpty ? null : lastPreview,
     state: pendingApprovals > 0 ? SessionRunState.pending : runState,
     unread: unread,
+    pinned: pinned,
+    archivedAt: archivedAt,
+    hasDraft: draft.trim().isNotEmpty,
   );
 
   String? get firstUserText {
@@ -484,6 +545,7 @@ class ChatSession {
   }
 
   void updateTitleFromFirstUser() {
+    if (titleLocked) return;
     final String? text = firstUserText;
     if (text == null || text.isEmpty) return;
     title = text.length > 24 ? text.substring(0, 24) : text;
@@ -504,6 +566,10 @@ class ChatSession {
     'pendingApprovals': pendingApprovals,
     if (turnModel.toMap().isNotEmpty) 'turnModel': turnModel.toMap(),
     if (pendingInitialSend != null) 'pendingInitialSend': pendingInitialSend!.toMap(),
+    if (pinned) 'pinned': true,
+    if (archivedAt != null) 'archivedAt': archivedAt,
+    if (titleLocked) 'titleLocked': true,
+    if (queuedTurn != null) 'queuedTurn': queuedTurn!.toMap(),
   };
 
   static ChatSession? fromMap(Map<Object?, Object?> map) {
@@ -554,6 +620,12 @@ class ChatSession {
       turnModel: turnModel,
       pendingInitialSend: rawIntent is Map
           ? TurnIntent.fromMap(Map<Object?, Object?>.from(rawIntent))
+          : null,
+      pinned: map['pinned'] == true,
+      archivedAt: _optionalText(map['archivedAt']),
+      titleLocked: map['titleLocked'] == true,
+      queuedTurn: map['queuedTurn'] is Map
+          ? QueuedTurn.fromMap(Map<Object?, Object?>.from(map['queuedTurn']! as Map))
           : null,
     );
     session.normalizeAfterLoad();
@@ -633,4 +705,10 @@ DateTime? _snapshotDate(Object? value) {
   if (value is num) return DateTime.fromMillisecondsSinceEpoch(value.toInt());
   if (value is String && value.trim().isNotEmpty) return DateTime.tryParse(value);
   return null;
+}
+
+String? _optionalText(Object? value) {
+  if (value is! String) return null;
+  final String text = value.trim();
+  return text.isEmpty ? null : text;
 }

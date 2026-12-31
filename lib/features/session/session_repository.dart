@@ -70,11 +70,12 @@ class EmptySessionRepository implements SessionRepository {
 /// v2 起会话模型字段收敛为 `turnModel`，全局模型单独存 `modelObservation`；
 /// v1 快照做幂等迁移：缺字段的记录标记 needsRefresh，由当前账号/registry 重新裁决。
 /// v3 只新增可选字段（用户块附件元数据、回合 diff），旧记录按无附件/无 diff 读取，
-/// 首次落盘即写成 v3；不做破坏性改写。
+/// 首次落盘即写成 v3；v4 再新增可选管理字段（pinned/archivedAt/titleLocked/queuedTurn），
+/// v3→v4 只补默认值、幂等写回一次，不改写模型观测/消息块/草稿。不做破坏性改写。
 class LocalSessionRepository implements SessionRepository {
   LocalSessionRepository({SessionStore? store}) : _store = store ?? const ChannelSessionStore();
 
-  static const int _schemaVersion = 3;
+  static const int _schemaVersion = 4;
 
   final SessionStore _store;
   final List<ChatSession> _sessions = <ChatSession>[];
@@ -185,12 +186,15 @@ class LocalSessionRepository implements SessionRepository {
             if (item is! Map) continue;
             final ChatSession? session = ChatSession.fromMap(Map<Object?, Object?>.from(item));
             if (session == null) continue;
-            if (version < _schemaVersion) {
+            if (version < 2) {
               // v1 会话的模型字段（含平铺 actualProviderId/actualModelId）一律不可信：
               // 有 model 也要标 needsRefresh，由当前账号/registry 重新裁决。
               session.turnModel = session.turnModel.toMap().isEmpty
                   ? TurnModel.unknown
                   : session.turnModel.copyWith(needsRefresh: true);
+              migrated = true;
+            } else if (version < _schemaVersion) {
+              // v2/v3 → v4：只补管理字段默认值，不动 turnModel/观测/消息块/草稿。
               migrated = true;
             }
             _sessions.add(session);
@@ -225,7 +229,7 @@ class LocalSessionRepository implements SessionRepository {
       _loaded = true;
     }
     if (migrated) {
-      // 幂等：迁移后写成 v3，再次打开看到 version=3 就不再改写。
+      // 幂等：迁移后写成 v4，再次打开看到 version=4 就不再改写。
       await _persist();
     }
   }

@@ -12,6 +12,10 @@ class SessionSummary {
     this.preview,
     this.state = SessionRunState.idle,
     this.unread = false,
+    this.pinned = false,
+    this.archivedAt,
+    this.hasDraft = false,
+    this.matchSnippet,
   });
 
   final String id;
@@ -25,6 +29,33 @@ class SessionSummary {
 
   /// 未读点：B1 打开会话即清除；后续后台回合可复用。
   final bool unread;
+
+  /// 置顶优先于 updatedAt 排序；置顶不改 updatedAt。
+  final bool pinned;
+
+  /// 归档时间（ISO8601）；非空即已归档。
+  final String? archivedAt;
+
+  bool get archived => archivedAt != null;
+
+  /// 有非空草稿时列表显示「草稿」徽标。
+  final bool hasDraft;
+
+  /// 搜索命中片段（≤ 80 字符）；仅搜索结果使用。
+  final String? matchSnippet;
+
+  SessionSummary withSnippet(String? snippet) => SessionSummary(
+    id: id,
+    title: title,
+    updatedAt: updatedAt,
+    preview: preview,
+    state: state,
+    unread: unread,
+    pinned: pinned,
+    archivedAt: archivedAt,
+    hasDraft: hasDraft,
+    matchSnippet: snippet,
+  );
 }
 
 enum SessionRunState {
