@@ -11,15 +11,33 @@ import 'session_summary.dart';
 ///
 /// 全局「当前生效模型」只由 [saveModelObservation] 单写者维护：保存/打开会话不再顺带改它。
 abstract interface class SessionRepository implements ModelObservationSource {
-  Future<List<SessionSummary>> recent({int limit = 3});
+  Future<List<SessionSummary>> recent({int limit = 3, bool includeArchived = false});
 
-  Future<List<ChatSession>> list();
+  Future<List<ChatSession>> list({bool includeArchived = false});
 
   Future<ChatSession?> load(String id);
 
   Future<void> save(ChatSession session);
 
   Future<void> delete(String id);
+
+  /// 重命名：trim 后为空拒绝；超过 40 字截断；置 titleLocked；不改 updatedAt/unread。
+  Future<bool> rename(String id, String title);
+
+  /// 置顶：不改 updatedAt；归档会话不能置顶。
+  Future<void> setPinned(String id, bool pinned);
+
+  /// 软归档：不改 updatedAt/unread，归档时取消置顶。
+  Future<void> archive(String id);
+
+  Future<void> unarchive(String id);
+
+  /// 搜索标题 + 预览 + user/assistant 正文；默认不含归档；不落盘不写日志。
+  Future<List<SessionSummary>> search(
+    String query, {
+    bool includeArchived = false,
+    int limit = 50,
+  });
 
   ChatSession create();
 
@@ -38,10 +56,11 @@ class EmptySessionRepository implements SessionRepository {
   const EmptySessionRepository();
 
   @override
-  Future<List<SessionSummary>> recent({int limit = 3}) async => const <SessionSummary>[];
+  Future<List<SessionSummary>> recent({int limit = 3, bool includeArchived = false}) async =>
+      const <SessionSummary>[];
 
   @override
-  Future<List<ChatSession>> list() async => const <ChatSession>[];
+  Future<List<ChatSession>> list({bool includeArchived = false}) async => const <ChatSession>[];
 
   @override
   Future<ChatSession?> load(String id) async => null;
@@ -51,6 +70,25 @@ class EmptySessionRepository implements SessionRepository {
 
   @override
   Future<void> delete(String id) async {}
+
+  @override
+  Future<bool> rename(String id, String title) async => false;
+
+  @override
+  Future<void> setPinned(String id, bool pinned) async {}
+
+  @override
+  Future<void> archive(String id) async {}
+
+  @override
+  Future<void> unarchive(String id) async {}
+
+  @override
+  Future<List<SessionSummary>> search(
+    String query, {
+    bool includeArchived = false,
+    int limit = 50,
+  }) async => const <SessionSummary>[];
 
   @override
   Future<ModelObservation?> lastModel() async => null;
@@ -114,20 +152,24 @@ class LocalSessionRepository implements SessionRepository {
   }
 
   @override
-  Future<List<SessionSummary>> recent({int limit = 3}) async {
+  Future<List<SessionSummary>> recent({int limit = 3, bool includeArchived = false}) async {
     await _ensureLoaded();
     _sort();
     return _sessions
+        .where((ChatSession session) => includeArchived || !session.archived)
         .take(limit)
         .map((ChatSession session) => session.toSummary())
         .toList(growable: false);
   }
 
   @override
-  Future<List<ChatSession>> list() async {
+  Future<List<ChatSession>> list({bool includeArchived = false}) async {
     await _ensureLoaded();
     _sort();
-    return _sessions.map((ChatSession session) => session.copy()).toList(growable: false);
+    return _sessions
+        .where((ChatSession session) => includeArchived || !session.archived)
+        .map((ChatSession session) => session.copy())
+        .toList(growable: false);
   }
 
   @override
@@ -161,6 +203,112 @@ class LocalSessionRepository implements SessionRepository {
     await _ensureLoaded();
     _sessions.removeWhere((ChatSession session) => session.id == id);
     await _persist();
+  }
+
+  @override
+  Future<bool> rename(String id, String title) async {
+    await _ensureLoaded();
+    final String trimmed = title.trim();
+    if (trimmed.isEmpty) return false;
+    final String clipped = trimmed.runes.length > 40
+        ? String.fromCharCodes(trimmed.runes.take(40))
+        : trimmed;
+    final int index = _sessions.indexWhere((ChatSession session) => session.id == id);
+    if (index < 0) return false;
+    _sessions[index]
+      ..title = clipped
+      ..titleLocked = true;
+    await _persist();
+    return true;
+  }
+
+  @override
+  Future<void> setPinned(String id, bool pinned) async {
+    await _ensureLoaded();
+    final int index = _sessions.indexWhere((ChatSession session) => session.id == id);
+    if (index < 0) return;
+    final ChatSession session = _sessions[index];
+    // 归档会话不能置顶；状态未变不落盘。
+    if (pinned && session.archived) return;
+    if (session.pinned == pinned) return;
+    session.pinned = pinned;
+    await _persist();
+  }
+
+  @override
+  Future<void> archive(String id) async {
+    await _ensureLoaded();
+    final int index = _sessions.indexWhere((ChatSession session) => session.id == id);
+    if (index < 0) return;
+    final ChatSession session = _sessions[index];
+    if (session.archived) return;
+    session
+      ..archivedAt = DateTime.now().toIso8601String()
+      ..pinned = false;
+    await _persist();
+  }
+
+  @override
+  Future<void> unarchive(String id) async {
+    await _ensureLoaded();
+    final int index = _sessions.indexWhere((ChatSession session) => session.id == id);
+    if (index < 0) return;
+    final ChatSession session = _sessions[index];
+    if (!session.archived) return;
+    session.archivedAt = null;
+    await _persist();
+  }
+
+  @override
+  Future<List<SessionSummary>> search(
+    String query, {
+    bool includeArchived = false,
+    int limit = 50,
+  }) async {
+    await _ensureLoaded();
+    final String trimmed = query.trim();
+    if (trimmed.isEmpty || limit <= 0) return const <SessionSummary>[];
+    final String needle = trimmed.toLowerCase();
+    _sort();
+    final List<SessionSummary> results = <SessionSummary>[];
+    for (final ChatSession session in _sessions) {
+      if (!includeArchived && session.archived) continue;
+      final String? snippet = _searchSnippet(session, needle);
+      if (snippet == null) continue;
+      results.add(session.toSummary().withSnippet(snippet));
+      if (results.length >= limit) break;
+    }
+    return results;
+  }
+
+  /// 只搜标题、预览与 user/assistant 正文；tool/diff/reasoning 与草稿不参与。
+  static String? _searchSnippet(ChatSession session, String needle) {
+    final List<String> candidates = <String>[];
+    if (session.title.trim().isNotEmpty) candidates.add(session.title);
+    final List<String> messageTexts = <String>[];
+    for (final ChatBlock block in session.blocks) {
+      if (block.kind != ChatBlockKind.user && block.kind != ChatBlockKind.assistant) continue;
+      final String text = block.text;
+      if (text.trim().isEmpty) continue;
+      candidates.add(text);
+      messageTexts.add(text);
+    }
+    // 预览可能来自 tool/diff；只有能追溯到 user/assistant 正文时才纳入搜索。
+    final String preview = session.lastPreview.trim();
+    if (preview.isNotEmpty &&
+        messageTexts.any((String text) => text.contains(preview) || preview.contains(text))) {
+      candidates.add(preview);
+    }
+    for (final String text in candidates) {
+      final int index = text.toLowerCase().indexOf(needle);
+      if (index < 0) continue;
+      if (text.length <= 80) return text;
+      int start = index - 20;
+      if (start < 0) start = 0;
+      if (start + 80 > text.length) start = text.length - 80;
+      return text.substring(start, start + 80);
+    }
+    return null;
   }
 
   @override
@@ -282,7 +430,10 @@ class LocalSessionRepository implements SessionRepository {
       a.selectionSource == b.selectionSource;
 
   void _sort() {
-    _sessions.sort((ChatSession a, ChatSession b) => b.updatedAt.compareTo(a.updatedAt));
+    _sessions.sort((ChatSession a, ChatSession b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
   }
 }
 

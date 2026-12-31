@@ -116,7 +116,11 @@ class FakeSessionRepository implements SessionRepository {
       StreamController<ModelObservation?>.broadcast();
 
   @override
-  Future<List<SessionSummary>> recent({int limit = 3}) async => items.take(limit).toList();
+  Future<List<SessionSummary>> recent({int limit = 3, bool includeArchived = false}) async =>
+      items
+          .where((SessionSummary item) => includeArchived || !item.archived)
+          .take(limit)
+          .toList();
 
   @override
   Future<ModelObservation?> lastModel() async => lastModelValue;
@@ -132,7 +136,9 @@ class FakeSessionRepository implements SessionRepository {
   }
 
   @override
-  Future<List<ChatSession>> list() async => sessions;
+  Future<List<ChatSession>> list({bool includeArchived = false}) async => includeArchived
+      ? sessions
+      : sessions.where((ChatSession item) => !item.archived).toList();
 
   @override
   Future<ChatSession?> load(String id) async {
@@ -154,6 +160,65 @@ class FakeSessionRepository implements SessionRepository {
 
   @override
   Future<void> delete(String id) async => sessions.removeWhere((ChatSession item) => item.id == id);
+
+  @override
+  Future<bool> rename(String id, String title) async {
+    final String trimmed = title.trim();
+    if (trimmed.isEmpty) return false;
+    for (final ChatSession item in sessions) {
+      if (item.id == id) {
+        item
+          ..title = trimmed
+          ..titleLocked = true;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @override
+  Future<void> setPinned(String id, bool pinned) async {
+    for (final ChatSession item in sessions) {
+      if (item.id == id) {
+        if (pinned && item.archived) return;
+        item.pinned = pinned;
+      }
+    }
+  }
+
+  @override
+  Future<void> archive(String id) async {
+    for (final ChatSession item in sessions) {
+      if (item.id == id && !item.archived) {
+        item
+          ..archivedAt = DateTime.now().toIso8601String()
+          ..pinned = false;
+      }
+    }
+  }
+
+  @override
+  Future<void> unarchive(String id) async {
+    for (final ChatSession item in sessions) {
+      if (item.id == id) item.archivedAt = null;
+    }
+  }
+
+  @override
+  Future<List<SessionSummary>> search(
+    String query, {
+    bool includeArchived = false,
+    int limit = 50,
+  }) async {
+    final String needle = query.trim().toLowerCase();
+    if (needle.isEmpty) return const <SessionSummary>[];
+    return sessions
+        .where((ChatSession item) => includeArchived || !item.archived)
+        .where((ChatSession item) => item.title.toLowerCase().contains(needle))
+        .take(limit)
+        .map((ChatSession item) => item.toSummary())
+        .toList();
+  }
 
   @override
   ChatSession create() {
