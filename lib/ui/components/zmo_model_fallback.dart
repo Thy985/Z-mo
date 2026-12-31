@@ -34,7 +34,7 @@ class ZmoFallbackNoticeDismissal extends ChangeNotifier {
     notifyListeners();
   }
 
-  @visibleForTesting
+  /// 冷启动 / Activity 重建时调用：清空进程内关闭记忆。
   void reset() {
     if (_dismissedStatus == null) return;
     _dismissedStatus = null;

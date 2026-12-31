@@ -545,6 +545,115 @@ void main() {
     expect(noticeText.didExceedMaxLines, isFalse, reason: '提示文案不得被省略号截断');
   });
 
+  for (final double scale in <double>[1.0, 1.3]) {
+    testWidgets('360x640 宽 ${scale}x：账号提示条（说明行/关闭键/两入口）首屏可见无溢出', (WidgetTester tester) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        auth,
+        (MethodCall call) async => <String, Object?>{
+          'state': 'idle',
+          'signedIn': true,
+          'accountLabel': '星辰远征客',
+          'defaultModelId': 'GLM-5.4',
+          'providerId': 'account:zai-start-plan',
+          'accountActive': true,
+          'planStatus': 'unknown',
+        },
+      );
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        byok,
+        (MethodCall call) async => <String, Object?>{
+          'configured': true,
+          'hasKey': true,
+          'providerId': 'byok-developer-amd-com-cn',
+          'defaultModelId': 'Hy4.1-flash',
+          'modelIds': <String>['Hy4.1-flash'],
+        },
+      );
+      await pumpHome(
+        tester,
+        engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+        appearance: AppearanceSettings(fontScale: scale),
+        size: const Size(360, 640),
+        lastModel: const ModelObservation(
+          providerId: 'byok-developer-amd-com-cn',
+          modelId: 'Hy4.1-flash',
+          requestedProviderId: 'account:zai-start-plan',
+          requestedModelId: 'GLM-5.4',
+          registryFallback: true,
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+      expect(find.text('未连接到账号服务，状态待确认；联网后自动重查'), findsOneWidget);
+      final Finder close = find.byKey(const Key('home-model-fallback-close'));
+      expect(close, findsOneWidget);
+      expect(tester.getSize(close).width, greaterThanOrEqualTo(44));
+      expect(tester.getSize(close).height, greaterThanOrEqualTo(44));
+      expect(find.text('切换模型'), findsOneWidget);
+      expect(find.text('重新登录'), findsOneWidget);
+      expect(find.byKey(const Key('home-model-switch')), findsOneWidget);
+      expect(find.byKey(const Key('home-model-relogin')), findsOneWidget);
+      final Rect notice = tester.getRect(find.byKey(const Key('home-model-fallback')));
+      final Rect hero = tester.getRect(find.byKey(const Key('home-hero')));
+      expect(notice.top, greaterThanOrEqualTo(0));
+      expect(notice.bottom, lessThanOrEqualTo(640));
+      expect(notice.bottom, lessThanOrEqualTo(hero.top));
+      expect(notice.width, lessThanOrEqualTo(360));
+      // 360dp 下关闭键尺寸与提示条高度不挤出首屏。
+      expect(hero.bottom, lessThanOrEqualTo(640));
+    });
+  }
+
+  testWidgets('360x640 宽 1.3x：no_plan 提示条可见且无 unknown 说明行', (WidgetTester tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      (MethodCall call) async => <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+        'planStatus': 'no_plan',
+      },
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      byok,
+      (MethodCall call) async => <String, Object?>{
+        'configured': true,
+        'hasKey': true,
+        'providerId': 'byok-developer-amd-com-cn',
+        'defaultModelId': 'Hy4.1-flash',
+        'modelIds': <String>['Hy4.1-flash'],
+      },
+    );
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+      appearance: const AppearanceSettings(fontScale: 1.3),
+      size: const Size(360, 640),
+      lastModel: const ModelObservation(
+        providerId: 'byok-developer-amd-com-cn',
+        modelId: 'Hy4.1-flash',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+        registryFallback: true,
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    expect(find.text('账号无可用套餐，已使用自定义模型 · Hy4.1-flash'), findsOneWidget);
+    expect(find.text('未连接到账号服务，状态待确认；联网后自动重查'), findsNothing);
+    expect(find.byKey(const Key('home-model-fallback-close')), findsOneWidget);
+    expect(find.text('切换模型'), findsOneWidget);
+    expect(find.text('重新登录'), findsOneWidget);
+    final Rect notice = tester.getRect(find.byKey(const Key('home-model-fallback')));
+    final Rect hero = tester.getRect(find.byKey(const Key('home-hero')));
+    expect(notice.bottom, lessThanOrEqualTo(hero.top));
+    expect(hero.bottom, lessThanOrEqualTo(640));
+  });
+
   testWidgets('360/390/430/1280 明暗与 1.3 字号均无溢出', (WidgetTester tester) async {
     for (final double width in <double>[360, 390, 430, 1280]) {
       for (final ThemeMode mode in <ThemeMode>[ThemeMode.light, ThemeMode.dark]) {

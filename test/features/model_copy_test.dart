@@ -441,18 +441,88 @@ void main() {
   });
 
   testWidgets('unknown 关闭后仍为 unknown 不反复弹；变化为 no_plan 后重新显示', (WidgetTester tester) async {
-    await pumpHome(tester, account: accountWith('unknown'), lastModel: observedByok);
+    String planStatus = 'unknown';
+    Future<Map<String, Object?>> authHandler(MethodCall call) async {
+      return <String, Object?>{
+        'state': 'idle',
+        'signedIn': true,
+        'accountLabel': '星辰远征客',
+        'defaultModelId': 'GLM-5.4',
+        'providerId': 'account:zai-start-plan',
+        'accountActive': true,
+        'planStatus': planStatus,
+      };
+    }
+
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      auth,
+      authHandler,
+    );
+    final FakeSessionRepository sessions = FakeSessionRepository();
+    sessions.lastModelValue = observedByok;
+    await tester.pumpWidget(
+      ZCodeApp(
+        key: UniqueKey(),
+        engineBridge: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+        deviceCheckChannel: FakeDeviceChannel(factsValue: deviceFacts()),
+        workspaceClient: FakeWorkspaceClient('/tmp/zmo-app'),
+        sessionRepository: sessions,
+        initialLastModel: observedByok,
+        appearanceController: AppearanceController(
+          initialSettings: AppearanceSettings.defaults,
+          lowEndProbe: () async => false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
     await tester.tap(find.byKey(const Key('home-model-fallback-close')));
     await tester.pump();
     expect(find.byKey(const Key('home-model-fallback')), findsNothing);
 
-    // 仍是 unknown：保持关闭。
-    await pumpHome(tester, account: accountWith('unknown'), lastModel: observedByok);
+    // 同一 App 会话内重查仍为 unknown：保持关闭，不反复弹。
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+      'zmo/auth',
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('authEvent', <String, Object?>{
+          'event': 'state',
+          'state': 'idle',
+          'signedIn': true,
+          'accountLabel': '星辰远征客',
+          'defaultModelId': 'GLM-5.4',
+          'providerId': 'account:zai-start-plan',
+          'accountActive': true,
+          'planStatus': 'unknown',
+          'flowId': 0,
+        }),
+      ),
+      (ByteData? _) {},
+    );
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('home-model-fallback')), findsNothing);
 
     // 状态变为 no_plan：重新显示。
-    await pumpHome(tester, account: accountWith('no_plan'), lastModel: observedByok);
+    planStatus = 'no_plan';
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+      'zmo/auth',
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('authEvent', <String, Object?>{
+          'event': 'state',
+          'state': 'idle',
+          'signedIn': true,
+          'accountLabel': '星辰远征客',
+          'defaultModelId': 'GLM-5.4',
+          'providerId': 'account:zai-start-plan',
+          'accountActive': true,
+          'planStatus': 'no_plan',
+          'flowId': 0,
+        }),
+      ),
+      (ByteData? _) {},
+    );
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    expect(find.text('账号无可用套餐，已使用自定义模型 · Hy4.1-flash'), findsOneWidget);
   });
 
   testWidgets('前台触发 refreshPlan，权益事件回流后首页提示条更新', (WidgetTester tester) async {
@@ -604,5 +674,18 @@ void main() {
     await tester.tap(find.byKey(const Key('model-fallback-close')));
     await tester.pump();
     expect(find.byKey(const Key('model-fallback')), findsNothing);
+  });
+
+  testWidgets('关闭后冷启动（新 App 实例）按当前 planStatus 重新显示提示条', (WidgetTester tester) async {
+    await pumpHome(tester, account: accountWith('no_plan'), lastModel: observedByok);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-model-fallback-close')));
+    await tester.pump();
+    expect(find.byKey(const Key('home-model-fallback')), findsNothing);
+
+    // 冷启动：新 App 实例初始化时必须清空进程内关闭记忆，按当前状态重新显示。
+    await pumpHome(tester, account: accountWith('no_plan'), lastModel: observedByok);
+    expect(find.byKey(const Key('home-model-fallback')), findsOneWidget);
+    expect(find.text('账号无可用套餐，已使用自定义模型 · Hy4.1-flash'), findsOneWidget);
   });
 }

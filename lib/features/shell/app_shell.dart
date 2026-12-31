@@ -22,6 +22,7 @@ import '../settings/byok_channel.dart';
 import '../settings/model_facts.dart';
 import '../settings/model_settings_page.dart';
 import '../settings/settings_page.dart';
+import '../../ui/components/zmo_model_fallback.dart';
 import 'zmo_engine_sheet.dart';
 import 'zmo_session_drawer.dart';
 import 'zmo_top_bar.dart';
@@ -90,6 +91,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // 冷启动 / Activity 重建：清空进程内的提示条关闭记忆，按当前 planStatus 重新显示。
+    ZmoFallbackNoticeDismissal.instance.reset();
     // 全局模型只有一个来源：账号事实、engine 状态与持久化观测都汇到 store.refresh()。
     _models.addListener(_onModelChanged);
     _models.start();
