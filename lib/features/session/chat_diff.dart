@@ -149,3 +149,52 @@ String _normalizeLine(String raw) {
   if (first == '+' || first == '-' || first == ' ' || first == '\\') return raw;
   return ' $raw';
 }
+
+/// 回退 diff 来源：官方 `conversationFileChangesV4` 不可用或 `fileChanges` 缺失时，
+/// 从本回合工具行（edit / write / patch）结果文本生成统一 diff；无改动返回 null（不生成空卡）。
+ChatDiff? diffFromToolResults(
+  List<Map<String, String>> results, {
+  int maxLines = kMaxStoredDiffLines,
+}) {
+  if (results.isEmpty) return null;
+  final List<ChatDiffFile> files = <ChatDiffFile>[];
+  int remaining = maxLines;
+  bool truncated = false;
+  for (final Map<String, String> result in results) {
+    final String path = (result['path'] ?? '').trim();
+    if (path.isEmpty) continue;
+    final String text = (result['text'] ?? '').trim();
+    if (text.isEmpty) continue;
+    final List<String> rawLines = text.split('\n');
+    final bool hasStructure = rawLines.any((String line) {
+      final String t = line.trimLeft();
+      return t.startsWith('@@') || t.startsWith('+') || t.startsWith('-');
+    });
+    if (!hasStructure) continue;
+    final List<String> lines = <String>[];
+    int additions = 0;
+    int deletions = 0;
+    for (final String rawLine in rawLines) {
+      if (remaining <= 0) {
+        truncated = true;
+        break;
+      }
+      final String trimmed = rawLine.trimLeft();
+      if (trimmed.startsWith('@@')) {
+        // hunk 头不带前缀；前导空格会破坏 diff 页对 @@ 行的着色。
+        lines.add(trimmed);
+      } else {
+        lines.add(_normalizeLine(rawLine));
+      }
+      if (trimmed.startsWith('+') && !trimmed.startsWith('+++')) {
+        additions += 1;
+      } else if (trimmed.startsWith('-') && !trimmed.startsWith('---')) {
+        deletions += 1;
+      }
+      remaining -= 1;
+    }
+    files.add(ChatDiffFile(path: path, additions: additions, deletions: deletions, lines: lines));
+  }
+  if (files.isEmpty) return null;
+  return ChatDiff(files: files, truncated: truncated);
+}

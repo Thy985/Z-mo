@@ -1400,6 +1400,58 @@ void main() {
     controller.dispose();
   });
 
+  test('fileChanges 缺失时从工具行回退生成 diff 卡（无改动不生成空卡）', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    // 引擎只回 edit 工具行与完成帧，没有 fileChanges 摘要：回退路径应从工具结果生成 diff。
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '把入口改成新的写法'), toolRow(1, 'edit')],
+      phase: 'running',
+    );
+    // 工具行 result 文本是统一 diff 结构（行式追加，不碰 input）。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'row.delta',
+        'rowId': 1,
+        'path': 'result',
+        'append': '@@ -1,2 +1,3 @@\n context\n-old\n+new',
+      },
+      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedSuccess')},
+    ]);
+    await controller.flushSaves();
+
+    final List<ChatBlock> diffBlocks = controller.session.blocks
+        .where((ChatBlock block) => block.kind == ChatBlockKind.diff)
+        .toList(growable: false);
+    expect(diffBlocks, hasLength(1), reason: '无 fileChanges 时回退生成一张 diff 卡');
+    expect(diffBlocks.single.diff!.files.single.path, 'src/main.ts');
+    expect(diffBlocks.single.diff!.files.single.lines, contains('+new'));
+    expect(diffBlocks.single.diff!.files.single.lines, contains('-old'));
+    expect(diffBlocks.single.diff!.truncated, isFalse);
+    controller.dispose();
+  });
+
+  test('工具行非 diff 结构时不生成空 diff 卡', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '解释一下登录流程'), toolRow(1, 'bash')],
+      phase: 'running',
+    );
+    // 普通命令输出，没有 diff 结构；完成帧不带 fileChanges。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.delta', 'rowId': 1, 'path': 'result', 'append': 'OK, done'},
+      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedSuccess')},
+    ]);
+    await controller.flushSaves();
+
+    final List<ChatBlock> diffBlocks = controller.session.blocks
+        .where((ChatBlock block) => block.kind == ChatBlockKind.diff)
+        .toList(growable: false);
+    expect(diffBlocks, isEmpty, reason: '无 diff 结构的工具结果不冒充改动卡');
+    controller.dispose();
+  });
+
   test('引擎重启并重连成功后清掉「引擎已停止」残留提示', () async {
     final result = await _pumpController();
     final ChatController controller = result.controller;

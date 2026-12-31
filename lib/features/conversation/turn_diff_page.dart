@@ -88,6 +88,7 @@ class _TurnDiffPageState extends State<TurnDiffPage> {
                   width: double.infinity,
                   child: OutlinedButton(
                     key: const Key('diff-expand'),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(44, 44)),
                     onPressed: () => setState(() => _expanded = !_expanded),
                     child: Text(_expanded ? '收起' : '展开全部（${rows.length} 行）'),
                   ),

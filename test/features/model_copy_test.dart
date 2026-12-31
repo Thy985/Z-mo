@@ -80,9 +80,7 @@ void main() {
   });
 
   Future<EffectiveModelStore> newStore() async {
-    final LocalSessionRepository repository = LocalSessionRepository(
-      store: MemorySessionStore(),
-    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
     await repository.saveModelObservation(observedByok);
     final EffectiveModelStore store = EffectiveModelStore(
       observations: repository,
@@ -251,13 +249,8 @@ void main() {
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
       title: '会话',
-      turnModel: const TurnModel(
-        providerId: 'byok-developer-amd-com-cn',
-        modelId: 'Hy4.1-flash',
-      ),
-      blocks: <ChatBlock>[
-        ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '你好'),
-      ],
+      turnModel: const TurnModel(providerId: 'byok-developer-amd-com-cn', modelId: 'Hy4.1-flash'),
+      blocks: <ChatBlock>[ChatBlock(id: 'u', kind: ChatBlockKind.user, text: '你好')],
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -322,7 +315,12 @@ void main() {
     final String modelNotice = noticeText(tester, const Key('model-fallback'));
     expect(find.text('当前使用：BYOK · Hy4.1-flash'), findsOneWidget);
 
-    expect(<String>[homeNotice, chatNotice, settingsNotice, modelNotice], everyElement(expectedNotice));
+    expect(<String>[
+      homeNotice,
+      chatNotice,
+      settingsNotice,
+      modelNotice,
+    ], everyElement(expectedNotice));
     expect(<String>{homeNotice, chatNotice, settingsNotice, modelNotice}.length, 1);
   });
 
@@ -375,20 +373,14 @@ void main() {
   testWidgets('unknown 权益：提示账号状态待确认，不说无可用套餐', (WidgetTester tester) async {
     await pumpHome(tester, account: accountWith('unknown'), lastModel: observedByok);
 
-    expect(
-      noticeText(tester, const Key('home-model-fallback')),
-      '账号状态待确认，已使用 BYOK · Hy4.1-flash',
-    );
+    expect(noticeText(tester, const Key('home-model-fallback')), '账号状态待确认，已使用 BYOK · Hy4.1-flash');
     expect(find.textContaining('无可用套餐'), findsNothing);
   });
 
   testWidgets('no_plan 权益：提示账号无可用套餐', (WidgetTester tester) async {
     await pumpHome(tester, account: accountWith('no_plan'), lastModel: observedByok);
 
-    expect(
-      noticeText(tester, const Key('home-model-fallback')),
-      '账号无可用套餐，已使用 BYOK · Hy4.1-flash',
-    );
+    expect(noticeText(tester, const Key('home-model-fallback')), '账号无可用套餐，已使用 BYOK · Hy4.1-flash');
   });
 
   testWidgets('用户显式选择 BYOK：无套餐也不提示回退', (WidgetTester tester) async {

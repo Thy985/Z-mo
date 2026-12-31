@@ -1381,41 +1381,74 @@ class ChatController extends ChangeNotifier {
     });
   }
 
-  /// 官方 `conversationFileChangesV4` 按 turn header 行 + revision/logEpoch 读取改动。
-  ///
+  /// 优先官方 `conversationFileChangesV4`（RPC 授权读）；RPC 不可用或 `fileChanges` 缺失时，
+  /// 从本回合工具行 edit / write / patch 结果文本回退生成统一 diff，无改动不生成空卡。
   /// 失败只丢这张改动卡，不影响消息流与回合终态（改动是增强信息，不是主链路）。
   Future<void> _loadTurnDiff(String turnId, Map<String, Object?> row) async {
     if (_disposed) return;
-    final Object? fileChanges = row['fileChanges'];
-    if (fileChanges is! Map ||
-        (fileChanges['files'] is num && (fileChanges['files']! as num) <= 0)) {
-      return;
-    }
-    final int? rowId = row['rowId'] is num ? (row['rowId']! as num).toInt() : null;
-    final String? entityId = row['entityId'] is String ? (row['entityId']! as String).trim() : null;
-    if (rowId == null || entityId == null || entityId.isEmpty) return;
-    final ChatTransport? transport = _transport;
-    if (transport == null) return;
     final String id = 'diff-$turnId';
     if (session.blocks.any((ChatBlock block) => block.id == id)) return;
-    try {
-      final ChatDiff? diff = await transport.loadTurnDiff(rowId: rowId, entityId: entityId);
-      if (_disposed || diff == null || diff.isEmpty) return;
-      if (session.blocks.any((ChatBlock block) => block.id == id)) return;
-      session.blocks.add(
-        ChatBlock(
-          id: id,
-          kind: ChatBlockKind.diff,
-          turnId: turnId,
-          createdAt: DateTime.now(),
-          diff: diff,
-        ),
-      );
-      _notify();
-      unawaited(_saveNow());
-    } on Object {
-      // 引擎不支持/快照已换代：保留回合内容，不显示半份 diff。
+
+    final Object? fileChanges = row['fileChanges'];
+    final bool hasFileChanges =
+        fileChanges is Map && !(fileChanges['files'] is num && (fileChanges['files']! as num) <= 0);
+    final int? rowId = row['rowId'] is num ? (row['rowId']! as num).toInt() : null;
+    final String? entityId = row['entityId'] is String ? (row['entityId']! as String).trim() : null;
+    final ChatTransport? transport = _transport;
+
+    ChatDiff? diff;
+    if (hasFileChanges &&
+        rowId != null &&
+        entityId != null &&
+        entityId.isNotEmpty &&
+        transport != null) {
+      try {
+        diff = await transport.loadTurnDiff(rowId: rowId, entityId: entityId);
+      } on Object {
+        // 引擎不支持/快照已换代：保留回合内容，走工具行回退。
+      }
     }
+
+    if ((diff == null || diff.isEmpty) && !_disposed) {
+      final List<Map<String, String>> toolResults = _toolResultsForTurn(turnId);
+      if (toolResults.isNotEmpty) {
+        diff = diffFromToolResults(toolResults);
+      }
+    }
+
+    if (_disposed || diff == null || diff.isEmpty) return;
+    if (session.blocks.any((ChatBlock block) => block.id == id)) return;
+    session.blocks.add(
+      ChatBlock(
+        id: id,
+        kind: ChatBlockKind.diff,
+        turnId: turnId,
+        createdAt: DateTime.now(),
+        diff: diff,
+      ),
+    );
+    _notify();
+    unawaited(_saveNow());
+  }
+
+  /// 收集本回合文件改动工具行（edit / write / patch / replace / apply）的路径与结果文本，
+  /// 供 diff 回退使用；非文件改动工具不收集。
+  List<Map<String, String>> _toolResultsForTurn(String turnId) {
+    const List<String> fileKeywords = <String>['edit', 'write', 'patch', 'replace', 'apply'];
+    final List<Map<String, String>> results = <Map<String, String>>[];
+    for (final ChatBlock block in session.blocks) {
+      if (block.kind != ChatBlockKind.tool || block.turnId != turnId) continue;
+      final String title = (block.title ?? '').trim().toLowerCase();
+      if (!fileKeywords.any((String keyword) => title.contains(keyword))) continue;
+      final String path = (block.detail ?? '').trim();
+      final String text = block.text.trim();
+      if (path.isEmpty && text.isEmpty) continue;
+      results.add(<String, String>{
+        'path': path.isNotEmpty ? path : title,
+        'text': text.isNotEmpty ? text : path,
+      });
+    }
+    return results;
   }
 
   void _applyControl(Map<String, Object?> control) {

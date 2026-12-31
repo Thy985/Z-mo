@@ -30,5 +30,13 @@ class AttachmentPolicyTest {
         assertFalse(
             AttachmentPolicy.shouldPrune(TimeUnit.DAYS.toMillis(2), referenced = false, maxAgeDays = 7),
         )
+        assertFalse(AttachmentPolicy.shouldPrune(TimeUnit.DAYS.toMillis(7), referenced = false, maxAgeDays = 7))
+    }
+
+    @Test
+    fun `保留期与数量上限口径一致`() {
+        assertEquals(7, AttachmentPolicy.RETAIN_DAYS)
+        assertEquals(9, AttachmentPolicy.MAX_ATTACHMENTS)
+        assertEquals(20L * 1024 * 1024, AttachmentPolicy.MAX_BYTES)
     }
 }

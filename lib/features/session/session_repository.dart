@@ -225,7 +225,7 @@ class LocalSessionRepository implements SessionRepository {
       _loaded = true;
     }
     if (migrated) {
-      // 幂等：迁移后写成 v2，再次打开看到 version=2 就不再改写。
+      // 幂等：迁移后写成 v3，再次打开看到 version=3 就不再改写。
       await _persist();
     }
   }

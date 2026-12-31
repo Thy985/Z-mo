@@ -1153,7 +1153,10 @@ class _ChatPageState extends State<ChatPage> {
                 IconButton.filled(
                   key: const Key('chat-stop'),
                   onPressed: _controller.stopping ? null : _controller.stop,
-                  style: IconButton.styleFrom(backgroundColor: tokens.danger),
+                  style: IconButton.styleFrom(
+                    backgroundColor: tokens.danger,
+                    minimumSize: const Size(44, 44),
+                  ),
                   icon: Icon(
                     _controller.stopping ? Icons.hourglass_top : Icons.stop_rounded,
                     color: tokens.onAccent,
@@ -1269,40 +1272,43 @@ class _DisclosureState extends State<_Disclosure> {
           InkWell(
             borderRadius: BorderRadius.circular(tokens.radiusSm),
             onTap: () => setState(() => _open = !_open),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                children: <Widget>[
-                  Icon(
-                    widget.icon,
-                    size: 15,
-                    color: widget.danger ? tokens.danger : tokens.textTertiary,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    widget.title,
-                    style: ZmoType.label.copyWith(
-                      color: widget.danger ? tokens.danger : tokens.textSecondary,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      widget.icon,
+                      size: 15,
+                      color: widget.danger ? tokens.danger : tokens.textTertiary,
                     ),
-                  ),
-                  if (widget.subtitle.isNotEmpty) ...<Widget>[
                     const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        widget.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: ZmoType.micro.copyWith(color: tokens.textTertiary),
+                    Text(
+                      widget.title,
+                      style: ZmoType.label.copyWith(
+                        color: widget.danger ? tokens.danger : tokens.textSecondary,
                       ),
                     ),
-                  ] else
-                    const Spacer(),
-                  Icon(
-                    _open ? Icons.expand_less : Icons.expand_more,
-                    size: 16,
-                    color: tokens.textTertiary,
-                  ),
-                ],
+                    if (widget.subtitle.isNotEmpty) ...<Widget>[
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          widget.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ZmoType.micro.copyWith(color: tokens.textTertiary),
+                        ),
+                      ),
+                    ] else
+                      const Spacer(),
+                    Icon(
+                      _open ? Icons.expand_less : Icons.expand_more,
+                      size: 16,
+                      color: tokens.textTertiary,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1313,7 +1319,9 @@ class _DisclosureState extends State<_Disclosure> {
                 width: double.infinity,
                 child: Text(
                   widget.body.isEmpty ? '（无内容）' : widget.body,
-                  style: ZmoType.mono.copyWith(fontSize: 11, color: tokens.textSecondary),
+                  maxLines: 30,
+                  overflow: TextOverflow.ellipsis,
+                  style: ZmoType.mono.copyWith(fontSize: 12, color: tokens.textSecondary),
                 ),
               ),
             ),

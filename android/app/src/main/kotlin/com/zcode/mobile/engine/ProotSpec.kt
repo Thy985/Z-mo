@@ -1,7 +1,5 @@
 package com.zcode.mobile.engine
 
-import java.io.File
-
 /**
  * proot 启动环境的唯一构造处：引擎与账号登录必须完全一致。
  *
@@ -13,6 +11,13 @@ internal object ProotSpec {
     const val PROOT_LOADER_NAME = "libproot-loader.so"
     const val PROOT_LIBRARY_NAME = "libproot.so"
 
+    /**
+     * Android guest/宿主路径恒为 POSIX 绝对路径；纯字符串拼接避免 Windows 宿主
+     * 上 File.absolutePath 把 `/data/...` 改写成 `D:\data\...`，不改变 Android 行为。
+     */
+    private fun posixJoin(dir: String, name: String): String =
+        if (dir.endsWith('/')) "$dir$name" else "$dir/$name"
+
     /** proot 自身与 guest 共用的基础环境（宿主 key 集合固定）。 */
     fun baseEnv(
         nativeDir: String,
@@ -20,15 +25,15 @@ internal object ProotSpec {
         androidRoot: String,
         androidData: String,
     ): LinkedHashMap<String, String> {
-        val tmp = File(filesDir, "tmp").absolutePath
-        val link2Symlink = File(filesDir, "l2s").absolutePath
+        val tmp = posixJoin(filesDir, "tmp")
+        val link2Symlink = posixJoin(filesDir, "l2s")
         return linkedMapOf(
             "PATH" to "/system/bin:/system/xbin:/usr/local/bin:/usr/bin:/bin",
             "TMPDIR" to tmp,
             "ANDROID_ROOT" to androidRoot,
             "ANDROID_DATA" to androidData,
             "LD_LIBRARY_PATH" to nativeDir,
-            "PROOT_LOADER" to File(nativeDir, PROOT_LOADER_NAME).absolutePath,
+            "PROOT_LOADER" to posixJoin(nativeDir, PROOT_LOADER_NAME),
             "PROOT_TMP_DIR" to tmp,
             "PROOT_L2S_DIR" to link2Symlink,
             "PROOT_NO_SECCOMP" to "1",
@@ -43,7 +48,7 @@ internal object ProotSpec {
      * 无法执行，只能依赖该标志与系统回收应用进程组。双 fork 守护进程等极端场景仍是边界。
      */
     fun baseArgv(nativeDir: String, filesDir: String, rootfs: String): List<String> = listOf(
-        File(nativeDir, PROOT_LIBRARY_NAME).absolutePath,
+        posixJoin(nativeDir, PROOT_LIBRARY_NAME),
         "--kill-on-exit",
         "--link2symlink",
         "-0",

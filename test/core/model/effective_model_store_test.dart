@@ -378,9 +378,7 @@ void main() {
       ...signedIn(),
       'planStatus': planStatus,
     };
-    final LocalSessionRepository repository = LocalSessionRepository(
-      store: MemorySessionStore(),
-    );
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
     await repository.saveModelObservation(
       const ModelObservation(
         providerId: 'byok-developer-amd-com-cn',

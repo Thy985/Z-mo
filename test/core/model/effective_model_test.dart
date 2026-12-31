@@ -58,23 +58,11 @@ void main() {
       observation: _byokTurn,
     );
 
-    expect(
-      withPlan(AccountPlanStatus.noPlan).fallbackNotice,
-      '账号无可用套餐，已使用 BYOK · Hy4.1-flash',
-    );
-    expect(
-      withPlan(AccountPlanStatus.authFailed).fallbackNotice,
-      '账号鉴权失败，已使用 BYOK · Hy4.1-flash',
-    );
-    expect(
-      withPlan(AccountPlanStatus.unknown).fallbackNotice,
-      '账号状态待确认，已使用 BYOK · Hy4.1-flash',
-    );
+    expect(withPlan(AccountPlanStatus.noPlan).fallbackNotice, '账号无可用套餐，已使用 BYOK · Hy4.1-flash');
+    expect(withPlan(AccountPlanStatus.authFailed).fallbackNotice, '账号鉴权失败，已使用 BYOK · Hy4.1-flash');
+    expect(withPlan(AccountPlanStatus.unknown).fallbackNotice, '账号状态待确认，已使用 BYOK · Hy4.1-flash');
     // active 但这一轮实际仍落在 BYOK：只说明账号模型未生效，不说「无套餐」。
-    expect(
-      withPlan(AccountPlanStatus.active).fallbackNotice,
-      '账号模型未生效，已使用 BYOK · Hy4.1-flash',
-    );
+    expect(withPlan(AccountPlanStatus.active).fallbackNotice, '账号模型未生效，已使用 BYOK · Hy4.1-flash');
   });
 
   test('账号权益 active 且默认指向账号：冷启动无回合也显示账号模型，不误标 BYOK', () {
@@ -260,9 +248,7 @@ void main() {
   });
 
   test('账号凭据读取失败：明确报错，不用 BYOK 冒充账号模型', () {
-    const AccountFacts broken = AccountFacts(
-      readError: '凭据解析失败：IllegalArgumentException',
-    );
+    const AccountFacts broken = AccountFacts(readError: '凭据解析失败：IllegalArgumentException');
     final EffectiveModel model = resolveEffectiveModel(account: broken, registry: _byok);
 
     expect(model.chipLabel, '账号状态读取失败');
