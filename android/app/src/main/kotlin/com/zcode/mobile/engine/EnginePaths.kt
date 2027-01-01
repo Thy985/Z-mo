@@ -51,8 +51,11 @@ internal object EnginePaths {
      * 官方非项目会话共享这个目录，但首次创建时是空的，模型/工具（Read README.md）会直接报
      * "File does not exist"。这里只做最小初始化，不覆盖已有内容。
      */
-    fun ensureWorkspace(context: Context): File {
-        val dir = workspaceDir(context).apply { mkdirs() }
+    fun ensureWorkspace(context: Context): File = ensureWorkspaceAt(workspaceDir(context))
+
+    /** 默认工作区目录初始化（纯文件逻辑，便于单测）：只在缺失/空 README 时写入，不覆盖已有内容。 */
+    internal fun ensureWorkspaceAt(dir: File): File {
+        dir.mkdirs()
         val readme = File(dir, "README.md")
         if (!readme.isFile || readme.length() == 0L) {
             readme.writeText(
