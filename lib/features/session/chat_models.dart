@@ -495,17 +495,29 @@ class ChatSession {
     pendingApprovals = 0;
   }
 
-  SessionSummary toSummary() => SessionSummary(
-    id: id,
-    title: title,
-    updatedAt: updatedAt,
-    preview: lastPreview.isEmpty ? null : lastPreview,
-    state: pendingApprovals > 0 ? SessionRunState.pending : runState,
-    unread: unread,
-    pinned: pinned,
-    archivedAt: archivedAt,
-    hasDraft: draft.trim().isNotEmpty,
-  );
+  SessionSummary toSummary() {
+    SessionRunState summaryState = pendingApprovals > 0 ? SessionRunState.pending : runState;
+    if (summaryState == SessionRunState.interrupted || summaryState == SessionRunState.failed) {
+      for (int i = blocks.length - 1; i >= 0; i--) {
+        final ChatBlock block = blocks[i];
+        if (block.kind == ChatBlockKind.summary) {
+          if (block.status == ChatBlockStatus.complete) summaryState = SessionRunState.idle;
+          break;
+        }
+      }
+    }
+    return SessionSummary(
+      id: id,
+      title: title,
+      updatedAt: updatedAt,
+      preview: sanitizeSessionPreview(lastPreview),
+      state: summaryState,
+      unread: unread,
+      pinned: pinned,
+      archivedAt: archivedAt,
+      hasDraft: draft.trim().isNotEmpty,
+    );
+  }
 
   String? get firstUserText {
     for (final ChatBlock block in blocks) {
@@ -524,17 +536,13 @@ class ChatSession {
   }
 
   void refreshPreview() {
+    // 预览只取助手第一句人话（脱敏）；没有正文就只显示状态，不露命令/草稿。
     for (int i = blocks.length - 1; i >= 0; i--) {
       final ChatBlock block = blocks[i];
-      final String text = switch (block.kind) {
-        ChatBlockKind.user || ChatBlockKind.assistant => block.text.trim(),
-        ChatBlockKind.tool => '${block.title ?? '工具'} ${block.detail ?? ''}'.trim(),
-        ChatBlockKind.diff => '改动了 ${block.diff?.files.length ?? 0} 个文件',
-        ChatBlockKind.error => block.text.trim(),
-        _ => '',
-      };
-      if (text.isNotEmpty) {
-        lastPreview = text.length > 80 ? text.substring(0, 80) : text;
+      if (block.kind != ChatBlockKind.assistant) continue;
+      final String? text = sanitizeSessionPreview(block.text);
+      if (text != null && text.isNotEmpty) {
+        lastPreview = text;
         return;
       }
     }

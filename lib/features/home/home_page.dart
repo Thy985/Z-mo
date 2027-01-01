@@ -164,6 +164,7 @@ class HomePage extends StatelessWidget {
             ),
           ],
         ),
+        if (sessions.isNotEmpty) _HomeSessionFilter(sessions: sessions, onSessionTap: onSessionTap),
         if (sessions.isEmpty)
           ZmoStateView(
             key: const Key('home-empty'),
@@ -177,11 +178,7 @@ class HomePage extends StatelessWidget {
                   child: Text(example),
                 ),
             ],
-          )
-        else
-          for (final SessionSummary session in sessions.take(3)) ...<Widget>[
-            _RecentRow(session: session, onTap: () => onSessionTap(session)),
-          ],
+          ),
         SizedBox(height: tokens.homeGap),
         Row(
           children: <Widget>[
@@ -277,48 +274,69 @@ class _WorkbenchHeader extends StatelessWidget {
     final ZmoTokens tokens = ZmoTokens.of(context);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final bool compact = constraints.maxWidth < 356;
         final String space = availableBytes == null
             ? '空间未知'
-            : compact
-            ? formatSpaceBytes(availableBytes)
-            : '${formatSpaceBytes(availableBytes)} 可用';
+            : '设备剩余 ${formatSpaceBytes(availableBytes)}';
         return ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 38),
+          constraints: const BoxConstraints(minHeight: 44),
           child: Row(
             children: <Widget>[
-              Tooltip(
-                message: workspacePath ?? '尚未读取到工作区路径',
-                child: Semantics(
-                  button: onOpenWorkspaceSettings != null,
-                  label: '工作区：$workspaceName',
-                  child: InkWell(
-                    key: const Key('home-workspace-entry'),
-                    onTap: onOpenWorkspaceSettings,
-                    borderRadius: BorderRadius.circular(tokens.radiusXs),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 150, minHeight: 44),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Icon(Icons.folder_outlined, size: 14, color: tokens.textTertiary),
-                          const SizedBox(width: 5),
-                          Flexible(
-                            child: Text(
-                              workspaceName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+              Flexible(
+                child: Tooltip(
+                  message: workspacePath ?? '尚未读取到工作区路径',
+                  child: Semantics(
+                    button: onOpenWorkspaceSettings != null,
+                    label: '工作区 $workspaceName，点击更改',
+                    child: Material(
+                      color: tokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(tokens.radiusXs),
+                      child: InkWell(
+                        key: const Key('home-workspace-entry'),
+                        onTap: onOpenWorkspaceSettings,
+                        borderRadius: BorderRadius.circular(tokens.radiusXs),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 190, minHeight: 44),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(tokens.radiusXs),
+                              border: Border.all(color: tokens.line),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Icon(Icons.folder_outlined, size: 14, color: tokens.textTertiary),
+                                const SizedBox(width: 5),
+                                Flexible(
+                                  child: Text(
+                                    workspaceName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    softWrap: false,
+                                    style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(Icons.chevron_right, size: 14, color: tokens.textTertiary),
+                              ],
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-              const Spacer(),
-              Text(space, maxLines: 1, style: ZmoType.monoOf(11.5, color: tokens.textTertiary)),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  space,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  softWrap: false,
+                  style: ZmoType.monoOf(11.5, color: tokens.textTertiary),
+                ),
+              ),
             ],
           ),
         );
@@ -373,6 +391,85 @@ class _Banner extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _HomeSessionFilter extends StatefulWidget {
+  const _HomeSessionFilter({required this.sessions, required this.onSessionTap});
+
+  final List<SessionSummary> sessions;
+  final ValueChanged<SessionSummary> onSessionTap;
+
+  @override
+  State<_HomeSessionFilter> createState() => _HomeSessionFilterState();
+}
+
+class _HomeSessionFilterState extends State<_HomeSessionFilter> {
+  String _filter = 'all';
+
+  bool _matches(SessionSummary s) => switch (_filter) {
+    'running' => s.state == SessionRunState.running || s.state == SessionRunState.pending,
+    'failed' => s.state == SessionRunState.failed,
+    'draft' => s.hasDraft,
+    _ => true,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final ZmoTokens tokens = ZmoTokens.of(context);
+    final List<SessionSummary> filtered = widget.sessions
+        .where(_matches)
+        .take(3)
+        .toList(growable: false);
+    final List<(String, String)> options = <(String, String)>[
+      ('all', '全部'),
+      ('running', '进行中'),
+      ('failed', '失败'),
+      ('draft', '草稿'),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: <Widget>[
+            for (final (String id, String label) in options)
+              InkWell(
+                key: Key('home-filter-$id'),
+                borderRadius: BorderRadius.circular(tokens.radiusXs),
+                onTap: () => setState(() => _filter = id),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _filter == id ? tokens.accentSoft : tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(tokens.radiusXs),
+                  ),
+                  child: Text(
+                    label,
+                    style: ZmoType.caption.copyWith(
+                      color: _filter == id ? tokens.text : tokens.textSecondary,
+                      fontWeight: _filter == id ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        if (filtered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Text('没有匹配的会话', style: ZmoType.caption.copyWith(color: tokens.textTertiary)),
+          )
+        else
+          for (final SessionSummary session in filtered) ...<Widget>[
+            _RecentRow(session: session, onTap: () => widget.onSessionTap(session)),
+          ],
+      ],
     );
   }
 }

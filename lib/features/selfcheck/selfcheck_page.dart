@@ -5,7 +5,7 @@ import '../../core/theme/zmo_tokens.dart';
 
 import 'selfcheck_channel.dart';
 
-/// M0 真机门禁页：只负责触发原生自检并展示结果，门禁逻辑在 Android 侧。
+/// 设备兼容性检查页：只负责触发原生自检并展示结果，门禁逻辑在 Android 侧。
 class SelfCheckPage extends StatefulWidget {
   const SelfCheckPage({super.key, this.channel});
 
@@ -99,7 +99,7 @@ class _SelfCheckPageState extends State<SelfCheckPage> {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('M0 自检')),
+      appBar: AppBar(title: const Text('设备兼容性检查')),
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -144,7 +144,7 @@ class _SelfCheckPageState extends State<SelfCheckPage> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: _logs.isEmpty
-                    ? Center(child: Text('尚未运行。点击下方按钮执行 G1/G2。', style: theme.textTheme.bodySmall))
+                    ? Center(child: Text('尚未运行。点击下方按钮开始检查。', style: theme.textTheme.bodySmall))
                     : ListView.builder(
                         controller: _scroll,
                         itemCount: _logs.length,
@@ -177,7 +177,7 @@ class _SelfCheckPageState extends State<SelfCheckPage> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.play_arrow),
-                label: Text(_running ? '运行中…' : '开始自检（G1 + G2）'),
+                label: Text(_running ? '检查中…' : '开始检查'),
               ),
             ),
           ],
@@ -211,7 +211,7 @@ class _GateCard extends StatelessWidget {
           children: <Widget>[
             Row(
               children: <Widget>[
-                Text(id, style: theme.textTheme.titleSmall),
+                Text(id == 'G1' ? '文件权限' : '运行环境', style: theme.textTheme.titleSmall),
                 const Spacer(),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -225,9 +225,7 @@ class _GateCard extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              state.detail.isEmpty
-                  ? (id == 'G1' ? 'filesDir exec 拒绝' : 'PRoot + Node 22.16.0')
-                  : state.detail,
+              state.detail.isEmpty ? (id == 'G1' ? '检查应用私有目录可执行权限' : '检查内置运行环境') : state.detail,
               style: theme.textTheme.bodySmall,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,

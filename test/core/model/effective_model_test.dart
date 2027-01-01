@@ -135,7 +135,7 @@ void main() {
     expect(model.source, ModelSource.account);
     expect(model.chipLabel, '账号 · GLM-5.4');
     expect(model.fallbackNotice, isNull);
-    expect(model.configTitle, '模型配置：ZCode 账号生效');
+    expect(model.configTitle, '模型配置：Z-mo 账号生效');
     expect(model.defaultLine, '默认：GLM-5.4');
   });
 

@@ -24,7 +24,8 @@ import 'appearance/appearance_scope.dart';
 import 'auth_channel.dart';
 import 'byok_channel.dart';
 import 'model_settings_page.dart';
-import '../workspace/workspace_settings_page.dart';
+import '../workspace/workspace_client.dart';
+import '../workspace/workspace_page.dart';
 
 /// 设置：外观入口 + 账号、模型、设备与自检；会话统一走 B1 对话页。
 class SettingsPage extends StatefulWidget {
@@ -39,6 +40,8 @@ class SettingsPage extends StatefulWidget {
     this.workspaceClient,
     this.onWorkspaceChanged,
     this.canSwitchWorkspace,
+    this.switchGuardListenable,
+    this.onGoStop,
   });
 
   final EngineBridge? engineBridge;
@@ -56,6 +59,8 @@ class SettingsPage extends StatefulWidget {
 
   /// 活跃回合守卫：返回 false 时工作区设置页禁用切换。
   final bool Function()? canSwitchWorkspace;
+  final Listenable? switchGuardListenable;
+  final VoidCallback? onGoStop;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -118,11 +123,16 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _openWorkspaceSettings() async {
+    final bool testClient = _workspaceClient.runtimeType != EngineWorkspaceClient;
+    final EngineWorkspaceBrowser? browser = testClient ? null : EngineWorkspaceBrowser();
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) => WorkspaceSettingsPage(
+        builder: (BuildContext context) => WorkspacePage(
+          browser: browser,
           client: _workspaceClient,
           canSwitchWorkspace: widget.canSwitchWorkspace,
+          switchGuardListenable: widget.switchGuardListenable,
+          onGoStop: widget.onGoStop,
           onWorkspaceChanged: () async {
             await _loadWorkspace();
             await widget.onWorkspaceChanged?.call();
@@ -130,6 +140,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
     );
+    await browser?.close();
     unawaited(_loadWorkspace());
   }
 
@@ -213,7 +224,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Text('账号与模型', style: ZmoType.title.copyWith(color: tokens.text)),
+                      Text('当前账号', style: ZmoType.title.copyWith(color: tokens.text)),
                       const SizedBox(height: 2),
                       Text(
                         _effective.accountCardMessage,
@@ -288,7 +299,9 @@ class _SettingsPageState extends State<SettingsPage> {
               ZmoListRow(
                 key: const Key('settings-workspace'),
                 title: '工作区',
-                subtitle: _workspacePath ?? '未读取到工作区路径',
+                subtitle: _workspacePath == null
+                    ? '未读取到工作区路径'
+                    : WorkspacePage.shortPath(_workspacePath!),
                 subtitleMono: true,
                 value: _workspaceLabel,
                 icon: Icons.folder_outlined,
@@ -323,7 +336,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
               ZmoListRow(
-                title: 'M0 真机自检（G1/G2）',
+                title: '设备兼容性检查',
                 icon: Icons.health_and_safety_outlined,
                 chevron: true,
                 onTap: () => Navigator.of(context).push(

@@ -20,17 +20,17 @@ Future<void> _pumpCapsule(WidgetTester tester, EngineStatus status) async {
 }
 
 void main() {
-  testWidgets('running 无回合：只显示可发送，语义只有一条完整描述', (WidgetTester tester) async {
+  testWidgets('running 无回合：只显示运行中，语义只有一条完整描述', (WidgetTester tester) async {
     final SemanticsHandle handle = tester.ensureSemantics();
 
     await _pumpCapsule(tester, const EngineStatus(state: EngineState.ready));
 
-    expect(find.text('可发送'), findsOneWidget);
+    expect(find.text('运行中'), findsOneWidget);
     expect(find.textContaining('空闲'), findsNothing);
     final SemanticsData data = tester
-        .getSemantics(find.bySemanticsLabel('引擎运行中，可发送'))
+        .getSemantics(find.bySemanticsLabel('引擎运行中'))
         .getSemanticsData();
-    expect(data.label, '引擎运行中，可发送');
+    expect(data.label, '引擎运行中');
     expect(data.hint, '打开引擎详情');
     expect(data.hasAction(SemanticsAction.tap), isTrue);
     handle.dispose();

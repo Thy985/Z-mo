@@ -62,12 +62,27 @@ enum SessionRunState {
   idle('已完成'),
   running('执行中'),
   pending('待确认'),
-  interrupted('已中断'),
-  failed('上次执行失败');
+  interrupted('已停止，可继续'),
+  failed('已停止，可继续');
 
   const SessionRunState(this.label);
 
   final String label;
+}
+
+/// 预览脱敏：只保留助手人话，剥离工具 JSON、反引号与内部绝对路径。
+String? sanitizeSessionPreview(String raw) {
+  String text = raw.trim();
+  if (text.isEmpty) return null;
+  // 去掉工具行 JSON：Bash {…} / 单独 {…}
+  text = text.replaceAll(RegExp(r'\bBash\s*\{[^{}]*\}'), ' ');
+  text = text.replaceAll(RegExp(r'\{[^{}]*\}'), ' ');
+  text = text.replaceAll('`', '');
+  // 绝对路径替换为「该文件」，避免泄露内部目录
+  text = text.replaceAll(RegExp(r'(?:/data|/sdcard|~/)[^\s，。；、]*'), '该文件');
+  text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (text.isEmpty) return null;
+  return text.length > 80 ? text.substring(0, 80) : text;
 }
 
 /// 相对时间：只用于最近任务次行；超过 7 天显示日期。

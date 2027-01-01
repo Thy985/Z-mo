@@ -206,7 +206,7 @@ void main() {
       ],
     );
 
-    expect(find.textContaining('已中断'), findsOneWidget);
+    expect(find.textContaining('已停止，可继续'), findsOneWidget);
     expect(find.textContaining('已完成'), findsNothing);
   });
 
@@ -345,9 +345,9 @@ void main() {
     );
 
     expect(find.text('zmo-app'), findsOneWidget);
-    expect(find.text('4.0 GB 可用'), findsOneWidget);
+    expect(find.text('设备剩余 4.0 GB'), findsOneWidget);
     expect(find.text('描述要改的代码，或粘贴报错…'), findsOneWidget);
-    expect(find.text('可发送'), findsOneWidget);
+    expect(find.text('运行中'), findsOneWidget);
     expect(find.text('发送：立即发送'), findsNothing);
     expect(find.text('立即发送'), findsNothing);
     expect(tester.widget<InkWell>(find.byKey(const Key('home-send'))).onTap, isNull);
@@ -418,10 +418,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('引擎详情'), findsOneWidget);
-    expect(find.text('原因码：port_unavailable'), findsOneWidget);
-    expect(find.textContaining('上次回合已中断'), findsOneWidget);
-    expect(find.text('重新启动'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('engine-tech-details')));
+    await tester.pumpAndSettle();
+    expect(find.text('port_unavailable'), findsOneWidget);
     expect(find.text('2 次'), findsOneWidget);
+    expect(find.textContaining('刚才的回合被中断了'), findsOneWidget);
+    expect(find.text('重新启动'), findsOneWidget);
   });
 
   testWidgets('最近任务最多 3 条，全部入口显示真实总数', (WidgetTester tester) async {
@@ -741,5 +743,32 @@ void main() {
     final BuildContext context = tester.element(find.byType(ZmoWordmark));
     final ZmoTokens tokens = ZmoTokens.of(context);
     expect(tokens.style.name, 'paper');
+  });
+  testWidgets('首页筛选 chip：进行中/失败/草稿命中，模型 chip 热区 ≥44dp', (WidgetTester tester) async {
+    final DateTime now = DateTime.now();
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+      sessions: <SessionSummary>[
+        SessionSummary(id: 'r', title: '跑着的', updatedAt: now, state: SessionRunState.running),
+        SessionSummary(id: 'f', title: '失败的', updatedAt: now, state: SessionRunState.failed),
+        SessionSummary(id: 'd', title: '草稿的', updatedAt: now, hasDraft: true),
+      ],
+    );
+    expect(find.byKey(const Key('home-filter-all')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-filter-failed')));
+    await tester.pumpAndSettle();
+    expect(find.text('失败的'), findsOneWidget);
+    expect(find.text('跑着的'), findsNothing);
+    await tester.tap(find.byKey(const Key('home-filter-draft')));
+    await tester.pumpAndSettle();
+    expect(find.text('草稿的'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-filter-running')));
+    await tester.pumpAndSettle();
+    expect(find.text('跑着的'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('home-model-chip'))).height,
+      greaterThanOrEqualTo(44),
+    );
   });
 }

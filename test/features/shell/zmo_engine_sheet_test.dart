@@ -31,6 +31,8 @@ void main() {
       ),
     );
 
+    await tester.tap(find.byKey(const Key('engine-tech-details')));
+    await tester.pumpAndSettle();
     expect(find.text('上次端口'), findsOneWidget);
     expect(find.text('42355'), findsOneWidget);
     expect(find.text('端口'), findsNothing);
@@ -39,6 +41,8 @@ void main() {
   testWidgets('stopped 无历史端口：显示上次端口 —', (WidgetTester tester) async {
     await _pumpSheet(tester, const EngineStatus(state: EngineState.stopped, detail: '引擎已停止'));
 
+    await tester.tap(find.byKey(const Key('engine-tech-details')));
+    await tester.pumpAndSettle();
     expect(find.text('上次端口'), findsOneWidget);
     expect(find.text('—'), findsOneWidget);
     expect(find.text('端口'), findsNothing);
@@ -55,6 +59,8 @@ void main() {
       ),
     );
 
+    await tester.tap(find.byKey(const Key('engine-tech-details')));
+    await tester.pumpAndSettle();
     expect(find.text('端口'), findsOneWidget);
     expect(find.text('44429'), findsOneWidget);
     expect(find.text('上次端口'), findsNothing);

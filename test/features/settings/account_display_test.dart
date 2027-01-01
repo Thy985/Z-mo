@@ -56,7 +56,7 @@ void main() {
 
     expect(display.signedIn, isFalse);
     expect(display.readFailed, isFalse);
-    expect(display.cardMessage, '未登录（可登录 ZCode 账号，默认使用账号模型）');
+    expect(display.cardMessage, '未登录（可登录 Z-mo 账号，默认使用账号模型）');
     expect(display.homeSummary, isNull);
   });
 

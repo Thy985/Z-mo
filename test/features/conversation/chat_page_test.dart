@@ -175,7 +175,7 @@ void main() {
     expect(find.byKey(const Key('chat-jump-bottom')), findsNothing);
   });
 
-  testWidgets('中断保留的半截回合显示轻量「未完成」标记', (WidgetTester tester) async {
+  testWidgets('中断保留的半截回合摘要默认折叠为用时行', (WidgetTester tester) async {
     await _pumpChat(
       tester,
       blocks: <ChatBlock>[
@@ -204,11 +204,15 @@ void main() {
       ],
     );
 
-    expect(find.text('未完成 · 0 步 · 4.7s'), findsOneWidget);
+    expect(find.text('用时 4.7s'), findsOneWidget);
+    expect(find.textContaining('未完成'), findsNothing);
+    await tester.tap(find.byKey(const Key('summary-turn-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('0 步 · 4.7s'), findsOneWidget);
     expect(find.textContaining('半截回答'), findsOneWidget);
   });
 
-  testWidgets('正常完成的回合摘要不带「未完成」', (WidgetTester tester) async {
+  testWidgets('正常完成的回合摘要默认折叠为用时行', (WidgetTester tester) async {
     await _pumpChat(
       tester,
       blocks: <ChatBlock>[
@@ -229,8 +233,11 @@ void main() {
         ),
       ],
     );
-    expect(find.text('2 步 · 1.2s'), findsOneWidget);
+    expect(find.text('用时 1.2s'), findsOneWidget);
     expect(find.textContaining('未完成'), findsNothing);
+    await tester.tap(find.byKey(const Key('summary-turn-2')));
+    await tester.pumpAndSettle();
+    expect(find.text('2 步 · 1.2s'), findsOneWidget);
   });
 
   testWidgets('360 宽 1.3 字号：消息与输入区不溢出', (WidgetTester tester) async {
@@ -593,6 +600,56 @@ void main() {
     await tester.pump();
     expect(handed!.session.runState, SessionRunState.idle);
     handed!.dispose();
+  });
+
+  testWidgets('Markdown 不露反引号，代码块独立容器；工具行折叠摘要；模型 chip 热区 ≥44dp', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      onOpenModel: () {},
+      blocks: <ChatBlock>[
+        ChatBlock(
+          id: 'a1',
+          kind: ChatBlockKind.assistant,
+          text: '先看 **重点** 和 `ws_smoke_ping_1`：\n\n```dart\nfinal x = 1;\n```\n\n- 第一项',
+        ),
+        ChatBlock(
+          id: 't1',
+          kind: ChatBlockKind.tool,
+          title: 'Bash',
+          detail: '{"command":"ls -la /data/user/0/x"}',
+          status: ChatBlockStatus.success,
+        ),
+      ],
+    );
+    expect(find.textContaining('`'), findsNothing);
+    expect(find.byKey(const Key('markdown-code-block-0')), findsOneWidget);
+    expect(find.textContaining('final x = 1;'), findsOneWidget);
+    expect(find.textContaining('{"command"'), findsNothing);
+    expect(find.textContaining('列出工作区文件'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tool-t1')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('{"command"'), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('chat-model-chip'))).height,
+      greaterThanOrEqualTo(44),
+    );
+  });
+
+  testWidgets('已完成可重试状态文案为「已完成」+「再试一次」', (WidgetTester tester) async {
+    final result = await _pumpChat(tester);
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[
+        userRow(0, '跑测试'),
+        assistantRow(1, '完成', state: 'complete'),
+        turnHeaderRow('completedSuccess'),
+      ],
+      phase: 'completedSuccess',
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('chat-retry')), findsOneWidget);
+    expect(find.text('再试一次'), findsOneWidget);
+    expect(find.text('已完成'), findsOneWidget);
+    expect(find.textContaining('本回合已完成，可重试'), findsNothing);
   });
 }
 

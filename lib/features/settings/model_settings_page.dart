@@ -622,10 +622,6 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
             ),
             if (_models.isNotEmpty) ...<Widget>[
               const SizedBox(height: 4),
-              Text(
-                '点左侧圆点切换默认模型',
-                style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
-              ),
               for (final String model in _models)
                 ListTile(
                   dense: true,
@@ -691,6 +687,56 @@ class _ModelSettingsPageState extends State<ModelSettingsPage> with WidgetsBindi
   }
 }
 
+class _WhyAccountDisclosure extends StatefulWidget {
+  const _WhyAccountDisclosure({required this.effective});
+
+  final EffectiveModel effective;
+
+  @override
+  State<_WhyAccountDisclosure> createState() => _WhyAccountDisclosureState();
+}
+
+class _WhyAccountDisclosureState extends State<_WhyAccountDisclosure> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final EffectiveModel effective = widget.effective;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        InkWell(
+          key: const Key('model-why-account'),
+          onTap: () => setState(() => _open = !_open),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: <Widget>[
+                Text(
+                  '为什么没走账号套餐？',
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
+                ),
+                const Spacer(),
+                Icon(
+                  _open ? Icons.expand_less : Icons.expand_more,
+                  size: 16,
+                  color: theme.hintColor,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_open) ...<Widget>[
+          Text(effective.configTitle, style: theme.textTheme.bodySmall),
+          Text(effective.defaultLine, style: theme.textTheme.bodySmall),
+          Text(effective.currentLine, style: theme.textTheme.bodySmall),
+        ],
+      ],
+    );
+  }
+}
+
 /// 引擎状态的只读投影，避免页面直接依赖 EngineStatus 的空值。
 class EngineViewStatus {
   const EngineViewStatus({required this.label, required this.detail, this.busy = false});
@@ -747,7 +793,7 @@ class _AccountCard extends StatelessWidget {
             ? (snapshot.message.isEmpty
                   ? '已登录（${snapshot.accountLabel ?? accountLabel}）'
                   : snapshot.message)
-            : '未登录（可登录 ZCode 账号，默认使用账号模型）',
+            : '未登录（可登录 Z-mo 账号，默认使用账号模型）',
       AccountPhase.starting => '正在启动登录…',
       AccountPhase.waitingAuth => snapshot.message.isEmpty ? '等待浏览器授权…' : snapshot.message,
       AccountPhase.restarting => snapshot.message.isEmpty ? '正在重启引擎…' : snapshot.message,
@@ -771,7 +817,7 @@ class _AccountCard extends StatelessWidget {
                   color: loggedIn ? ZmoTokens.of(context).success : theme.hintColor,
                 ),
                 const SizedBox(width: 8),
-                Text('ZCode 账号', style: theme.textTheme.titleSmall),
+                Text('Z-mo 账号', style: theme.textTheme.titleSmall),
               ],
             ),
             const SizedBox(height: 6),
@@ -816,10 +862,7 @@ class _AccountCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 4),
-            Text(
-              '登录成功后会自动重启引擎；应用在后台时先保留旧引擎，回到应用后再重启。自定义模型仍作为备选保留。退出登录的完整清理在后续批次。',
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor),
-            ),
+            Text('重新登录会重启引擎。', style: theme.textTheme.bodySmall?.copyWith(color: theme.hintColor)),
           ],
         ),
       ),
@@ -853,17 +896,26 @@ class _StatusCard extends StatelessWidget {
                   color: configured ? ZmoTokens.of(context).success : theme.hintColor,
                 ),
                 const SizedBox(width: 8),
-                Text(effective.configTitle, style: theme.textTheme.titleSmall),
+                Expanded(
+                  child: Text(
+                    effective.currentLine,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    softWrap: false,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
               ],
             ),
-            const SizedBox(height: 6),
-            Text(effective.currentLine, style: theme.textTheme.bodySmall),
+            const SizedBox(height: 4),
             Text(
               '${effective.source == ModelSource.account ? '自定义模型' : '模型'}：$models',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              softWrap: false,
               style: theme.textTheme.bodySmall,
             ),
-            if (effective.modelId != null)
-              Text(effective.defaultLine, style: theme.textTheme.bodySmall),
+            _WhyAccountDisclosure(effective: effective),
             const SizedBox(height: 6),
             Text(
               engine.busy ? '${engine.label}…' : engine.label,

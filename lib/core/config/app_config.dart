@@ -3,7 +3,7 @@
 /// 改应用名或包名时，需要同时改这里的常量与
 /// `android/app/build.gradle.kts` 的 `namespace` / `applicationId`，详见 README。
 abstract final class AppConfig {
-  static const String appName = 'ZCode';
+  static const String appName = 'Z-mo';
 
   static const String applicationId = 'com.zcode.mobile';
 

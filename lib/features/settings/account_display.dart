@@ -57,7 +57,7 @@ class AccountDisplay {
       return defaultModelId == null ? base : '$base · 默认 $defaultModelId';
     }
     if (readFailed) return '账号状态读取失败：$error';
-    return '未登录（可登录 ZCode 账号，默认使用账号模型）';
+    return '未登录（可登录 Z-mo 账号，默认使用账号模型）';
   }
 
   /// 首页模型行：账号优先；读取失败时明确报错，不退回 BYOK 误导。

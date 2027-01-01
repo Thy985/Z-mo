@@ -204,6 +204,7 @@ class _ModelChip extends StatelessWidget {
               summary,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              softWrap: false,
               style: ZmoType.caption.copyWith(color: tokens.textSecondary),
             ),
           ),
@@ -212,16 +213,21 @@ class _ModelChip extends StatelessWidget {
         ],
       ),
     );
-    if (onTap == null) return chip;
+    final Widget hit = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Center(widthFactor: 1, child: chip),
+    );
+    if (onTap == null) return hit;
     return Semantics(
       button: true,
-      label: '模型与凭据：$summary',
+      label: '当前模型：$summary',
       child: Material(
         color: Colors.transparent,
         child: InkWell(
+          key: const Key('home-model-chip'),
           borderRadius: BorderRadius.circular(tokens.radiusXs),
           onTap: onTap,
-          child: chip,
+          child: hit,
         ),
       ),
     );

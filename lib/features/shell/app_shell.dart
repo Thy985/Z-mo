@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/model/effective_model.dart';
 import '../../core/model/effective_model_store.dart';
 import '../../core/model/model_observation.dart';
 import '../../engine/engine_bridge.dart';
@@ -20,9 +21,12 @@ import '../session/session_summary.dart';
 import '../settings/auth_channel.dart';
 import '../settings/byok_channel.dart';
 import '../settings/model_facts.dart';
+import '../settings/model_picker_sheet.dart';
+import '../settings/provider_config.dart';
 import '../settings/model_settings_page.dart';
 import '../settings/settings_page.dart';
-import '../workspace/workspace_settings_page.dart';
+import '../workspace/workspace_client.dart';
+import '../workspace/workspace_page.dart';
 import '../../ui/components/zmo_model_fallback.dart';
 import 'zmo_engine_sheet.dart';
 import 'zmo_session_drawer.dart';
@@ -88,6 +92,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   List<SessionSummary> _archivedSessions = const <SessionSummary>[];
   ChatController? _activeController;
   final Map<String, ChatController> _backgroundControllers = <String, ChatController>{};
+  final ValueNotifier<bool> _workspaceSwitchBlockedNotifier = ValueNotifier<bool>(false);
 
   @override
   void initState() {
@@ -116,6 +121,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       controller.dispose();
     }
     _backgroundControllers.clear();
+    _activeController?.removeListener(_onActiveControllerChanged);
+    _workspaceSwitchBlockedNotifier.dispose();
     _subscription?.cancel();
     _models.removeListener(_onModelChanged);
     _models.dispose();
@@ -171,9 +178,29 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       _activeController?.turnActive == true ||
       _backgroundControllers.values.any((ChatController controller) => controller.turnActive);
 
+  void _refreshWorkspaceSwitchBlocked() {
+    final bool blocked = _workspaceSwitchBlocked;
+    if (_workspaceSwitchBlockedNotifier.value != blocked) {
+      _workspaceSwitchBlockedNotifier.value = blocked;
+    }
+  }
+
+  void _onActiveControllerChanged() {
+    _refreshWorkspaceSwitchBlocked();
+  }
+
+  void _setActiveController(ChatController? controller) {
+    if (identical(_activeController, controller)) return;
+    _activeController?.removeListener(_onActiveControllerChanged);
+    _activeController = controller;
+    _activeController?.addListener(_onActiveControllerChanged);
+    _refreshWorkspaceSwitchBlocked();
+  }
+
   void _adoptBackgroundController(ChatController controller) {
     _backgroundControllers[controller.session.id] = controller;
     controller.addListener(_onBackgroundControllerChanged);
+    _refreshWorkspaceSwitchBlocked();
   }
 
   void _onBackgroundControllerChanged() {
@@ -181,13 +208,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     for (final MapEntry<String, ChatController> entry in _backgroundControllers.entries) {
       if (!entry.value.turnActive) finished.add(entry.key);
     }
-    if (finished.isEmpty) return;
     for (final String id in finished) {
       final ChatController? controller = _backgroundControllers.remove(id);
       if (controller == null) continue;
       controller.removeListener(_onBackgroundControllerChanged);
       controller.dispose();
     }
+    _refreshWorkspaceSwitchBlocked();
+    if (finished.isEmpty) return;
     unawaited(_loadSessions());
     if (mounted) setState(() {});
   }
@@ -195,15 +223,40 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   ChatController? _takeBackgroundController(String sessionId) {
     final ChatController? existing = _backgroundControllers.remove(sessionId);
     if (existing != null) existing.removeListener(_onBackgroundControllerChanged);
+    _refreshWorkspaceSwitchBlocked();
     return existing;
   }
 
+  Future<void> _goStop() async {
+    final NavigatorState navigator = Navigator.of(context);
+    if (navigator.canPop()) navigator.pop();
+    final String? runningId =
+        _activeController?.session.id ??
+        _backgroundControllers.values
+            .cast<ChatController?>()
+            .firstWhere((ChatController? c) => c?.turnActive == true, orElse: () => null)
+            ?.session
+            .id;
+    if (runningId == null || !mounted) return;
+    final SessionSummary? summary = _recentSessions.cast<SessionSummary?>().firstWhere(
+      (SessionSummary? s) => s!.id == runningId,
+      orElse: () => null,
+    );
+    if (summary != null) await _openSession(summary);
+  }
+
   Future<void> _openWorkspaceSettings() async {
+    final bool testClient = _workspaceClient.runtimeType != EngineWorkspaceClient;
+    final EngineWorkspaceBrowser? browser = testClient ? null : EngineWorkspaceBrowser();
+    final bool blocked = _workspaceSwitchBlocked;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) => WorkspaceSettingsPage(
+        builder: (BuildContext context) => WorkspacePage(
+          browser: browser,
           client: _workspaceClient,
           canSwitchWorkspace: () => !_workspaceSwitchBlocked,
+          switchGuardListenable: _workspaceSwitchBlockedNotifier,
+          onGoStop: blocked ? _goStop : null,
           onWorkspaceChanged: () async {
             await _loadWorkspace();
             final ChatController? controller = _activeController;
@@ -214,6 +267,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ),
       ),
     );
+    await browser?.close();
     await _loadWorkspace();
   }
 
@@ -350,14 +404,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           engine: _engine,
           modelStore: _models,
           onOpenModel: _openModel,
-          onRelogin: _openModel,
-          onControllerReady: (ChatController controller) => _activeController = controller,
+          onRelogin: _openModelSettings,
+          onControllerReady: _setActiveController,
           onControllerBackground: _adoptBackgroundController,
-          onOpenWorkspaceSettings: _openWorkspaceSettings,
+          workspaceClient: _workspaceClient,
         ),
       ),
     );
-    _activeController = null;
+    _setActiveController(null);
     if (session.blocks.isEmpty && session.draft.trim().isEmpty) {
       // 连接失败就退回，不留下空白假会话。
       await _sessions.delete(session.id);
@@ -383,14 +437,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           engine: _engine,
           modelStore: _models,
           onOpenModel: _openModel,
-          onRelogin: _openModel,
-          onControllerReady: (ChatController controller) => _activeController = controller,
+          onRelogin: _openModelSettings,
+          onControllerReady: _setActiveController,
           onControllerBackground: _adoptBackgroundController,
-          onOpenWorkspaceSettings: _openWorkspaceSettings,
+          workspaceClient: _workspaceClient,
         ),
       ),
     );
-    _activeController = null;
+    _setActiveController(null);
     unawaited(_loadSessions());
   }
 
@@ -411,6 +465,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           workspaceClient: widget.workspaceClient,
           onWorkspaceChanged: _loadWorkspace,
           canSwitchWorkspace: () => !_workspaceSwitchBlocked,
+          switchGuardListenable: _workspaceSwitchBlockedNotifier,
+          onGoStop: _goStop,
         ),
       ),
     );
@@ -418,7 +474,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     unawaited(_loadSessions());
   }
 
-  Future<void> _openModel() async {
+  Future<void> _openModelSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext context) => ModelSettingsPage(
@@ -430,11 +486,87 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ),
       ),
     );
+    unawaited(_models.refresh());
+  }
+
+  Future<void> _openModel() async {
+    final ByokChannel byok = widget.byokChannel ?? ByokChannel();
+    ByokStatus status = ByokStatus.empty;
+    try {
+      status = await byok.status();
+    } on Object {
+      // 读不到自定义模型列表时仍可进管理页配置。
+    }
+    if (!mounted) return;
+    final EffectiveModel effective = _models.value;
+    await showModelPickerSheet(
+      context,
+      effective: effective,
+      models: status.modelIds,
+      accountModel: effective.accountDefaultModelId,
+      accountLabel: effective.accountLabel,
+      onSelectModel: (String model) => _selectModel(model, byok, status),
+      onManage: () => unawaited(_openModelSettings()),
+    );
+  }
+
+  Future<void> _selectModel(String model, ByokChannel byok, ByokStatus status) async {
+    final EffectiveModel effective = _models.value;
+    final bool accountSelected =
+        model == effective.accountDefaultModelId && !status.modelIds.contains(model);
+    try {
+      if (accountSelected) {
+        await _sessions.saveModelObservation(null);
+        await _models.refresh();
+        return;
+      }
+      if (!status.modelIds.contains(model)) return;
+      final String key = (await byok.loadKey()) ?? '';
+      if (key.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('请先在「管理模型」里保存 API Key')));
+        }
+        return;
+      }
+      final ProviderProtocol protocol = status.apiType == ProviderProtocol.anthropic.wireName
+          ? ProviderProtocol.anthropic
+          : ProviderProtocol.openai;
+      final String providerName = status.providerName ?? '';
+      final String baseUrl = status.baseUrl ?? '';
+      final Map<String, Object?> config = buildProviderConfig(
+        draft: ProviderDraft(
+          baseUrl: baseUrl,
+          apiKey: key,
+          modelIds: status.modelIds,
+          protocol: protocol,
+          providerName: providerName,
+        ),
+        defaultModelId: model,
+      );
+      await byok.writeConfig(encodeProviderConfig(config));
+      final String providerId =
+          status.providerId ?? deriveProviderId(providerName: providerName, baseUrl: baseUrl);
+      await _sessions.saveModelObservation(
+        ModelObservation(
+          providerId: providerId,
+          modelId: model,
+          requestedProviderId: providerId,
+          requestedModelId: model,
+          selectionSource: ModelSelectionSource.userSelected,
+          observedAt: DateTime.now(),
+        ),
+      );
+      await _models.refresh();
+    } on Object catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('切换模型失败：$error')));
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final List<SessionSummary> recent = _recentSessions.take(3).toList(growable: false);
     return Scaffold(
       key: _scaffoldKey,
       drawerEdgeDragWidth: 20,
@@ -466,7 +598,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         workspacePath: _workspacePath,
         onOpenWorkspaceSettings: _openWorkspaceSettings,
         availableBytes: _availableBytes,
-        sessions: recent,
+        sessions: _recentSessions,
         totalSessions: _recentSessions.length,
         draft: _draft,
         canSend: _canSend,
@@ -476,7 +608,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         },
         onOpenEngine: () => showZmoEngineSheet(context, engine: _engine, initialStatus: _status),
         onOpenModel: _openModel,
-        onRelogin: _openModel,
+        onRelogin: _openModelSettings,
         onOpenDrawer: () => _scaffoldKey.currentState?.openDrawer(),
         onSessionTap: _openSession,
         onExample: (String text) {

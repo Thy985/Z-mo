@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zcode_mobile/core/theme/app_theme.dart';
 import 'package:zcode_mobile/core/theme/zmo_style.dart';
+import 'package:zcode_mobile/engine/platform_engine_bridge.dart';
+import 'package:flutter/services.dart';
 import 'package:zcode_mobile/features/workspace/workspace_client.dart';
 import 'package:zcode_mobile/features/workspace/workspace_models.dart';
 import 'package:zcode_mobile/features/workspace/workspace_page.dart';
@@ -91,7 +93,51 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
+class _MergedClient extends EngineWorkspaceClient {
+  _MergedClient() : super(channel: const MethodChannel('zmo/test-unused'));
+  static const String root = '/data/user/0/com.zcode.mobile/files/zcode-server/.zcode/workspace';
+  @override
+  Future<WorkspaceInfo?> fetchInfo() async =>
+      const WorkspaceInfo(path: '$root/default', name: 'default', isDefault: true);
+  @override
+  Future<WorkspaceListResult> listWorkspaces() async => const WorkspaceListResult(
+    items: <WorkspaceOption>[
+      WorkspaceOption(name: 'default', path: '$root/default', isDefault: true),
+      WorkspaceOption(name: 'project-a', path: '$root/project-a', isDefault: false),
+    ],
+    current: WorkspaceOption(name: 'default', path: '$root/default', isDefault: true),
+  );
+}
+
 void main() {
+  testWidgets('合并后的工作区页：当前卡 + 管理行 + 文件（只读）同页', (WidgetTester tester) async {
+    final FakeWorkspaceBrowser browser = FakeWorkspaceBrowser(
+      tree: <String, List<WorkspaceEntry>>{
+        '/workspace/project': <WorkspaceEntry>[
+          const WorkspaceEntry(
+            name: 'README.md',
+            path: '/workspace/project/README.md',
+            isDirectory: false,
+          ),
+        ],
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: WorkspacePage(browser: browser, client: _MergedClient()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('当前工作区：默认工作区'), findsOneWidget);
+    expect(find.byKey(const Key('workspace-default-badge')), findsOneWidget);
+    expect(find.byKey(const Key('workspace-select-directory')), findsOneWidget);
+    expect(find.byKey(const Key('workspace-advanced-toggle')), findsOneWidget);
+    expect(find.text('文件（只读）'), findsOneWidget);
+    expect(find.text('README.md'), findsOneWidget);
+    expect(find.text('工作区'), findsOneWidget);
+  });
+
   testWidgets('工作区页更改入口跳转设置页并重置浏览缓存后重载', (WidgetTester tester) async {
     final ResettableFakeWorkspaceBrowser browser = ResettableFakeWorkspaceBrowser(
       root: '/workspace/project',
@@ -148,7 +194,7 @@ void main() {
     );
     await _pump(tester, browser);
 
-    expect(find.text('/workspace/project'), findsOneWidget);
+    expect(find.text('…/workspace/project'), findsOneWidget);
     expect(find.text('README.md'), findsOneWidget);
     expect(find.text('main.dart'), findsNothing, reason: '未展开目录不加载子项');
 

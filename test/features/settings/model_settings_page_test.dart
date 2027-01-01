@@ -205,9 +205,11 @@ void main() {
     // 已登录也必须有重新登录入口（zai 无 refresh token，401 后需要重登）。
     expect(find.text('重新登录'), findsOneWidget);
     expect(find.text('登录'), findsNothing);
-    expect(find.text('模型配置：ZCode 账号生效'), findsOneWidget);
     // 只展示账号身份，不暴露内部 provider id。
     expect(find.text('当前使用：账号 · GLM-5.4'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('model-why-account')));
+    await tester.pumpAndSettle();
+    expect(find.text('模型配置：Z-mo 账号生效'), findsOneWidget);
     expect(find.textContaining('account:zai-start-plan'), findsNothing);
     expect(find.text('自定义模型：Hy4.1-flash、Qwen3.8-Flash-Next'), findsOneWidget);
     expect(find.text('默认：GLM-5.4'), findsOneWidget);
@@ -237,8 +239,10 @@ void main() {
       ),
     );
 
-    expect(find.text('模型配置：自定义模型生效'), findsOneWidget);
     expect(find.text('当前使用：自定义模型 · Hy4.1-flash'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('model-why-account')));
+    await tester.pumpAndSettle();
+    expect(find.text('模型配置：自定义模型生效'), findsOneWidget);
     expect(find.text('默认：Hy4.1-flash（账号默认 GLM-5.4 未生效）'), findsOneWidget);
     expect(find.byKey(const Key('model-fallback')), findsOneWidget);
     expect(find.textContaining('账号状态待确认'), findsOneWidget);
@@ -303,7 +307,9 @@ void main() {
     expect(find.text('已登录：星辰远征客 · 默认 GLM-5.4'), findsOneWidget);
     expect(find.text('已登录：星辰远征客 · 账号当前未生效（已回退到自定义模型）'), findsNothing);
     expect(find.byKey(const Key('model-fallback')), findsNothing);
-    expect(find.text('模型配置：ZCode 账号生效'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('model-why-account')));
+    await tester.pumpAndSettle();
+    expect(find.text('模型配置：Z-mo 账号生效'), findsOneWidget);
   });
 
   testWidgets('首次配置 BYOK：按保存后的 provider/model 记录 userSelected', (WidgetTester tester) async {
@@ -448,7 +454,7 @@ void main() {
   testWidgets('无凭据：显示未登录', (WidgetTester tester) async {
     await pumpPage(tester, const AuthStatus(state: AuthState.idle));
 
-    expect(find.text('未登录（可登录 ZCode 账号，默认使用账号模型）'), findsOneWidget);
+    expect(find.text('未登录（可登录 Z-mo 账号，默认使用账号模型）'), findsOneWidget);
     expect(find.text('登录'), findsOneWidget);
   });
 
@@ -459,6 +465,32 @@ void main() {
     );
 
     expect(find.text('账号状态读取失败：凭据解析失败：IllegalArgumentException'), findsOneWidget);
-    expect(find.text('未登录（可登录 ZCode 账号，默认使用账号模型）'), findsNothing);
+    expect(find.text('未登录（可登录 Z-mo 账号，默认使用账号模型）'), findsNothing);
+  });
+  testWidgets('模型页不出现开发待办句与圆点提示，账号说明收进可展开详情', (WidgetTester tester) async {
+    await pumpPage(
+      tester,
+      const AuthStatus(
+        state: AuthState.idle,
+        signedIn: true,
+        accountLabel: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+      ),
+      observation: const ModelObservation(
+        providerId: 'account:zai-start-plan',
+        modelId: 'GLM-5.4',
+        requestedProviderId: 'account:zai-start-plan',
+        requestedModelId: 'GLM-5.4',
+      ),
+    );
+    expect(find.textContaining('退出登录的完整清理在后续批次'), findsNothing);
+    expect(find.textContaining('点左侧圆点切换默认模型'), findsNothing);
+    expect(find.byKey(const Key('model-why-account')), findsOneWidget);
+    expect(find.text('模型配置：Z-mo 账号生效'), findsNothing);
+    await tester.tap(find.byKey(const Key('model-why-account')));
+    await tester.pumpAndSettle();
+    expect(find.text('模型配置：Z-mo 账号生效'), findsOneWidget);
   });
 }

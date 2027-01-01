@@ -154,8 +154,10 @@ void main() {
     // 从设置进入模型页：必须继承全局 effective model，不能又变回账号 GLM。
     await tester.tap(find.byKey(const Key('settings-model-switch')));
     await tester.pumpAndSettle();
-    expect(find.text('模型配置：自定义模型生效'), findsOneWidget);
     expect(find.text('当前使用：自定义模型 · Hy4.1-flash'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('model-why-account')));
+    await tester.pumpAndSettle();
+    expect(find.text('模型配置：自定义模型生效'), findsOneWidget);
     expect(find.text('当前使用：账号 · GLM-5.4'), findsNothing);
     expect(find.byKey(const Key('model-fallback')), findsOneWidget);
   });
@@ -195,7 +197,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('settings-workspace-change')), findsOneWidget);
-    expect(find.text('/data/ws/default'), findsOneWidget);
+    expect(find.text('…/workspace/default'), findsWidgets);
     expect(find.text('默认工作区'), findsOneWidget);
     expect(find.byKey(const Key('settings-workspace-fallback')), findsOneWidget);
     expect(find.textContaining('已回退默认工作区'), findsOneWidget);

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import '../../core/theme/zmo_tokens.dart';
 import '../../core/theme/zmo_type.dart';
 import '../../engine/engine_bridge.dart';
 import '../../engine/engine_status_view.dart';
+import '../../ui/components/zmo_markdown.dart';
 import '../../ui/components/zmo_model_fallback.dart';
 import '../../ui/components/zmo_status_capsule.dart';
 import '../attachment/attachment_channel.dart';
@@ -19,6 +21,7 @@ import '../session/chat_models.dart';
 import '../session/session_actions_sheet.dart';
 import '../session/session_repository.dart';
 import '../shell/zmo_engine_sheet.dart';
+import '../../engine/platform_engine_bridge.dart';
 import '../workspace/workspace_client.dart';
 import '../workspace/workspace_models.dart';
 import '../workspace/workspace_page.dart';
@@ -43,6 +46,7 @@ class ChatPage extends StatefulWidget {
     this.onControllerBackground,
     this.onOpenWorkspaceSettings,
     this.controller,
+    this.workspaceClient,
   });
 
   final ChatSession session;
@@ -76,6 +80,7 @@ class ChatPage extends StatefulWidget {
 
   /// 跳转工作区设置页（由外层提供，切换后刷新当前工作区）。
   final Future<void> Function()? onOpenWorkspaceSettings;
+  final EngineWorkspaceClient? workspaceClient;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -193,7 +198,10 @@ class _ChatPageState extends State<ChatPage> {
       MaterialPageRoute<void>(
         builder: (BuildContext context) => WorkspacePage(
           browser: browser,
-          onOpenWorkspaceSettings: widget.onOpenWorkspaceSettings,
+          client: widget.workspaceClient,
+          canSwitchWorkspace: () => !_controller.turnActive,
+          switchGuardListenable: _controller,
+          onGoStop: () => Navigator.of(context).pop(),
         ),
       ),
     );
@@ -449,8 +457,11 @@ class _ChatPageState extends State<ChatPage> {
             ],
           ),
           const SizedBox(height: 5),
-          SelectableText(
-            text.isEmpty ? '正在生成…' : text,
+          ZmoMarkdownText(
+            key: Key('assistant-markdown-${block.id}'),
+            text: text,
+            tokens: tokens,
+            emptyText: '正在生成…',
             style: ZmoType.bodyRead.copyWith(
               color: text.isEmpty ? tokens.textTertiary : tokens.text,
             ),
@@ -483,46 +494,48 @@ class _ChatPageState extends State<ChatPage> {
       ChatBlockStatus.cancelled => '已取消',
       _ => '',
     };
+    final String summary = _toolSummary(block);
     return _Disclosure(
       key: Key('tool-${block.id}'),
       icon: block.status == ChatBlockStatus.failed ? Icons.error_outline : Icons.build_outlined,
       title: block.title ?? '工具',
-      subtitle: <String>[
-        status,
-        block.detail ?? '',
-      ].where((String item) => item.isNotEmpty).join(' · '),
+      subtitle: <String>[status, summary].where((String item) => item.isNotEmpty).join(' · '),
       body: block.detail ?? '',
       tokens: tokens,
       danger: block.status == ChatBlockStatus.failed,
     );
   }
 
+  static String _toolSummary(ChatBlock block) {
+    final String raw = (block.detail ?? '').trim();
+    if (raw.isEmpty) return '';
+    String command = raw;
+    if (raw.startsWith('{')) {
+      try {
+        final Object? decoded = jsonDecode(raw);
+        if (decoded is Map && decoded['command'] is String) {
+          command = decoded['command']! as String;
+        }
+      } on Object {
+        // 非 JSON 就按原始文本摘要。
+      }
+    }
+    final String first = command.trim().split(RegExp(r'\s+')).first;
+    final String? phrase = switch (first) {
+      'ls' || 'find' || 'tree' => '列出工作区文件',
+      'cat' || 'head' || 'tail' || 'sed' => '读取文件',
+      'pwd' => '查看当前目录',
+      'grep' || 'rg' => '搜索内容',
+      _ => null,
+    };
+    return phrase ?? (first.isEmpty ? command : first);
+  }
+
   Widget _summaryBlock(ZmoTokens tokens, ChatBlock block) {
-    final bool unfinished =
-        block.status == ChatBlockStatus.failed || block.status == ChatBlockStatus.interrupted;
-    final List<String> parts = <String>[
-      if (unfinished) '未完成',
-      if (block.stepCount != null) '${block.stepCount} 步',
-      if (block.durationMs != null) '${(block.durationMs! / 1000).toStringAsFixed(1)}s',
-      if (block.outputTokens != null) '${block.outputTokens} tokens',
-    ];
-    if (parts.isEmpty) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        children: <Widget>[
-          Expanded(child: Divider(height: 1, color: tokens.line)),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            child: Text(
-              parts.join(' · '),
-              style: ZmoType.micro.copyWith(color: tokens.textTertiary),
-            ),
-          ),
-          Expanded(child: Divider(height: 1, color: tokens.line)),
-        ],
-      ),
-    );
+    if (block.stepCount == null && block.durationMs == null && block.outputTokens == null) {
+      return const SizedBox.shrink();
+    }
+    return _TurnSummary(block: block, tokens: tokens);
   }
 
   Widget _diffCard(ZmoTokens tokens, ChatBlock block) {
@@ -1148,10 +1161,16 @@ class _ChatPageState extends State<ChatPage> {
                 children: <Widget>[
                   Expanded(
                     child: Text(
-                      _controller.session.lastError ?? (resendable ? '本回合未完成' : '本回合已完成，可重试'),
+                      resendable
+                          ? '已停止，可继续'
+                          : officialRetry
+                          ? '已完成'
+                          : (_controller.session.lastError ?? '已停止，可继续'),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: ZmoType.caption.copyWith(color: tokens.danger),
+                      style: ZmoType.caption.copyWith(
+                        color: officialRetry ? tokens.textSecondary : tokens.danger,
+                      ),
                     ),
                   ),
                   if (showRetry)
@@ -1162,7 +1181,7 @@ class _ChatPageState extends State<ChatPage> {
                           : resendable
                           ? _controller.resendTurn
                           : _controller.retry,
-                      child: Text(resendable ? '重新发送' : '重试'),
+                      child: Text(resendable ? '重新发送' : '再试一次'),
                     ),
                 ],
               ),
@@ -1322,6 +1341,7 @@ class _ChatPageState extends State<ChatPage> {
               key: const Key('chat-model-label'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              softWrap: false,
               style: ZmoType.caption.copyWith(color: tokens.textSecondary),
             ),
           ),
@@ -1330,20 +1350,99 @@ class _ChatPageState extends State<ChatPage> {
         ],
       ),
     );
+    final Widget hit = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Center(widthFactor: 1, child: chip),
+    );
     if (widget.onOpenModel == null) {
-      return Container(key: const Key('chat-model-chip'), child: chip);
+      return Container(key: const Key('chat-model-chip'), child: hit);
     }
     return Semantics(
       button: true,
-      label: '模型与凭据：${_model.chipLabel}',
+      label: '当前模型：${_model.chipLabel}',
       child: Material(
         key: const Key('chat-model-chip'),
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(tokens.radiusXs),
           onTap: widget.onOpenModel,
-          child: chip,
+          child: hit,
         ),
+      ),
+    );
+  }
+}
+
+class _TurnSummary extends StatefulWidget {
+  const _TurnSummary({required this.block, required this.tokens});
+
+  final ChatBlock block;
+  final ZmoTokens tokens;
+
+  @override
+  State<_TurnSummary> createState() => _TurnSummaryState();
+}
+
+class _TurnSummaryState extends State<_TurnSummary> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final ZmoTokens tokens = widget.tokens;
+    final ChatBlock block = widget.block;
+    final String duration = block.durationMs != null
+        ? '${(block.durationMs! / 1000).toStringAsFixed(1)}s'
+        : '本回合详情';
+    final List<String> details = <String>[
+      if (block.stepCount != null) '${block.stepCount} 步',
+      if (block.durationMs != null) duration,
+      if (block.outputTokens != null) '${block.outputTokens} tokens',
+    ];
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          InkWell(
+            key: Key('summary-${block.turnId ?? block.id}'),
+            borderRadius: BorderRadius.circular(tokens.radiusXs),
+            onTap: () => setState(() => _open = !_open),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                children: <Widget>[
+                  Expanded(child: Divider(height: 1, color: tokens.line)),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          '用时 $duration',
+                          style: ZmoType.micro.copyWith(color: tokens.textTertiary),
+                        ),
+                        Icon(
+                          _open ? Icons.expand_less : Icons.expand_more,
+                          size: 15,
+                          color: tokens.textTertiary,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(child: Divider(height: 1, color: tokens.line)),
+                ],
+              ),
+            ),
+          ),
+          if (_open)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 4),
+              child: Text(
+                details.join(' · '),
+                style: ZmoType.micro.copyWith(color: tokens.textTertiary),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -84,10 +84,11 @@ class ZmoModelFallbackNotice extends StatelessWidget {
 
   Widget _buildNotice(BuildContext context, ZmoTokens tokens) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 6, 4, 4),
+      padding: const EdgeInsets.fromLTRB(10, 2, 4, 2),
       decoration: BoxDecoration(
-        color: tokens.warningSoft,
+        color: tokens.surfaceSubtle,
         borderRadius: BorderRadius.circular(tokens.radiusSm),
+        border: Border.all(color: tokens.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -97,7 +98,7 @@ class ZmoModelFallbackNotice extends StatelessWidget {
             children: <Widget>[
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Icon(Icons.info_outline, size: 15, color: tokens.warning),
+                child: Icon(Icons.info_outline, size: 14, color: tokens.textTertiary),
               ),
               const SizedBox(width: 7),
               Expanded(
@@ -106,9 +107,9 @@ class ZmoModelFallbackNotice extends StatelessWidget {
                   children: <Widget>[
                     Text(
                       text,
-                      maxLines: 3,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                      style: ZmoType.caption.copyWith(color: tokens.textSecondary, height: 1.25),
                     ),
                     if (planStatus == AccountPlanStatus.unknown) ...<Widget>[
                       const SizedBox(height: 2),
@@ -122,43 +123,48 @@ class ZmoModelFallbackNotice extends StatelessWidget {
                   ],
                 ),
               ),
-              Semantics(
-                button: true,
-                label: '关闭提示',
-                child: IconButton(
-                  key: closeKey,
-                  onPressed: () => ZmoFallbackNoticeDismissal.instance.dismiss(planStatus),
-                  tooltip: '关闭提示',
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-                  icon: Icon(Icons.close, size: 18, color: tokens.textTertiary),
-                ),
-              ),
             ],
           ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: <Widget>[
-              TextButton(
-                key: switchKey,
-                onPressed: onSwitch,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                child: const Text('切换模型'),
-              ),
-              if (onRelogin != null)
+          SizedBox(
+            height: 44,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
                 TextButton(
-                  key: reloginKey,
-                  onPressed: onRelogin,
+                  key: switchKey,
+                  onPressed: onSwitch,
                   style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 32),
+                    minimumSize: const Size(0, 44),
                     padding: const EdgeInsets.symmetric(horizontal: 8),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text('重新登录'),
+                  child: const Text('切换模型'),
                 ),
-            ],
+                if (onRelogin != null)
+                  TextButton(
+                    key: reloginKey,
+                    onPressed: onRelogin,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: const Text('重新登录'),
+                  ),
+                Semantics(
+                  button: true,
+                  label: '关闭提示',
+                  child: IconButton(
+                    key: closeKey,
+                    onPressed: () => ZmoFallbackNoticeDismissal.instance.dismiss(planStatus),
+                    tooltip: '关闭提示',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                    icon: Icon(Icons.close, size: 18, color: tokens.textTertiary),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),

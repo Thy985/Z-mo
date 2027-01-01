@@ -33,7 +33,7 @@ extension EngineStatusView on EngineStatus {
     if (state == EngineState.starting) return '启动中';
     if (state == EngineState.stopping) return '停止中';
     if (state == EngineState.ready) {
-      return runningTaskCount > 0 ? '执行中' : '可发送';
+      return runningTaskCount > 0 ? '执行中' : '运行中';
     }
     return '已停止';
   }
@@ -47,7 +47,7 @@ extension EngineStatusView on EngineStatus {
     if (state == EngineState.starting) return '引擎启动中';
     if (state == EngineState.stopping) return '引擎停止中';
     if (state == EngineState.ready) {
-      return runningTaskCount > 0 ? '引擎运行中，有回合正在执行' : '引擎运行中，可发送';
+      return runningTaskCount > 0 ? '引擎运行中，有回合正在执行' : '引擎运行中';
     }
     return '引擎已停止，需启动';
   }

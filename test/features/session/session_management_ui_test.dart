@@ -213,4 +213,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(result.calls, contains('unarchive:a1'));
   });
+  testWidgets('筛选 chip 命中/不命中 + 今天/昨天/更早分组', (WidgetTester tester) async {
+    final DateTime now = DateTime.now();
+    final SessionSummary today = SessionSummary(
+      id: 'today',
+      title: '今天会话',
+      updatedAt: now,
+      state: SessionRunState.running,
+    );
+    final SessionSummary yesterday = SessionSummary(
+      id: 'yesterday',
+      title: '昨天会话',
+      updatedAt: now.subtract(const Duration(days: 1)),
+      state: SessionRunState.failed,
+    );
+    final SessionSummary earlier = SessionSummary(
+      id: 'earlier',
+      title: '更早草稿',
+      updatedAt: now.subtract(const Duration(days: 10)),
+      hasDraft: true,
+    );
+    await _pumpDrawer(tester, sessions: <SessionSummary>[today, yesterday, earlier]);
+    expect(find.byKey(const Key('drawer-filter-all')), findsOneWidget);
+    expect(find.byKey(const Key('drawer-group-today')), findsOneWidget);
+    expect(find.byKey(const Key('drawer-group-yesterday')), findsOneWidget);
+    expect(find.byKey(const Key('drawer-group-earlier')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('drawer-filter-running')));
+    await tester.pumpAndSettle();
+    expect(find.text('今天会话'), findsOneWidget);
+    expect(find.text('昨天会话'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('drawer-filter-failed')));
+    await tester.pumpAndSettle();
+    expect(find.text('昨天会话'), findsOneWidget);
+    expect(find.text('今天会话'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('drawer-filter-draft')));
+    await tester.pumpAndSettle();
+    expect(find.text('更早草稿'), findsOneWidget);
+    expect(find.text('今天会话'), findsNothing);
+  });
 }

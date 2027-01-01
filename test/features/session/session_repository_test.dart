@@ -532,4 +532,45 @@ void main() {
     expect(parsed!.blocks.single.kind, ChatBlockKind.assistant);
     expect(parsed.blocks.single.status, ChatBlockStatus.complete);
   });
+  test('预览只取助手人话并脱敏：剥离 Bash JSON 与内部路径', () async {
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
+    final ChatSession session = repository.create();
+    session.blocks.add(
+      ChatBlock(
+        id: 'a1',
+        kind: ChatBlockKind.assistant,
+        text: 'Bash {"command":"ls -la /data/user/0/com.zcode.mobile/files"} 已列出 /sdcard/foo 与 ~/secret 文件',
+      ),
+    );
+    session.refreshPreview();
+    expect(session.lastPreview, isNot(contains('Bash {')));
+    expect(session.lastPreview, isNot(contains('/data')));
+    expect(session.lastPreview, isNot(contains('/sdcard')));
+    expect(session.lastPreview, contains('该文件'));
+    final summaries = await repository.save(session).then((_) => repository.recent());
+    expect(summaries.single.preview, isNot(contains('/data')));
+  });
+
+  test('没有助手正文时预览为空，只显示状态', () {
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
+    final ChatSession session = repository.create()
+      ..blocks.add(ChatBlock(id: 'u1', kind: ChatBlockKind.user, text: '只有用户消息'));
+    session.refreshPreview();
+    expect(session.lastPreview, isEmpty);
+    expect(session.toSummary().preview, isNull);
+  });
+
+  test('本地摘要以最后 completed 的 summary 为准，不残留已停止', () {
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
+    final ChatSession session = repository.create()..runState = SessionRunState.interrupted;
+    session.blocks.add(
+      ChatBlock(
+        id: 'summary-turn-1',
+        kind: ChatBlockKind.summary,
+        turnId: 'turn-1',
+        status: ChatBlockStatus.complete,
+      ),
+    );
+    expect(session.toSummary().state, SessionRunState.idle);
+  });
 }

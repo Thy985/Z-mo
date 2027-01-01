@@ -36,8 +36,6 @@ class FakeWorkspaceSettingsClient extends EngineWorkspaceClient {
   final List<String> createCalls = <String>[];
   final List<String> removeCalls = <String>[];
   int resetCalls = 0;
-  int listCalls = 0;
-  int fetchCalls = 0;
 
   WorkspaceOption? get currentOption {
     for (final WorkspaceOption option in items) {
@@ -48,7 +46,6 @@ class FakeWorkspaceSettingsClient extends EngineWorkspaceClient {
 
   @override
   Future<WorkspaceInfo?> fetchInfo() async {
-    fetchCalls += 1;
     final WorkspaceOption? option = currentOption;
     if (option == null) return null;
     return WorkspaceInfo(
@@ -61,10 +58,7 @@ class FakeWorkspaceSettingsClient extends EngineWorkspaceClient {
 
   @override
   Future<WorkspaceListResult> listWorkspaces() async {
-    listCalls += 1;
-    if (listError != null) {
-      throw WorkspaceChangeException(listError!, code: 'read_failed');
-    }
+    if (listError != null) throw WorkspaceChangeException(listError!, code: 'read_failed');
     return WorkspaceListResult(
       items: List<WorkspaceOption>.of(items),
       current: currentOption,
@@ -91,9 +85,7 @@ class FakeWorkspaceSettingsClient extends EngineWorkspaceClient {
   @override
   Future<WorkspaceOption> createWorkspace(String name) async {
     createCalls.add(name);
-    if (createError != null) {
-      throw WorkspaceChangeException(createError!, code: 'exists');
-    }
+    if (createError != null) throw WorkspaceChangeException(createError!, code: 'exists');
     final WorkspaceOption option = WorkspaceOption(
       name: name,
       path: '$_root/$name',
@@ -106,9 +98,7 @@ class FakeWorkspaceSettingsClient extends EngineWorkspaceClient {
   @override
   Future<WorkspaceOption> removeWorkspace(String name) async {
     removeCalls.add(name);
-    if (removeError != null) {
-      throw WorkspaceChangeException(removeError!, code: 'reserved_name');
-    }
+    if (removeError != null) throw WorkspaceChangeException(removeError!, code: 'reserved_name');
     items = items.where((WorkspaceOption o) => o.name != name).toList();
     if (_current == name) _current = 'default';
     return currentOption!;
@@ -126,6 +116,8 @@ Future<void> pumpPage(
   WidgetTester tester,
   FakeWorkspaceSettingsClient client, {
   bool Function()? canSwitchWorkspace,
+  Listenable? switchGuardListenable,
+  VoidCallback? onGoStop,
   Future<void> Function()? onWorkspaceChanged,
   Size size = const Size(390, 844),
   double textScale = 1.0,
@@ -144,6 +136,8 @@ Future<void> pumpPage(
         child: WorkspaceSettingsPage(
           client: client,
           canSwitchWorkspace: canSwitchWorkspace,
+          switchGuardListenable: switchGuardListenable,
+          onGoStop: onGoStop,
           onWorkspaceChanged: onWorkspaceChanged,
         ),
       ),
@@ -152,6 +146,8 @@ Future<void> pumpPage(
   await tester.pumpAndSettle();
 }
 
+Finder _opacityFor(Key key) => find.ancestor(of: find.byKey(key), matching: find.byType(Opacity));
+
 void main() {
   testWidgets('列表默认工作区固定第一项，当前项显示勾选，默认项无移除键', (WidgetTester tester) async {
     final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient();
@@ -159,10 +155,13 @@ void main() {
 
     expect(find.text('默认工作区'), findsWidgets);
     expect(find.byKey(const Key('workspace-current-default')), findsOneWidget);
+    expect(find.byKey(const Key('workspace-default-badge')), findsOneWidget);
     expect(find.byKey(const Key('workspace-remove-default')), findsNothing);
     expect(find.byKey(const Key('workspace-remove-project-a')), findsOneWidget);
     expect(find.byKey(const Key('workspace-reset-default')), findsNothing);
-    expect(find.text('$_root/default'), findsWidgets);
+    expect(find.byKey(const Key('workspace-create')), findsOneWidget);
+    expect(find.text('…/workspace/default'), findsWidgets);
+    expect(find.textContaining('/data/user/0'), findsNothing);
   });
 
   testWidgets('切换需二次确认，取消不改工作区，确认后调用 setPath 并刷新', (WidgetTester tester) async {
@@ -189,9 +188,29 @@ void main() {
     expect(find.text('工作区已切换，新会话将从此目录开始。'), findsOneWidget);
   });
 
-  testWidgets('活跃回合禁用切换并提示先停止，不弹确认框', (WidgetTester tester) async {
+  testWidgets('选择目录主入口：sheet 列出目录，点选走同一确认框', (WidgetTester tester) async {
     final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient();
-    await pumpPage(tester, client, canSwitchWorkspace: () => false);
+    await pumpPage(tester, client);
+
+    await tester.tap(find.byKey(const Key('workspace-select-directory')));
+    await tester.pumpAndSettle();
+    expect(find.text('选择目录'), findsWidgets);
+    expect(find.byKey(const Key('workspace-dir-option-default')), findsOneWidget);
+    expect(find.byKey(const Key('workspace-dir-option-project-a')), findsOneWidget);
+    expect(find.text('…/workspace/project-a'), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('workspace-dir-option-project-a')));
+    await tester.pumpAndSettle();
+    expect(find.text('更改工作区？'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('workspace-confirm-switch')));
+    await tester.pumpAndSettle();
+    expect(client.setCalls, <String>['project-a']);
+  });
+
+  testWidgets('活跃回合禁用切换并提示先停止，禁用态可辨且点击给解释反馈', (WidgetTester tester) async {
+    final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient();
+    int goStop = 0;
+    await pumpPage(tester, client, canSwitchWorkspace: () => false, onGoStop: () => goStop += 1);
 
     expect(find.byKey(const Key('workspace-turn-active-notice')), findsOneWidget);
     expect(find.textContaining('请先停止'), findsOneWidget);
@@ -204,17 +223,28 @@ void main() {
       isNull,
     );
     expect(
-      tester.widget<OutlinedButton>(find.byKey(const Key('workspace-input-path'))).onPressed,
+      tester.widget<OutlinedButton>(find.byKey(const Key('workspace-create'))).onPressed,
       isNull,
     );
+    expect(
+      tester.widget<OutlinedButton>(find.byKey(const Key('workspace-select-directory'))).onPressed,
+      isNull,
+    );
+    expect(_opacityFor(const Key('workspace-create')), findsOneWidget);
+    expect(tester.widget<Opacity>(_opacityFor(const Key('workspace-create'))).opacity, 0.38);
+
     await tester.tap(find.byKey(const Key('workspace-switch-project-a')), warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(find.text('更改工作区？'), findsNothing);
     expect(client.setCalls, isEmpty);
-    expect(find.byKey(const Key('workspace-error-bar')), findsNothing);
+    expect(find.text('回合进行中，先到对话页点 ■ 停止再切换工作区。'), findsOneWidget);
+    expect(find.text('去停止'), findsWidgets);
+    await tester.tap(find.text('去停止').last);
+    await tester.pumpAndSettle();
+    expect(goStop, 1);
   });
 
-  testWidgets('活跃回合时移除/恢复默认/输入路径均禁用且不 detach，空闲时正常', (WidgetTester tester) async {
+  testWidgets('活跃回合时移除/恢复默认/输入路径/新建均禁用且不 detach，空闲时正常', (WidgetTester tester) async {
     final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient(current: 'project-a');
     int changed = 0;
     await pumpPage(
@@ -225,14 +255,8 @@ void main() {
     );
 
     expect(find.byKey(const Key('workspace-turn-active-notice')), findsOneWidget);
-    expect(
-      tester.widget<TextButton>(find.byKey(const Key('workspace-switch-default'))).onPressed,
-      isNull,
-    );
-    expect(
-      tester.widget<IconButton>(find.byKey(const Key('workspace-remove-project-a'))).onPressed,
-      isNull,
-    );
+    await tester.tap(find.byKey(const Key('workspace-advanced-toggle')));
+    await tester.pumpAndSettle();
     expect(
       tester.widget<OutlinedButton>(find.byKey(const Key('workspace-reset-default'))).onPressed,
       isNull,
@@ -241,11 +265,16 @@ void main() {
       tester.widget<OutlinedButton>(find.byKey(const Key('workspace-input-path'))).onPressed,
       isNull,
     );
+    expect(
+      tester.widget<OutlinedButton>(find.byKey(const Key('workspace-remove-current'))).onPressed,
+      isNull,
+    );
     for (final String key in <String>[
       'workspace-switch-default',
       'workspace-remove-project-a',
       'workspace-reset-default',
       'workspace-input-path',
+      'workspace-create',
     ]) {
       await tester.tap(find.byKey(Key(key)), warnIfMissed: false);
       await tester.pumpAndSettle();
@@ -257,6 +286,7 @@ void main() {
     expect(client.setCalls, isEmpty);
     expect(client.removeCalls, isEmpty);
     expect(client.resetCalls, 0);
+    expect(client.createCalls, isEmpty);
     expect(changed, 0);
 
     // 空闲后重新打开页面：全部恢复可用。
@@ -280,9 +310,31 @@ void main() {
     expect(changed, 1);
   });
 
-  testWidgets('切换失败显示语义错误条并保留原工作区，可重试/重新选择', (WidgetTester tester) async {
+  testWidgets('停留页面时回合终态通过守卫源自动解锁', (WidgetTester tester) async {
+    final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient();
+    final ValueNotifier<bool> blocked = ValueNotifier<bool>(true);
+    addTearDown(blocked.dispose);
+    await pumpPage(
+      tester,
+      client,
+      canSwitchWorkspace: () => !blocked.value,
+      switchGuardListenable: blocked,
+    );
+    expect(find.byKey(const Key('workspace-turn-active-notice')), findsOneWidget);
+
+    blocked.value = false;
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('workspace-turn-active-notice')), findsNothing);
+    expect(
+      tester.widget<OutlinedButton>(find.byKey(const Key('workspace-select-directory'))).onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('校验类错误人话文案 + 列出可选目录 + 只给重新选择', (WidgetTester tester) async {
     final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient()
-      ..setError = '路径在工作区根之外';
+      ..setError = '路径在工作区根之外'
+      ..setErrorCode = 'outside_root';
     await pumpPage(tester, client);
 
     await tester.tap(find.byKey(const Key('workspace-switch-project-a')));
@@ -290,24 +342,35 @@ void main() {
     await tester.tap(find.byKey(const Key('workspace-confirm-switch')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('workspace-error-bar')), findsOneWidget);
-    expect(find.textContaining('路径在工作区根之外'), findsOneWidget);
+    expect(find.text('这个文件夹不在 Z-mo 能用的范围内，请从下面列表选一个'), findsOneWidget);
+    expect(find.byKey(const Key('workspace-error-retry')), findsNothing);
+    expect(find.byKey(const Key('workspace-error-reselect')), findsOneWidget);
+    expect(find.byKey(const Key('workspace-error-option-default')), findsOneWidget);
+    expect(find.byKey(const Key('workspace-error-option-project-a')), findsOneWidget);
     expect(find.byKey(const Key('workspace-current-default')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('workspace-error-reselect')));
+    await tester.pumpAndSettle();
+    expect(find.text('选择目录'), findsWidgets);
+  });
+
+  testWidgets('网络/读取类错误保留重试，不显示重新选择', (WidgetTester tester) async {
+    final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient()
+      ..setError = '连接超时'
+      ..setErrorCode = 'io_failed';
+    await pumpPage(tester, client);
+
+    await tester.tap(find.byKey(const Key('workspace-switch-project-a')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('workspace-confirm-switch')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('workspace-error-retry')), findsOneWidget);
+    expect(find.byKey(const Key('workspace-error-reselect')), findsNothing);
 
     client.setError = null;
     await tester.tap(find.byKey(const Key('workspace-error-retry')));
     await tester.pumpAndSettle();
     expect(client.setCalls, <String>['project-a', 'project-a']);
-    expect(find.byKey(const Key('workspace-error-bar')), findsNothing);
-    expect(find.byKey(const Key('workspace-current-project-a')), findsOneWidget);
-
-    client.setError = '再次失败';
-    await tester.tap(find.byKey(const Key('workspace-switch-default')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('workspace-confirm-switch')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('workspace-error-bar')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('workspace-error-reselect')));
-    await tester.pumpAndSettle();
     expect(find.byKey(const Key('workspace-error-bar')), findsNothing);
   });
 
@@ -378,25 +441,36 @@ void main() {
     expect(find.byKey(const Key('workspace-current-default')), findsOneWidget);
   });
 
-  testWidgets('输入路径：空值拒绝，根外路径显示错误并保留原工作区', (WidgetTester tester) async {
+  testWidgets('输入路径收进高级：回显当前根与示例，空值拒绝，根外路径确认后报人话错误', (WidgetTester tester) async {
     final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient();
     await pumpPage(tester, client);
 
+    expect(find.byKey(const Key('workspace-input-path')), findsNothing);
+    await tester.tap(find.byKey(const Key('workspace-advanced-toggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('workspace-input-path')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('workspace-root')), findsOneWidget);
+    expect(find.textContaining('当前根：'), findsOneWidget);
+    expect(find.textContaining('示例：smoke_ws1'), findsOneWidget);
+    expect(find.textContaining('填目录名（如 smoke_ws1）'), findsOneWidget);
+
     await tester.tap(find.byKey(const Key('workspace-path-confirm')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('请输入工作区根内的绝对路径'), findsOneWidget);
+    expect(find.textContaining('填目录名（如 smoke_ws1）'), findsWidgets);
 
     await tester.enterText(find.byKey(const Key('workspace-path-input')), '/etc');
     await tester.tap(find.byKey(const Key('workspace-path-confirm')));
     await tester.pumpAndSettle();
+    expect(find.text('更改工作区？'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('workspace-confirm-switch')));
+    await tester.pumpAndSettle();
     expect(client.setCalls, <String>['/etc']);
-    expect(find.byKey(const Key('workspace-error-bar')), findsOneWidget);
+    expect(find.text('这个文件夹不在 Z-mo 能用的范围内，请从下面列表选一个'), findsOneWidget);
     expect(find.byKey(const Key('workspace-current-default')), findsOneWidget);
   });
 
-  testWidgets('360dp + 1.3 字号工作区设置页无溢出', (WidgetTester tester) async {
+  testWidgets('360dp + 1.3 字号工作区页无溢出，管理按钮最多两行', (WidgetTester tester) async {
     final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient(
       items: const <WorkspaceOption>[
         WorkspaceOption(name: 'default', path: '$_root/default', isDefault: true),
@@ -412,5 +486,13 @@ void main() {
     await pumpPage(tester, client, size: const Size(360, 640), textScale: 1.3);
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('workspace-current-path')), findsOneWidget);
+    final Set<int> rows = <String>[
+      'workspace-select-directory',
+      'workspace-create',
+      'workspace-advanced-toggle',
+      'workspace-reset-default',
+      'workspace-remove-current',
+    ].map((String k) => tester.getTopLeft(find.byKey(Key(k))).dy.round()).toSet();
+    expect(rows.length, lessThanOrEqualTo(2), reason: '管理按钮组最多两行');
   });
 }

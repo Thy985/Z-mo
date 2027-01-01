@@ -164,19 +164,12 @@ class _ZmoEngineSheetState extends State<ZmoEngineSheet> {
                     style: ZmoType.body.copyWith(color: tokens.textSecondary, fontSize: 13),
                   ),
                 ],
-                if (_status.reasonCode != null) ...<Widget>[
-                  const SizedBox(height: 6),
-                  Text(
-                    '原因码：${_status.reasonCode}',
-                    style: ZmoType.monoOf(11.5, color: tokens.danger),
-                  ),
-                ],
                 if (_status.turnInterrupted) ...<Widget>[
                   const SizedBox(height: 8),
                   _Note(
                     color: tokens.danger,
                     icon: Icons.error_outline,
-                    text: '上次回合已中断（引擎重启或停止），客户端不会自动重放。',
+                    text: '刚才的回合被中断了，已生成的内容保留，可点「重新发送」继续',
                   ),
                 ],
                 if (_status.runningTaskCount > 0) ...<Widget>[
@@ -187,33 +180,17 @@ class _ZmoEngineSheetState extends State<ZmoEngineSheet> {
                     text: '有 ${_status.runningTaskCount} 个回合正在执行，停止或重启会中断它；已产出的内容保留。',
                   ),
                 ],
-                if (_status.port != null ||
+                if (_status.reasonCode != null ||
+                    _status.port != null ||
                     _status.releaseId != null ||
+                    _status.restartCount > 0 ||
+                    _status.lastExitReason != null ||
                     _status.state == EngineState.ready ||
                     _status.state == EngineState.stopped) ...<Widget>[
                   const SizedBox(height: 12),
                   Divider(height: 1, color: tokens.line),
-                  const SizedBox(height: 8),
-                  // 只有 ready 的端口才是当前监听端口；其余状态保留上次端口，
-                  // 没有就显示「—」，不把历史值伪装成运行中。
-                  if (_status.port != null ||
-                      _status.state == EngineState.ready ||
-                      _status.state == EngineState.stopped)
-                    _InfoRow(
-                      label: _status.state == EngineState.ready ? '端口' : '上次端口',
-                      value: '${_status.port ?? '—'}',
-                    ),
-                  if (_status.releaseId != null)
-                    _InfoRow(label: '运行时版本', value: _status.releaseId!),
-                ],
-                if (_status.restartCount > 0 || _status.lastExitReason != null) ...<Widget>[
-                  const SizedBox(height: 8),
-                  Divider(height: 1, color: tokens.line),
-                  const SizedBox(height: 8),
-                  if (_status.restartCount > 0)
-                    _InfoRow(label: '自动重启', value: '${_status.restartCount} 次'),
-                  if (_status.lastExitReason != null)
-                    _InfoRow(label: '上次退出', value: _status.lastExitReason!),
+                  const SizedBox(height: 4),
+                  _TechDetails(status: _status, tokens: tokens),
                 ],
                 const SizedBox(height: 16),
                 Row(
@@ -239,6 +216,63 @@ class _ZmoEngineSheetState extends State<ZmoEngineSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _TechDetails extends StatefulWidget {
+  const _TechDetails({required this.status, required this.tokens});
+
+  final EngineStatus status;
+  final ZmoTokens tokens;
+
+  @override
+  State<_TechDetails> createState() => _TechDetailsState();
+}
+
+class _TechDetailsState extends State<_TechDetails> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final EngineStatus status = widget.status;
+    final ZmoTokens tokens = widget.tokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        InkWell(
+          key: const Key('engine-tech-details'),
+          borderRadius: BorderRadius.circular(tokens.radiusXs),
+          onTap: () => setState(() => _open = !_open),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: <Widget>[
+                Text('技术详情', style: ZmoType.caption.copyWith(color: tokens.textSecondary)),
+                const Spacer(),
+                Icon(
+                  _open ? Icons.expand_less : Icons.expand_more,
+                  size: 16,
+                  color: tokens.textTertiary,
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (_open) ...<Widget>[
+          if (status.reasonCode != null) _InfoRow(label: '原因码', value: status.reasonCode!),
+          if (status.port != null ||
+              status.state == EngineState.ready ||
+              status.state == EngineState.stopped)
+            _InfoRow(
+              label: status.state == EngineState.ready ? '端口' : '上次端口',
+              value: '${status.port ?? '—'}',
+            ),
+          if (status.releaseId != null) _InfoRow(label: '运行时版本', value: status.releaseId!),
+          if (status.restartCount > 0) _InfoRow(label: '自动重启', value: '${status.restartCount} 次'),
+          if (status.lastExitReason != null) _InfoRow(label: '上次退出', value: status.lastExitReason!),
+        ],
+      ],
     );
   }
 }

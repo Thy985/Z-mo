@@ -216,12 +216,12 @@ class EffectiveModel {
     }
     final String failure = (this.note ?? '').trim();
     if (failure.isNotEmpty) return failure;
-    return '未登录（可登录 ZCode 账号，默认使用账号模型）';
+    return '未登录（可登录 Z-mo 账号，默认使用账号模型）';
   }
 
   /// 模型配置卡标题：明确当前是谁在生效。
   String get configTitle => switch (source) {
-    ModelSource.account => '模型配置：ZCode 账号生效',
+    ModelSource.account => '模型配置：Z-mo 账号生效',
     ModelSource.byok => '模型配置：自定义模型生效',
     ModelSource.unknown => freshness == ModelFreshness.observed ? '模型配置：已配置' : '模型配置：未配置',
   };

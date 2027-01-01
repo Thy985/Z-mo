@@ -58,6 +58,66 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
   String? _searchError;
   bool _showArchived = false;
   bool _searchFocused = false;
+  String _filter = 'all';
+
+  bool _matchesFilter(SessionSummary s) => switch (_filter) {
+    'running' => s.state == SessionRunState.running || s.state == SessionRunState.pending,
+    'failed' => s.state == SessionRunState.failed,
+    'draft' => s.hasDraft,
+    _ => true,
+  };
+
+  String _groupLabel(DateTime time) {
+    final DateTime now = DateTime.now();
+    final DateTime today = DateTime(now.year, now.month, now.day);
+    final DateTime day = DateTime(time.year, time.month, time.day);
+    final int diff = today.difference(day).inDays;
+    if (diff <= 0) return '今天';
+    if (diff == 1) return '昨天';
+    return '更早';
+  }
+
+  Widget _filterChips(ZmoTokens tokens) {
+    final List<(String, String)> options = <(String, String)>[
+      ('all', '全部'),
+      ('running', '进行中'),
+      ('failed', '失败'),
+      ('draft', '草稿'),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: <Widget>[
+          for (final (String id, String label) in options)
+            InkWell(
+              key: Key('drawer-filter-$id'),
+              borderRadius: BorderRadius.circular(tokens.radiusXs),
+              onTap: () => setState(() => _filter = id),
+              child: Container(
+                constraints: BoxConstraints(
+                  minHeight: math.max(32, 28 * MediaQuery.textScalerOf(context).scale(1)),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: _filter == id ? tokens.accentSoft : tokens.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(tokens.radiusXs),
+                ),
+                child: Text(
+                  label,
+                  style: ZmoType.caption.copyWith(
+                    color: _filter == id ? tokens.text : tokens.textSecondary,
+                    fontWeight: _filter == id ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -354,19 +414,54 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
         ),
       );
     }
+    final List<SessionSummary> filtered = widget.sessions
+        .where(_matchesFilter)
+        .toList(growable: false);
+    final List<String> groupOrder = <String>['今天', '昨天', '更早'];
+    final Map<String, List<SessionSummary>> groups = <String, List<SessionSummary>>{
+      for (final String g in groupOrder) g: <SessionSummary>[],
+    };
+    for (final SessionSummary session in filtered) {
+      groups[_groupLabel(session.updatedAt)]!.add(session);
+    }
     return ListView(
       children: <Widget>[
-        for (final SessionSummary session in widget.sessions) ...<Widget>[
-          _DrawerSessionRow(
-            session: session,
-            onTap: () {
-              Scaffold.of(context).closeDrawer();
-              widget.onSessionTap(session);
-            },
-            onMore: () => _openActions(session),
-          ),
-          Divider(height: 1, color: tokens.line),
-        ],
+        _filterChips(tokens),
+        if (filtered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              '没有匹配的会话',
+              textAlign: TextAlign.center,
+              style: ZmoType.caption.copyWith(color: tokens.textTertiary),
+            ),
+          )
+        else
+          for (final String group in groupOrder)
+            if (groups[group]!.isNotEmpty) ...<Widget>[
+              Padding(
+                key: Key(
+                  'drawer-group-${group == '今天'
+                      ? 'today'
+                      : group == '昨天'
+                      ? 'yesterday'
+                      : 'earlier'}',
+                ),
+                padding: const EdgeInsets.fromLTRB(4, 8, 4, 4),
+                child: Text(group, style: ZmoType.micro.copyWith(color: tokens.textTertiary)),
+              ),
+              for (final SessionSummary session in groups[group]!) ...<Widget>[
+                _DrawerSessionRow(
+                  session: session,
+                  onTap: () {
+                    Scaffold.of(context).closeDrawer();
+                    widget.onSessionTap(session);
+                  },
+                  onMore: () => _openActions(session),
+                ),
+                Divider(height: 1, color: tokens.line),
+              ],
+            ],
         if (widget.archivedSessions.isNotEmpty) ...<Widget>[
           TextButton.icon(
             key: const Key('drawer-archived-toggle'),
