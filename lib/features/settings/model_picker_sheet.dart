@@ -342,19 +342,24 @@ class _ModelPickerSheetState extends State<ModelPickerSheet> {
       key: Key('model-picker-tab-$index'),
       borderRadius: BorderRadius.circular(tokens.radiusXs),
       onTap: () => setState(() => _tab = index),
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 36),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? tokens.accentSoft : tokens.surfaceSubtle,
-          borderRadius: BorderRadius.circular(tokens.radiusXs),
-        ),
-        child: Text(
-          label,
-          style: ZmoType.caption.copyWith(
-            color: selected ? tokens.text : tokens.textSecondary,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: selected ? tokens.accentSoft : tokens.surfaceSubtle,
+              borderRadius: BorderRadius.circular(tokens.radiusXs),
+            ),
+            child: Text(
+              label,
+              style: ZmoType.caption.copyWith(
+                color: selected ? tokens.text : tokens.textSecondary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
           ),
         ),
       ),

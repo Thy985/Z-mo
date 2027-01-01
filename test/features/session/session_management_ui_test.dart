@@ -235,6 +235,11 @@ void main() {
     );
     await _pumpDrawer(tester, sessions: <SessionSummary>[today, yesterday, earlier]);
     expect(find.byKey(const Key('drawer-filter-all')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('drawer-filter-all'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(tester.getSize(find.byKey(const Key('drawer-filter-all'))).width, lessThan(300));
     expect(find.byKey(const Key('drawer-group-today')), findsOneWidget);
     expect(find.byKey(const Key('drawer-group-yesterday')), findsOneWidget);
     expect(find.byKey(const Key('drawer-group-earlier')), findsOneWidget);

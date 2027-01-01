@@ -19,6 +19,16 @@ enum ChatConnectionState { connecting, ready, offline, failed }
 ///
 /// 保存采用 300ms 去抖，流式每个 delta 都会进入待保存快照；停止/结束/断连立即落库，
 /// 因而切走、刷新、重开都不会丢已生成内容。
+/// 引擎英文审批 summary → 中文模板；已有中文 summary 原样保留。
+String localizeApprovalSummary(String raw) {
+  final String text = raw.trim();
+  if (text.isEmpty) return '需要确认后才能继续';
+  if (RegExp(r'[\u4e00-\u9fff]').hasMatch(text)) return text;
+  final String lower = text.toLowerCase();
+  if (lower.contains('high risk')) return '高风险工具需要你明确同意';
+  return '需要确认后才能继续';
+}
+
 class ChatController extends ChangeNotifier {
   ChatController({
     required this.engine,
@@ -1646,7 +1656,7 @@ class ChatController extends ChangeNotifier {
         ChatApproval(
           interactionId: id,
           toolName: '${payload['toolName'] ?? '工具'}',
-          summary: '${payload['summary'] ?? '需要确认后才能继续'}',
+          summary: localizeApprovalSummary('${payload['summary'] ?? ''}'),
           detail: _detailText(payload['detail']),
           options: options,
           status: turnEnded ? ChatApprovalStatus.stale : ChatApprovalStatus.pending,

@@ -95,21 +95,24 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
               key: Key('drawer-filter-$id'),
               borderRadius: BorderRadius.circular(tokens.radiusXs),
               onTap: () => setState(() => _filter = id),
-              child: Container(
-                constraints: BoxConstraints(
-                  minHeight: math.max(32, 28 * MediaQuery.textScalerOf(context).scale(1)),
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: _filter == id ? tokens.accentSoft : tokens.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(tokens.radiusXs),
-                ),
-                child: Text(
-                  label,
-                  style: ZmoType.caption.copyWith(
-                    color: _filter == id ? tokens.text : tokens.textSecondary,
-                    fontWeight: _filter == id ? FontWeight.w600 : FontWeight.w400,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: _filter == id ? tokens.accentSoft : tokens.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(tokens.radiusXs),
+                    ),
+                    child: Text(
+                      label,
+                      style: ZmoType.caption.copyWith(
+                        color: _filter == id ? tokens.text : tokens.textSecondary,
+                        fontWeight: _filter == id ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
                   ),
                 ),
               ),

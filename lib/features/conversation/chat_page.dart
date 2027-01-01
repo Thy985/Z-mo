@@ -102,6 +102,11 @@ class _ChatPageState extends State<ChatPage> {
       widget.attachmentPicker ?? const PlatformAttachmentPicker();
   late final WorkspaceBrowser _workspace = widget.workspaceBrowser ?? EngineWorkspaceBrowser();
   bool _atBottom = true;
+  bool _hasNewContent = false;
+  int _lastContentSignature = 0;
+  bool _connectSlow = false;
+  Timer? _connectTimer;
+  final GlobalKey _pinnedApprovalKey = GlobalKey();
   late final Listenable _repaint = Listenable.merge(<Listenable>[_controller, widget.modelStore]);
 
   EffectiveModel get _model => widget.modelStore.value;
@@ -120,6 +125,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     _controller.removeListener(_onControllerChanged);
+    _connectTimer?.cancel();
     _scroll.dispose();
     _input.dispose();
     _focus.dispose();
@@ -146,7 +152,55 @@ class _ChatPageState extends State<ChatPage> {
         selection: TextSelection.collapsed(offset: draft.length),
       );
     }
+    // 首次连接 5s 内不显示「重新连接」，超时才允许手动重连。
+    if (_controller.connection == ChatConnectionState.connecting) {
+      if (_connectTimer == null && !_connectSlow) {
+        _connectTimer = Timer(const Duration(seconds: 5), () {
+          if (!mounted) return;
+          _connectTimer = null;
+          setState(() => _connectSlow = true);
+        });
+      }
+    } else {
+      _connectTimer?.cancel();
+      _connectTimer = null;
+      if (_connectSlow) _connectSlow = false;
+    }
+    // 上滑阅读时新帧/新回合到达：只标记「新内容」，不改用户滚动位置。
+    final int signature = _contentSignature();
+    if (!_atBottom && signature != _lastContentSignature) {
+      _hasNewContent = true;
+    }
+    _lastContentSignature = signature;
     if (_atBottom) _scrollToBottomSoon();
+    if (mounted) setState(() {});
+  }
+
+  int _contentSignature() {
+    final List<ChatBlock> blocks = _controller.session.blocks;
+    final int lastText = blocks.isEmpty
+        ? 0
+        : blocks.last.text.length + (blocks.last.detail?.length ?? 0);
+    return blocks.length * 100000 + lastText + _controller.approvals.length * 7;
+  }
+
+  void _scrollToApproval() {
+    final BuildContext? target = _pinnedApprovalKey.currentContext;
+    if (target != null) {
+      Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+      return;
+    }
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        _scroll.position.maxScrollExtent,
+        duration: ZmoMotion.resolve(context, ZmoMotion.state),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   void _onScroll() {
@@ -178,6 +232,11 @@ class _ChatPageState extends State<ChatPage> {
       final List<ChatAttachment> picked = await _attachments.pick();
       if (!mounted || picked.isEmpty) return;
       _controller.addAttachments(picked);
+      if (_controller.turnActive) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(duration: Duration(seconds: 4), content: Text('附件已添加，本回合结束或停止后才能发送')),
+        );
+      }
       final String? message = _controller.error;
       if (message != null) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
@@ -250,11 +309,6 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
             actions: <Widget>[
-              if (running)
-                Padding(
-                  padding: const EdgeInsets.only(left: 8),
-                  child: Text('执行中', style: ZmoType.caption.copyWith(color: tokens.accent)),
-                ),
               IconButton(
                 key: const Key('chat-workspace'),
                 onPressed: _openWorkspace,
@@ -291,20 +345,26 @@ class _ChatPageState extends State<ChatPage> {
                     },
                   ),
                 Expanded(child: _messageList(tokens)),
-                if (_controller.pendingApprovalCount > 0)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(tokens.pagePadding, 0, tokens.pagePadding, 4),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(Icons.shield_outlined, size: 15, color: tokens.warning),
-                        const SizedBox(width: 6),
-                        Text(
-                          '待确认 ${_controller.pendingApprovalCount}',
-                          style: ZmoType.caption.copyWith(color: tokens.warning),
-                        ),
-                      ],
+                if (_controller.pendingApprovalCount > 0) ...<Widget>[
+                  _pendingApprovalBar(tokens, _controller.pendingApprovalCount),
+                  for (final ChatApproval approval in _controller.approvals.where(
+                    (ChatApproval a) => a.actionable,
+                  ))
+                    Padding(
+                      key:
+                          identical(
+                            approval,
+                            _controller.approvals.firstWhere(
+                              (ChatApproval a) => a.actionable,
+                              orElse: () => approval,
+                            ),
+                          )
+                          ? _pinnedApprovalKey
+                          : null,
+                      padding: EdgeInsets.fromLTRB(tokens.pagePadding, 0, tokens.pagePadding, 4),
+                      child: _approvalView(tokens, approval, pinned: true),
                     ),
-                  ),
+                ],
                 _composer(tokens, running),
               ],
             ),
@@ -316,21 +376,18 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _messageList(ZmoTokens tokens) {
     final List<ChatBlock> blocks = _controller.session.blocks;
-    final List<ChatApproval> approvals = _controller.approvals;
+    // 待确认审批卡固定在 composer 上方；消息流只保留已处理/失效记录。
+    final List<ChatApproval> approvals = _controller.approvals
+        .where((ChatApproval a) => !a.actionable)
+        .toList(growable: false);
     final int total = blocks.length + approvals.length;
+    final bool connecting = _controller.connection == ChatConnectionState.connecting;
     return Stack(
       children: <Widget>[
-        if (total == 0)
-          Center(
-            child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: tokens.pagePadding * 2),
-              child: Text(
-                '在下方输入第一条消息，开始一次真实回合。',
-                textAlign: TextAlign.center,
-                style: ZmoType.body.copyWith(color: tokens.textTertiary),
-              ),
-            ),
-          )
+        if (total == 0 && connecting)
+          _connectingSkeleton(tokens)
+        else if (total == 0)
+          _emptyState(tokens)
         else
           ListView.builder(
             key: const Key('chat-list'),
@@ -346,38 +403,197 @@ class _ChatPageState extends State<ChatPage> {
           Positioned(
             right: tokens.pagePadding,
             bottom: 12,
-            child: Material(
-              color: tokens.surface,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(tokens.radiusPill),
-                side: BorderSide(color: tokens.line),
-              ),
-              child: InkWell(
-                key: const Key('chat-jump-bottom'),
-                borderRadius: BorderRadius.circular(tokens.radiusPill),
-                onTap: () {
-                  _scroll.animateTo(
-                    _scroll.position.maxScrollExtent,
-                    duration: ZmoMotion.resolve(context, ZmoMotion.state),
-                    curve: Curves.easeOut,
-                  );
-                  setState(() => _atBottom = true);
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(Icons.arrow_downward, size: 15, color: tokens.textSecondary),
-                      const SizedBox(width: 4),
-                      Text('回到底部', style: ZmoType.label.copyWith(color: tokens.textSecondary)),
-                    ],
+            child: Semantics(
+              button: true,
+              label: '回到底部',
+              child: Material(
+                color: tokens.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.radiusPill),
+                  side: BorderSide(color: tokens.line),
+                ),
+                child: InkWell(
+                  key: const Key('chat-jump-bottom'),
+                  borderRadius: BorderRadius.circular(tokens.radiusPill),
+                  onTap: () {
+                    _scroll.animateTo(
+                      _scroll.position.maxScrollExtent,
+                      duration: ZmoMotion.resolve(context, ZmoMotion.state),
+                      curve: Curves.easeOut,
+                    );
+                    setState(() {
+                      _atBottom = true;
+                      _hasNewContent = false;
+                    });
+                  },
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 96, minHeight: 44),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          Icon(Icons.arrow_downward, size: 15, color: tokens.textSecondary),
+                          const SizedBox(width: 4),
+                          Text('回到底部', style: ZmoType.label.copyWith(color: tokens.textSecondary)),
+                          if (_hasNewContent) ...<Widget>[
+                            const SizedBox(width: 6),
+                            Container(
+                              key: const Key('chat-jump-bottom-new'),
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: tokens.accent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 3),
+                            Text('新内容', style: ZmoType.caption.copyWith(color: tokens.accent)),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
       ],
+    );
+  }
+
+  Widget _connectingSkeleton(ZmoTokens tokens) {
+    return Padding(
+      key: const Key('chat-connecting-skeleton'),
+      padding: EdgeInsets.symmetric(horizontal: tokens.pagePadding, vertical: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          for (final double widthFactor in const <double>[1.0, 0.8, 0.6])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: FractionallySizedBox(
+                widthFactor: widthFactor,
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(tokens.radiusSm),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyState(ZmoTokens tokens) {
+    final List<(String, String)> examples = <(String, String)>[
+      ('看看工作区', '看看工作区里有什么文件'),
+      ('写个小脚本', '写个小脚本统计文本词频'),
+      ('解释这段报错', '解释这段报错'),
+      ('新建项目', '新建一个 Node.js 项目'),
+    ];
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double cardWidth = (constraints.maxWidth - tokens.pagePadding * 2 - 8) / 2;
+        return SingleChildScrollView(
+          padding: EdgeInsets.symmetric(horizontal: tokens.pagePadding, vertical: 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: <Widget>[
+              const SizedBox(height: 12),
+              Text(
+                '有什么可以帮你？',
+                style: ZmoType.title.copyWith(color: tokens.text, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '在下方输入你的问题，或点一个示例开始',
+                textAlign: TextAlign.center,
+                style: ZmoType.caption.copyWith(color: tokens.textTertiary),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: <Widget>[
+                  for (int i = 0; i < examples.length; i++)
+                    SizedBox(
+                      width: cardWidth,
+                      child: Material(
+                        color: tokens.surfaceSubtle,
+                        borderRadius: BorderRadius.circular(tokens.radiusSm),
+                        child: InkWell(
+                          key: Key('chat-example-$i'),
+                          borderRadius: BorderRadius.circular(tokens.radiusSm),
+                          onTap: () {
+                            final String text = examples[i].$2;
+                            _input.value = TextEditingValue(
+                              text: text,
+                              selection: TextSelection.collapsed(offset: text.length),
+                            );
+                            _controller.setDraft(text);
+                            _focus.requestFocus();
+                            setState(() {});
+                          },
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(minHeight: 44),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(tokens.radiusSm),
+                                border: Border.all(color: tokens.line),
+                              ),
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                examples[i].$1,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: ZmoType.label.copyWith(color: tokens.text),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _pendingApprovalBar(ZmoTokens tokens, int count) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(tokens.pagePadding, 0, tokens.pagePadding, 2),
+      child: Semantics(
+        button: true,
+        label: '待确认 $count，点击定位审批',
+        child: InkWell(
+          key: const Key('chat-pending-approvals'),
+          borderRadius: BorderRadius.circular(tokens.radiusXs),
+          onTap: _scrollToApproval,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.shield_outlined, size: 15, color: tokens.warning),
+                const SizedBox(width: 6),
+                Text('待确认 $count', style: ZmoType.caption.copyWith(color: tokens.warning)),
+                const SizedBox(width: 6),
+                Text('查看', style: ZmoType.caption.copyWith(color: tokens.textTertiary)),
+                Icon(Icons.expand_more, size: 16, color: tokens.textTertiary),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -645,13 +861,13 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _approvalView(ZmoTokens tokens, ChatApproval approval) {
+  Widget _approvalView(ZmoTokens tokens, ChatApproval approval, {bool pinned = false}) {
     final ChatApprovalOption? deny = approval.optionForKind('deny');
     final ChatApprovalOption? allowSession = approval.optionForKind('allowAlways');
     final ChatApprovalOption? allowOnce = approval.optionForKind('allowOnce');
     return Container(
       key: Key('approval-${approval.interactionId}'),
-      margin: const EdgeInsets.only(top: 12),
+      margin: EdgeInsets.only(top: pinned ? 4 : 12),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: tokens.surface,
@@ -696,18 +912,30 @@ class _ChatPageState extends State<ChatPage> {
           Text(approval.summary, style: ZmoType.body.copyWith(color: tokens.text)),
           if (approval.detail.trim().isNotEmpty) ...<Widget>[
             const SizedBox(height: 6),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: tokens.surfaceSubtle,
+            Material(
+              color: tokens.surfaceSubtle,
+              borderRadius: BorderRadius.circular(tokens.radiusXs),
+              child: InkWell(
+                key: Key('approval-${approval.interactionId}-detail'),
                 borderRadius: BorderRadius.circular(tokens.radiusXs),
-              ),
-              child: Text(
-                approval.detail.trim(),
-                maxLines: 4,
-                overflow: TextOverflow.ellipsis,
-                style: ZmoType.mono.copyWith(fontSize: 11, color: tokens.textSecondary),
+                onTap: () => _showApprovalDetail(tokens, approval),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        approval.detail.trim(),
+                        maxLines: 4,
+                        overflow: TextOverflow.ellipsis,
+                        style: ZmoType.mono.copyWith(fontSize: 11, color: tokens.textSecondary),
+                      ),
+                      const SizedBox(height: 4),
+                      Text('查看完整命令', style: ZmoType.micro.copyWith(color: tokens.accent)),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
@@ -747,7 +975,6 @@ class _ChatPageState extends State<ChatPage> {
                     label: '拒绝',
                     option: deny,
                     approval: approval,
-                    filled: false,
                     danger: true,
                   ),
                   _approvalButton(
@@ -756,7 +983,7 @@ class _ChatPageState extends State<ChatPage> {
                     label: '本会话允许',
                     option: allowSession,
                     approval: approval,
-                    filled: false,
+                    secondary: true,
                   ),
                   _approvalButton(
                     tokens,
@@ -764,7 +991,7 @@ class _ChatPageState extends State<ChatPage> {
                     label: '允许一次',
                     option: allowOnce,
                     approval: approval,
-                    filled: true,
+                    accent: true,
                   ),
                 ],
               ),
@@ -782,7 +1009,6 @@ class _ChatPageState extends State<ChatPage> {
                     label: '拒绝',
                     option: deny,
                     approval: approval,
-                    filled: false,
                     danger: true,
                   ),
                   _approvalButton(
@@ -791,7 +1017,7 @@ class _ChatPageState extends State<ChatPage> {
                     label: '本会话允许',
                     option: allowSession,
                     approval: approval,
-                    filled: false,
+                    secondary: true,
                   ),
                   _approvalButton(
                     tokens,
@@ -799,7 +1025,7 @@ class _ChatPageState extends State<ChatPage> {
                     label: '允许一次',
                     option: allowOnce,
                     approval: approval,
-                    filled: true,
+                    accent: true,
                   ),
                 ],
               ),
@@ -815,8 +1041,9 @@ class _ChatPageState extends State<ChatPage> {
     required String label,
     required ChatApprovalOption? option,
     required ChatApproval approval,
-    required bool filled,
     bool danger = false,
+    bool accent = false,
+    bool secondary = false,
   }) {
     final bool submitting = approval.status == ChatApprovalStatus.submitting;
     final bool picked = submitting && approval.selectedOptionId == option?.optionId;
@@ -838,58 +1065,132 @@ class _ChatPageState extends State<ChatPage> {
     final VoidCallback? onPressed = enabled
         ? () => _controller.resolveApproval(approval, option.optionId)
         : null;
-    if (filled) {
-      return FilledButton(key: key, onPressed: onPressed, child: child);
+    if (secondary) {
+      return TextButton(
+        key: key,
+        onPressed: onPressed,
+        style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+        child: child,
+      );
     }
     return OutlinedButton(
       key: key,
       onPressed: onPressed,
       style: OutlinedButton.styleFrom(
-        foregroundColor: danger ? tokens.danger : tokens.text,
-        side: BorderSide(color: danger ? tokens.danger.withValues(alpha: 0.4) : tokens.line),
+        minimumSize: const Size(0, 44),
+        foregroundColor: danger ? tokens.danger : (accent ? tokens.accent : tokens.text),
+        side: BorderSide(
+          color: danger
+              ? tokens.danger.withValues(alpha: 0.4)
+              : accent
+              ? tokens.accent.withValues(alpha: 0.5)
+              : tokens.line,
+        ),
       ),
       child: child,
     );
   }
 
+  Future<void> _showApprovalDetail(ZmoTokens tokens, ChatApproval approval) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: tokens.surface,
+      showDragHandle: true,
+      builder: (BuildContext sheetContext) {
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.88),
+            child: Padding(
+              key: const Key('approval-detail-sheet'),
+              padding: EdgeInsets.fromLTRB(tokens.pagePadding, 0, tokens.pagePadding, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    '${approval.toolName} · 完整命令',
+                    style: ZmoType.title.copyWith(color: tokens.text),
+                  ),
+                  const SizedBox(height: 8),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(tokens.radiusSm),
+                        ),
+                        child: SelectableText(
+                          approval.detail.trim(),
+                          style: ZmoType.monoOf(12, color: tokens.textSecondary),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _banner(ZmoTokens tokens, String text) {
+    final bool engineReady = widget.engine.status.state == EngineState.ready;
+    final bool connecting = _controller.connection == ChatConnectionState.connecting;
+    final bool showReconnect =
+        engineReady &&
+        (connecting ? _connectSlow : _controller.connection != ChatConnectionState.ready);
     return Container(
       width: double.infinity,
       margin: EdgeInsets.fromLTRB(tokens.pagePadding, 8, tokens.pagePadding, 0),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
         color: tokens.warningSoft,
         borderRadius: BorderRadius.circular(tokens.radiusSm),
       ),
-      child: Row(
-        children: <Widget>[
-          Icon(Icons.info_outline, size: 16, color: tokens.warning),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(text, style: ZmoType.caption.copyWith(color: tokens.textSecondary)),
-          ),
-          if (widget.engine.status.state != EngineState.ready)
-            TextButton(
-              key: const Key('chat-start-engine'),
-              onPressed: _controller.startEngineAndConnect,
-              child: const Text('启动引擎'),
-            )
-          else if (_controller.connection != ChatConnectionState.ready)
-            TextButton(
-              key: const Key('chat-reconnect'),
-              onPressed: _controller.reconnect,
-              child: const Text('重新连接'),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 44),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.info_outline, size: 16, color: tokens.warning),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(text, style: ZmoType.caption.copyWith(color: tokens.textSecondary)),
             ),
-        ],
+            if (!engineReady)
+              TextButton(
+                key: const Key('chat-start-engine'),
+                onPressed: _controller.startEngineAndConnect,
+                style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+                child: const Text('启动引擎'),
+              )
+            else if (showReconnect)
+              TextButton(
+                key: const Key('chat-reconnect'),
+                onPressed: _controller.reconnect,
+                style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+                child: const Text('重新连接'),
+              ),
+          ],
+        ),
       ),
     );
   }
 
   String? _bannerText() {
     if (widget.engine.status.state != EngineState.ready) {
+      if (widget.engine.status.state == EngineState.starting ||
+          widget.engine.status.state == EngineState.installing) {
+        return '引擎正在启动，稍等…';
+      }
       return '引擎未就绪（${widget.engine.status.phaseLabel}），启动后可发送';
     }
-    if (_controller.connection == ChatConnectionState.connecting) return '正在连接引擎…';
+    if (_controller.connection == ChatConnectionState.connecting) return '正在连接…';
     if (_controller.connection == ChatConnectionState.failed ||
         _controller.connection == ChatConnectionState.offline) {
       return _controller.error ?? '连接已断开，已保留内容';
@@ -987,9 +1288,10 @@ class _ChatPageState extends State<ChatPage> {
                   key: Key('attachment-remove-${attachment.id}'),
                   borderRadius: BorderRadius.circular(tokens.radiusPill),
                   onTap: () => _controller.removeAttachment(attachment),
-                  child: Padding(
-                    padding: const EdgeInsets.all(3),
-                    child: Icon(Icons.close, size: 14, color: tokens.textTertiary),
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Center(child: Icon(Icons.close, size: 15, color: tokens.textTertiary)),
                   ),
                 ),
             ],
@@ -1119,16 +1421,37 @@ class _ChatPageState extends State<ChatPage> {
         _controller.canSend &&
         (_input.text.trim().isNotEmpty || _controller.pendingAttachments.isNotEmpty);
     final bool canQueueSubmit = _controller.canQueue && _input.text.trim().isNotEmpty;
+    final bool keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Container(
+      key: const Key('chat-composer'),
       decoration: BoxDecoration(
         color: tokens.bg,
         border: Border(top: BorderSide(color: tokens.line)),
       ),
-      padding: EdgeInsets.fromLTRB(tokens.pagePadding, 8, tokens.pagePadding, 10),
+      padding: EdgeInsets.fromLTRB(
+        tokens.pagePadding,
+        keyboardOpen ? 2 : 8,
+        tokens.pagePadding,
+        keyboardOpen ? 2 : 10,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Align(alignment: Alignment.centerLeft, child: _modelChip(tokens)),
+          if (!keyboardOpen) Align(alignment: Alignment.centerLeft, child: _modelChip(tokens)),
+          if (running && !_controller.hasQueuedTurn && !keyboardOpen)
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '回合进行中：可继续输入，发送后会排队，本回合结束自动发送（仅文本）',
+                  key: const Key('chat-queue-hint'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                ),
+              ),
+            ),
           if (_controller.hasQueuedTurn) ...<Widget>[const SizedBox(height: 6), _queueChip(tokens)],
           if (_controller.pendingAttachments.isNotEmpty) ...<Widget>[
             const SizedBox(height: 6),
@@ -1152,8 +1475,17 @@ class _ChatPageState extends State<ChatPage> {
                 },
               ),
             ),
+            if (running)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '附件已添加，回合结束/停止后才能发送',
+                  key: const Key('chat-attachment-running-hint'),
+                  style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                ),
+              ),
           ],
-          const SizedBox(height: 6),
+          if (!keyboardOpen) const SizedBox(height: 6),
           if (showRetry || _controller.session.lastError != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
@@ -1212,11 +1544,14 @@ class _ChatPageState extends State<ChatPage> {
                   textInputAction: TextInputAction.newline,
                   style: ZmoType.body.copyWith(color: tokens.text),
                   decoration: InputDecoration(
-                    hintText: '描述要改的代码…',
+                    hintText: '说点什么，或粘贴报错…',
                     filled: true,
                     fillColor: tokens.surface,
                     isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: keyboardOpen ? 4 : 11,
+                    ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(tokens.radiusSm),
                       borderSide: BorderSide(color: tokens.line),
@@ -1237,19 +1572,40 @@ class _ChatPageState extends State<ChatPage> {
               ),
               const SizedBox(width: 8),
               if (running) ...<Widget>[
-                IconButton.filled(
-                  key: const Key('chat-queue-send'),
-                  onPressed: canQueueSubmit ? () => unawaited(_send()) : null,
-                  style: IconButton.styleFrom(
-                    backgroundColor: tokens.accent,
-                    disabledBackgroundColor: tokens.surfaceSubtle,
-                    minimumSize: const Size(44, 44),
+                Tooltip(
+                  message: _controller.pendingAttachments.isNotEmpty ? '回合进行中，排队仅支持文本' : '排队发送',
+                  child: Material(
+                    color: canQueueSubmit ? tokens.accent : tokens.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(tokens.radiusXs),
+                    child: InkWell(
+                      key: const Key('chat-queue-send'),
+                      borderRadius: BorderRadius.circular(tokens.radiusXs),
+                      onTap: canQueueSubmit ? () => unawaited(_send()) : null,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 44),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Icon(
+                                Icons.queue,
+                                size: 18,
+                                color: canQueueSubmit ? tokens.onAccent : tokens.textTertiary,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '排队',
+                                style: ZmoType.label.copyWith(
+                                  color: canQueueSubmit ? tokens.onAccent : tokens.textTertiary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                  icon: Icon(
-                    Icons.queue,
-                    color: canQueueSubmit ? tokens.onAccent : tokens.textTertiary,
-                  ),
-                  tooltip: _controller.pendingAttachments.isNotEmpty ? '回合进行中，排队仅支持文本' : '排队发送',
                 ),
                 const SizedBox(width: 6),
                 IconButton.filled(
@@ -1386,17 +1742,26 @@ class _TurnSummary extends StatefulWidget {
 class _TurnSummaryState extends State<_TurnSummary> {
   bool _open = false;
 
+  static String _formatDuration(int ms) {
+    final double seconds = ms / 1000;
+    if (seconds >= 60) {
+      final int minutes = seconds ~/ 60;
+      final int rest = (seconds % 60).round();
+      return '$minutes 分 $rest 秒';
+    }
+    return '${seconds.toStringAsFixed(1)}s';
+  }
+
   @override
   Widget build(BuildContext context) {
     final ZmoTokens tokens = widget.tokens;
     final ChatBlock block = widget.block;
-    final String duration = block.durationMs != null
-        ? '${(block.durationMs! / 1000).toStringAsFixed(1)}s'
-        : '本回合详情';
+    final bool hasDuration = block.durationMs != null;
+    final String title = hasDuration ? '用时 ${_formatDuration(block.durationMs!)}' : '本回合详情';
     final List<String> details = <String>[
-      if (block.stepCount != null) '${block.stepCount} 步',
-      if (block.durationMs != null) duration,
-      if (block.outputTokens != null) '${block.outputTokens} tokens',
+      if (hasDuration) '用时 ${_formatDuration(block.durationMs!)}',
+      if ((block.stepCount ?? 0) > 0) '${block.stepCount} 次工具调用',
+      if (block.outputTokens != null) '约 ${block.outputTokens} 字',
     ];
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -1417,10 +1782,7 @@ class _TurnSummaryState extends State<_TurnSummary> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        Text(
-                          '用时 $duration',
-                          style: ZmoType.micro.copyWith(color: tokens.textTertiary),
-                        ),
+                        Text(title, style: ZmoType.micro.copyWith(color: tokens.textTertiary)),
                         Icon(
                           _open ? Icons.expand_less : Icons.expand_more,
                           size: 15,
@@ -1438,7 +1800,7 @@ class _TurnSummaryState extends State<_TurnSummary> {
             Padding(
               padding: const EdgeInsets.only(top: 2, bottom: 4),
               child: Text(
-                details.join(' · '),
+                details.isEmpty ? '本回合详情' : details.join(' · '),
                 style: ZmoType.micro.copyWith(color: tokens.textTertiary),
               ),
             ),

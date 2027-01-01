@@ -756,6 +756,11 @@ void main() {
       ],
     );
     expect(find.byKey(const Key('home-filter-all')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('home-filter-all'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(tester.getSize(find.byKey(const Key('home-filter-all'))).width, lessThan(390));
     await tester.tap(find.byKey(const Key('home-filter-failed')));
     await tester.pumpAndSettle();
     expect(find.text('失败的'), findsOneWidget);

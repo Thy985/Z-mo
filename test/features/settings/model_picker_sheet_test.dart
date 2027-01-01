@@ -42,6 +42,14 @@ void main() {
     expect(find.text('选择模型'), findsOneWidget);
     expect(find.byKey(const Key('model-picker-tab-0')), findsOneWidget);
     expect(find.byKey(const Key('model-picker-tab-1')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('model-picker-tab-0'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    final Offset tab0 = tester.getTopLeft(find.byKey(const Key('model-picker-tab-0')));
+    final Offset tab1 = tester.getTopLeft(find.byKey(const Key('model-picker-tab-1')));
+    expect(tab0.dy, tab1.dy, reason: '两个 tab 并排');
+    expect(tab1.dx, greaterThan(tab0.dx));
     expect(find.byKey(const Key('model-picker-option-Hy4.1-flash')), findsOneWidget);
     expect(find.byIcon(Icons.check), findsOneWidget);
 
