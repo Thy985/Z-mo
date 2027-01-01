@@ -27,9 +27,11 @@ class _LogChannel extends SelfCheckChannel {
 
   @override
   Future<bool?> run() async {
-    _onLog!(const SelfCheckLog('info', '====== M0 自检开始 ====='));
-    _onLog!(const SelfCheckLog('ok', '[G1] 探针可执行位=true'));
-    _onLog!(const SelfCheckLog('ok', '[G2] node -v = v22.16.0'));
+    // 与 Kotlin SelfCheck.kt 实际输出一致：每侧 5 个等号，结束行带结果。
+    _onLog!(const SelfCheckLog('info', '===== M0 自检开始 ====='));
+    _onLog!(const SelfCheckLog('ok', '[G1][基线] nativeLibraryDir exec 退出码=1'));
+    _onLog!(const SelfCheckLog('ok', '[G2][node] v22.16.0'));
+    _onLog!(const SelfCheckLog('ok', '===== M0 自检结束: 通过 ====='));
     _onDone!(true);
     return true;
   }
@@ -54,7 +56,7 @@ void main() {
     expect(find.text('当前平台没有 Android 自检通道（测试/桌面环境）'), findsOneWidget);
     expect(find.text('开始检查'), findsOneWidget);
   });
-  testWidgets('自检日志把内部门禁代号转成人话，不出现 M0/G1/G2', (WidgetTester tester) async {
+  testWidgets('自检日志按 Kotlin 真实 5 等号格式人话化，不出现 M0/G1/G2', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
@@ -66,7 +68,10 @@ void main() {
     expect(find.textContaining('M0'), findsNothing);
     expect(find.textContaining('[G1]'), findsNothing);
     expect(find.textContaining('[G2]'), findsNothing);
+    expect(find.textContaining('G1'), findsNothing);
+    expect(find.textContaining('G2'), findsNothing);
     expect(find.textContaining('开始兼容性检查'), findsOneWidget);
+    expect(find.textContaining('兼容性检查结束：通过'), findsOneWidget);
     expect(find.textContaining('[文件权限]'), findsOneWidget);
     expect(find.textContaining('[运行环境]'), findsOneWidget);
   });

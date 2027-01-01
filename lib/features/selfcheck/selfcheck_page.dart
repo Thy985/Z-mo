@@ -187,12 +187,24 @@ class _SelfCheckPageState extends State<SelfCheckPage> {
   }
 }
 
-/// 原生日志人话化：M0/G1/G2 内部门禁代号换成用户可读名，技术细节折叠在详情里看。
+/// 原生日志人话化：M0/G1/G2 内部门禁代号换成用户可读名。
+///
+/// 以 Kotlin `SelfCheck.kt` 实际输出为准：`===== M0 自检开始 =====` 与
+/// `===== M0 自检结束: 通过/存在失败项 =====`（每侧 5 个等号），并兜底任意残留代号。
 String _humanizeLog(String raw) {
-  return raw
-      .replaceAll('====== M0 自检开始 =====', '开始兼容性检查')
-      .replaceAll(RegExp(r'\[G1\]'), '[文件权限]')
-      .replaceAll(RegExp(r'\[G2\]'), '[运行环境]');
+  String text = raw;
+  text = text.replaceAll(RegExp(r'=+\s*M0\s*自检开始\s*=+'), '开始兼容性检查');
+  text = text.replaceAllMapped(RegExp(r'=+\s*M0\s*自检结束\s*[:：]?\s*([^=]*?)\s*=+'), (Match match) {
+    final String detail = (match.group(1) ?? '').trim();
+    return detail.isEmpty ? '兼容性检查结束' : '兼容性检查结束：$detail';
+  });
+  text = text.replaceAll(RegExp(r'\[G1\]'), '[文件权限]');
+  text = text.replaceAll(RegExp(r'\[G2\]'), '[运行环境]');
+  // 兜底：任何残留的 M0 / G1 / G2 内部代号（不误伤小写路径如 g1-probe）。
+  text = text.replaceAll(RegExp(r'\bM0\b'), '兼容性检查');
+  text = text.replaceAll(RegExp(r'\bG1\b'), '文件权限');
+  text = text.replaceAll(RegExp(r'\bG2\b'), '运行环境');
+  return text;
 }
 
 class _GateCard extends StatelessWidget {
