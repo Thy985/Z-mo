@@ -3,8 +3,9 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- C1 几何 Z 单色通知图标：两横 + 对角带 -->
     <path
         android:fillColor="#FFFFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M3,4h18v16h-18zM5,6v12h14v-12zM7,8.5l2.5,2.5l-2.5,2.5l1.2,1.2l3.7,-3.7l-3.7,-3.7zM13,15h4v1.5h-4z" />
+        android:pathData="M2,3.2h20v3.4h-20z M2,17.4h20v3.4h-20z M14.4,6.6h4.8l-9.6,10.8h-4.8z" />
 </vector>

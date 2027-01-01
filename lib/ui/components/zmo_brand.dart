@@ -17,37 +17,46 @@ class ZmoBrandMark extends StatelessWidget {
     return Semantics(
       label: semanticLabel,
       image: true,
-      child: CustomPaint(size: Size.square(size), painter: _ZMarkPainter(color ?? tokens.text)),
+      child: CustomPaint(
+        size: Size.square(size),
+        painter: _ZMarkPainter(barColor: color ?? tokens.text, diagColor: tokens.accent),
+      ),
     );
   }
 }
 
 class _ZMarkPainter extends CustomPainter {
-  const _ZMarkPainter(this.color);
+  const _ZMarkPainter({required this.barColor, required this.diagColor});
 
-  final Color color;
+  /// 两横保持正文墨色；对角带用 accent（浅色 #B4531A / 深色 #E5A063）。
+  final Color barColor;
+  final Color diagColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final Paint paint = Paint()
-      ..color = color
+    final Paint barPaint = Paint()
+      ..color = barColor
+      ..isAntiAlias = false;
+    final Paint diagPaint = Paint()
+      ..color = diagColor
       ..isAntiAlias = false;
     final double w = size.width;
     final double h = size.height;
     final double bar = h * 0.17;
-    canvas.drawRect(Rect.fromLTWH(0, h * 0.06, w, bar), paint);
-    canvas.drawRect(Rect.fromLTWH(0, h - h * 0.06 - bar, w, bar), paint);
+    canvas.drawRect(Rect.fromLTWH(0, h * 0.06, w, bar), barPaint);
+    canvas.drawRect(Rect.fromLTWH(0, h - h * 0.06 - bar, w, bar), barPaint);
     final Path diagonal = Path()
       ..moveTo(w * 0.62, h * 0.23)
       ..lineTo(w * 0.86, h * 0.23)
       ..lineTo(w * 0.38, h * 0.77)
       ..lineTo(w * 0.14, h * 0.77)
       ..close();
-    canvas.drawPath(diagonal, paint);
+    canvas.drawPath(diagonal, diagPaint);
   }
 
   @override
-  bool shouldRepaint(_ZMarkPainter oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(_ZMarkPainter oldDelegate) =>
+      oldDelegate.barColor != barColor || oldDelegate.diagColor != diagColor;
 }
 
 /// 品牌字标：`Z-mo`，连字符用信号色；1.3 字号下也不隐藏文字。

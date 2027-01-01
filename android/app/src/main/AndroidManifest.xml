@@ -12,9 +12,10 @@
     <!-- Android 13+ 前台服务通知的运行时权限（拒绝只影响通知可见性，不影响引擎）。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
-        android:label="ZCode"
+        android:label="Z-mo"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round">
         <activity
             android:name=".MainActivity"
             android:exported="true"
