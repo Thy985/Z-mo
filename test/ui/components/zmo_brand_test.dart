@@ -59,6 +59,13 @@ void main() {
     expect(launch21, contains('@color/launch_background'));
     final String notif = File('$res/drawable/ic_stat_zmo.xml').readAsStringSync();
     expect(notif, contains('pathData'));
+
+    final String manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(manifest, contains('android:icon="@mipmap/ic_launcher"'));
+    expect(manifest, contains('android:roundIcon="@mipmap/ic_launcher_round"'));
+    expect(manifest, contains('android:label="Z-mo"'));
+    expect(manifest, isNot(contains('android:label="ZCode"')));
+    expect(File('$res/mipmap-anydpi-v26/ic_launcher_round.xml').existsSync(), isTrue);
   });
 
   for (final Brightness brightness in <Brightness>[Brightness.light, Brightness.dark]) {
