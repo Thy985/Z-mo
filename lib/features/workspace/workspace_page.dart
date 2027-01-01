@@ -186,6 +186,9 @@ class _WorkspacePageState extends State<WorkspacePage> {
     messenger.showSnackBar(
       SnackBar(
         // 有界时长：不跨页残留，也不长时间覆盖对话页输入区。
+        // material_ui 默认 persist = action != null：带「去停止」action 时必须显式关掉，
+        // 否则 scaffold 不启超时定时器，duration 4s 会被忽略。
+        persist: false,
         duration: const Duration(seconds: 4),
         content: const Text('回合进行中，先到对话页点 ■ 停止再切换工作区。'),
         action: widget.onGoStop == null

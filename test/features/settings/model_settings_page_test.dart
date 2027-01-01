@@ -15,7 +15,12 @@ import 'package:zcode_mobile/features/settings/model_settings_page.dart';
 import '../../support/fakes.dart';
 
 class _FakeEngineBridge implements EngineBridge {
-  EngineStatus _status = const EngineStatus(state: EngineState.ready, detail: '127.0.0.1:1');
+  _FakeEngineBridge([
+    this._initial = const EngineStatus(state: EngineState.ready, detail: '127.0.0.1:1'),
+  ]);
+
+  final EngineStatus _initial;
+  late EngineStatus _status = _initial;
   final StreamController<EngineStatus> _controller = StreamController<EngineStatus>.broadcast();
 
   @override
@@ -29,7 +34,7 @@ class _FakeEngineBridge implements EngineBridge {
 
   @override
   Future<void> start() async {
-    _status = const EngineStatus(state: EngineState.ready, detail: '127.0.0.1:1');
+    _status = _initial;
     _controller.add(_status);
   }
 
@@ -158,6 +163,7 @@ void main() {
     WidgetTester tester,
     AuthStatus status, {
     ModelObservation? observation,
+    EngineBridge? engineBridge,
   }) async {
     final FakeSessionRepository sessions = FakeSessionRepository();
     sessions.lastModelValue = observation;
@@ -172,7 +178,7 @@ void main() {
       MaterialApp(
         theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
         home: ModelSettingsPage(
-          engineBridge: _FakeEngineBridge(),
+          engineBridge: engineBridge ?? _FakeEngineBridge(),
           authBackend: _FakeAuthBackend(status),
           modelStore: store,
         ),
@@ -492,5 +498,21 @@ void main() {
     await tester.tap(find.byKey(const Key('model-why-account')));
     await tester.pumpAndSettle();
     expect(find.text('模型配置：Z-mo 账号生效'), findsOneWidget);
+  });
+  testWidgets('模型页引擎状态不平铺 host:port · vX 技术细节', (WidgetTester tester) async {
+    await pumpPage(
+      tester,
+      const AuthStatus(state: AuthState.idle),
+      engineBridge: _FakeEngineBridge(
+        const EngineStatus(
+          state: EngineState.ready,
+          detail: '127.0.0.1:34883 · v4.2.0',
+          port: 34883,
+        ),
+      ),
+    );
+    expect(find.textContaining('127.0.0.1'), findsNothing);
+    expect(find.textContaining('v4.2.0'), findsNothing);
+    expect(find.textContaining('引擎运行中'), findsWidgets);
   });
 }

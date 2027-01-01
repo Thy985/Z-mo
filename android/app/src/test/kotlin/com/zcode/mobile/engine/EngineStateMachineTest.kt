@@ -86,4 +86,12 @@ class EngineStateMachineTest {
         assertEquals(true, snapshot.toMap()["turnInterrupted"])
         assertNull(snapshot.toMap()["reasonCode"])
     }
+    @Test
+    fun `停止引擎时按运行回合或客户端上报判定中断`() {
+        assertFalse(shouldMarkTurnInterrupted(0, false))
+        assertTrue(shouldMarkTurnInterrupted(1, false))
+        assertTrue(shouldMarkTurnInterrupted(0, true))
+        assertTrue(shouldMarkTurnInterrupted(2, true))
+    }
+
 }

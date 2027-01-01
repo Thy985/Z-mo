@@ -8,6 +8,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const MethodChannel channel = MethodChannel('zmo/engine');
   final List<String> calls = <String>[];
+  final List<Object?> turnActiveArgs = <Object?>[];
   Map<String, Object?> statusPayload = <String, Object?>{
     'state': 'stopped',
     'detail': '引擎已停止',
@@ -17,6 +18,7 @@ void main() {
 
   setUp(() {
     calls.clear();
+    turnActiveArgs.clear();
     statusPayload = <String, Object?>{
       'state': 'stopped',
       'detail': '引擎已停止',
@@ -39,6 +41,9 @@ void main() {
             }
             return true;
           case 'stop':
+            return true;
+          case 'turnActive':
+            turnActiveArgs.add(call.arguments);
             return true;
         }
         return null;
@@ -256,5 +261,16 @@ void main() {
       'demo-1',
     );
     expect(workspaceProjectName(''), 'Mobile');
+  });
+  test('reportTurnActive 通过 turnActive 方法上报活跃回合', () async {
+    final PlatformEngineBridge bridge = PlatformEngineBridge(channel: channel);
+    await bridge.reportTurnActive(true);
+    await bridge.reportTurnActive(false);
+    expect(calls.where((String m) => m == 'turnActive').length, 2);
+    expect(turnActiveArgs, <Object?>[
+      <String, Object?>{'active': true},
+      <String, Object?>{'active': false},
+    ]);
+    bridge.dispose();
   });
 }

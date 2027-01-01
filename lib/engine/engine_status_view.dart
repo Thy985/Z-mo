@@ -8,6 +8,14 @@ library;
 
 import 'engine_bridge.dart';
 
+/// 引擎 detail 是否为技术读数（host:port · vX.Y.Z）：只在「技术详情」里展示，
+/// 设置页/模型页/对话页顶部不平铺。
+bool isTechnicalEngineDetail(String detail) {
+  final String text = detail.trim();
+  return RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}:\d+').hasMatch(text) ||
+      RegExp(r'\bv\d+\.\d+\.\d+\b').hasMatch(text);
+}
+
 enum ZmoEnginePhase { idle, busy, bad }
 
 extension EngineStatusView on EngineStatus {

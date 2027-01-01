@@ -207,4 +207,45 @@ void main() {
     expect(find.text('当前工作区：默认工作区'), findsOneWidget);
     expect(find.byKey(const Key('workspace-create')), findsOneWidget);
   });
+  testWidgets('引擎与运行时行不平铺 host:port · vX 技术细节', (WidgetTester tester) async {
+    final FakeSessionRepository sessions = FakeSessionRepository();
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: sessions,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+    );
+    addTearDown(store.dispose);
+    final AppearanceController appearance = AppearanceController(
+      initialSettings: AppearanceSettings.defaults,
+      lowEndProbe: () async => false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: ZmoAppearanceScope(
+          controller: appearance,
+          child: SettingsPage(
+            engineBridge: FakeEngineBridge(
+              const EngineStatus(
+                state: EngineState.ready,
+                detail: '127.0.0.1:34883 · v4.2.0',
+                port: 34883,
+                releaseId: '4.2.0-linux-arm64-b2338d42ea6d',
+              ),
+            ),
+            deviceCheckChannel: FakeDeviceChannel(),
+            byokChannel: ByokChannel(),
+            authBackend: AuthChannel(),
+            sessionRepository: sessions,
+            modelStore: store,
+            workspaceClient: FakeWorkspaceClient('/data/ws/default'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('127.0.0.1'), findsNothing);
+    expect(find.textContaining('v4.2.0'), findsNothing);
+    expect(find.text('引擎与运行时'), findsOneWidget);
+  });
 }

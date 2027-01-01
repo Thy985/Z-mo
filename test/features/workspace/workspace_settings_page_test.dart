@@ -239,11 +239,9 @@ void main() {
     expect(client.setCalls, isEmpty);
     expect(find.text('回合进行中，先到对话页点 ■ 停止再切换工作区。'), findsOneWidget);
     expect(find.text('去停止'), findsWidgets);
-    expect(
-      tester.widget<SnackBar>(find.byType(SnackBar)).duration,
-      const Duration(seconds: 4),
-      reason: 'SnackBar 必须有界时长，不跨页残留',
-    );
+    final SnackBar bar = tester.widget<SnackBar>(find.byType(SnackBar));
+    expect(bar.duration, const Duration(seconds: 4), reason: 'SnackBar 必须有界时长，不跨页残留');
+    expect(bar.persist, isFalse, reason: '带 action 的 SnackBar 必须显式 persist=false，否则永不超时');
     await tester.tap(find.text('去停止').last);
     await tester.pumpAndSettle();
     expect(goStop, 1);
@@ -499,5 +497,16 @@ void main() {
       'workspace-remove-current',
     ].map((String k) => tester.getTopLeft(find.byKey(Key(k))).dy.round()).toSet();
     expect(rows.length, lessThanOrEqualTo(2), reason: '管理按钮组最多两行');
+  });
+  testWidgets('带 action 的 blocked SnackBar 4s 后自动消失', (WidgetTester tester) async {
+    final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient();
+    await pumpPage(tester, client, canSwitchWorkspace: () => false, onGoStop: () {});
+    await tester.tap(find.byKey(const Key('workspace-switch-project-a')), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.text('回合进行中，先到对话页点 ■ 停止再切换工作区。'), findsOneWidget);
+    expect(tester.widget<SnackBar>(find.byType(SnackBar)).persist, isFalse);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.text('回合进行中，先到对话页点 ■ 停止再切换工作区。'), findsNothing);
   });
 }

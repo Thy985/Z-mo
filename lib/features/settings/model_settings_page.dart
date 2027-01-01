@@ -10,6 +10,7 @@ import '../../core/theme/zmo_tokens.dart';
 import '../../ui/components/zmo_model_fallback.dart';
 
 import '../../engine/engine_bridge.dart';
+import '../../engine/engine_status_view.dart';
 import '../../engine/platform_engine_bridge.dart';
 import '../session/session_repository.dart';
 import 'account_display.dart';
@@ -754,7 +755,9 @@ class EngineViewStatus {
       EngineState.stopped => '引擎已停止',
       EngineState.failed => '引擎异常',
     },
-    detail: status.reasonCode == null ? status.detail : '${status.detail}（${status.reasonCode}）',
+    detail: isTechnicalEngineDetail(status.detail)
+        ? (status.reasonCode == null ? '' : status.reasonCode!)
+        : (status.reasonCode == null ? status.detail : '${status.detail}（${status.reasonCode}）'),
     busy: status.state.isBusy,
   );
 

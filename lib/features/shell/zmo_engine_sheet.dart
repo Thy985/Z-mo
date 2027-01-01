@@ -158,7 +158,8 @@ class _ZmoEngineSheetState extends State<ZmoEngineSheet> {
                   ],
                 ),
                 // host:port · 版本属于技术细节：只收进「技术详情」，顶部不再平铺。
-                if (_status.detail.isNotEmpty && !_isTechnicalDetail(_status.detail)) ...<Widget>[
+                if (_status.detail.isNotEmpty &&
+                    !isTechnicalEngineDetail(_status.detail)) ...<Widget>[
                   const SizedBox(height: 8),
                   Text(
                     _status.detail,
@@ -219,12 +220,6 @@ class _ZmoEngineSheetState extends State<ZmoEngineSheet> {
       ),
     );
   }
-}
-
-/// 127.0.0.1:PORT · vX.Y.Z 这类连接读数只在「技术详情」里展示。
-bool _isTechnicalDetail(String detail) {
-  return RegExp(r'^\d{1,3}(?:\.\d{1,3}){3}:\d+').hasMatch(detail.trim()) ||
-      RegExp(r'\bv\d+\.\d+\.\d+\b').hasMatch(detail);
 }
 
 class _TechDetails extends StatefulWidget {

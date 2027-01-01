@@ -69,6 +69,17 @@ class PlatformEngineBridge implements EngineBridge {
     }
   }
 
+  /// 上报 Dart 侧是否有活跃回合：原生停止引擎时据此标记 turnInterrupted。
+  Future<void> reportTurnActive(bool active) async {
+    try {
+      await _channel.invokeMethod<bool>('turnActive', <String, Object?>{'active': active});
+    } on MissingPluginException {
+      // 测试/非 Android 平台无原生实现。
+    } on PlatformException {
+      // 上报失败不影响聊天主链路；原生仍可用 status.json 的 runningTaskCount 兜底。
+    }
+  }
+
   void dispose() {
     _disposed = true;
     _controller.close();

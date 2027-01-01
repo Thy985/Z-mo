@@ -317,7 +317,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ZmoListRow(
                 title: '引擎与运行时',
                 subtitle:
-                    '${_status.stageLabel}${_status.detail.isEmpty ? '' : ' · ${_status.detail}'}',
+                    '${_status.stageLabel}${_status.detail.isEmpty || isTechnicalEngineDetail(_status.detail) ? '' : ' · ${_status.detail}'}',
                 value: _status.phaseLabel,
                 icon: Icons.dns_outlined,
                 chevron: true,

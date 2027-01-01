@@ -98,6 +98,10 @@ class EngineController(private val context: Context) {
     @Volatile
     private var activeTurnCount = 0
 
+    /** Dart 侧上报的活跃回合（AppShell active/background controller 的 turnActive）。 */
+    @Volatile
+    private var clientTurnActive = false
+
     /** 最近一次进入运行中的时刻；稳定运行后清空崩溃预算。 */
     @Volatile
     private var stableSince = 0L
@@ -157,6 +161,16 @@ class EngineController(private val context: Context) {
             "workspace.reset" -> handleWorkspace("workspace.reset", call, result)
             "stop" -> {
                 EngineService.requestStop(context, EngineService.REASON_USER)
+                result.success(true)
+            }
+            "turnActive" -> {
+                val args = call.arguments
+                val active = when (args) {
+                    is Boolean -> args
+                    is Map<*, *> -> args["active"] == true
+                    else -> false
+                }
+                clientTurnActive = active
                 result.success(true)
             }
             else -> result.notImplemented()
@@ -302,8 +316,9 @@ class EngineController(private val context: Context) {
         idleTimer.cancel()
         val current = launcher
         launcher = null
-        val interrupted = activeTurnCount > 0
+        val interrupted = shouldMarkTurnInterrupted(activeTurnCount, clientTurnActive)
         activeTurnCount = 0
+        clientTurnActive = false
 
         val stopping = EngineSnapshot(
             phase = EnginePhase.STOPPING,
@@ -726,8 +741,12 @@ class EngineController(private val context: Context) {
             this.launcher = null
             val runtime = launcher.readRuntimeStatus()
             runCatching { launcher.stop() }
-            val interrupted = activeTurnCount > 0 || snapshot.runningTaskCount > 0 || snapshot.turnInterrupted
+            val interrupted =
+                shouldMarkTurnInterrupted(activeTurnCount, clientTurnActive) ||
+                    snapshot.runningTaskCount > 0 ||
+                    snapshot.turnInterrupted
             activeTurnCount = 0
+            clientTurnActive = false
             val lastExit = message + (runtime?.lastExitReason?.let { "：$it" } ?: "")
             if (stopRequested) return
             if (exhaustedReason == EngineReason.CORE_CRASH_LOOP) {

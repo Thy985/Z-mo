@@ -96,6 +96,16 @@ internal data class EngineSnapshot(
     )
 }
 
+/**
+ * 停止引擎时是否应标记「刚才的回合被中断」。
+ *
+ * status.json 的 runningTaskCount 有 1s 轮询延迟，前台真实回合在跑时可能仍为 0；
+ * Dart 侧 AppShell 会把 active/background controller 的 turnActive 上报到原生，
+ * 两者任一为真都视为有活跃回合。
+ */
+internal fun shouldMarkTurnInterrupted(activeTurnCount: Int, clientTurnActive: Boolean): Boolean =
+    activeTurnCount > 0 || clientTurnActive
+
 /** 状态迁移校验；单测覆盖主路径与异常出口。 */
 internal object EngineStateMachine {
     fun requireTransition(from: EnginePhase, to: EnginePhase, reasonCode: String?) {

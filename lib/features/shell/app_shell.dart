@@ -125,6 +125,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
     _backgroundControllers.clear();
     _activeController?.removeListener(_onActiveControllerChanged);
+    final EngineBridge engine = _engine;
+    if (engine is PlatformEngineBridge) {
+      unawaited(engine.reportTurnActive(false));
+    }
     _workspaceSwitchBlockedNotifier.dispose();
     _subscription?.cancel();
     _models.removeListener(_onModelChanged);
@@ -185,6 +189,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     final bool blocked = _workspaceSwitchBlocked;
     if (_workspaceSwitchBlockedNotifier.value != blocked) {
       _workspaceSwitchBlockedNotifier.value = blocked;
+      final EngineBridge engine = _engine;
+      if (engine is PlatformEngineBridge) {
+        unawaited(engine.reportTurnActive(blocked));
+      }
     }
   }
 
