@@ -18,6 +18,7 @@ import '../home/home_page.dart';
 import '../onboarding/device_check.dart';
 import '../onboarding/device_check_channel.dart';
 import '../session/chat_models.dart';
+import '../session/session_filter.dart';
 import '../session/session_repository.dart';
 import '../session/session_summary.dart';
 import '../settings/auth_channel.dart';
@@ -91,6 +92,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   String? _workspacePath;
   List<String>? _workspaceNames;
   Map<String, int> _workspaceCounts = const <String, int>{};
+  final ValueNotifier<SessionFilter> _sessionFilter = ValueNotifier<SessionFilter>(
+    const SessionFilter(),
+  );
   int? _availableBytes;
   bool _prunedAttachments = false;
   List<SessionSummary> _recentSessions = const <SessionSummary>[];
@@ -132,6 +136,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       unawaited(engine.reportTurnActive(false));
     }
     _workspaceSwitchBlockedNotifier.dispose();
+    _sessionFilter.dispose();
     _subscription?.cancel();
     _models.removeListener(_onModelChanged);
     _models.dispose();
@@ -190,6 +195,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         _workspacePath = path;
         if (names != null) _workspaceNames = names;
       });
+    }
+  }
+
+  List<(String, String)> get _workspaceChoices =>
+      workspaceFilterChoices(_recentSessions, _workspaceNames);
+
+  void _resetSessionFilter() {
+    _sessionFilter.value = const SessionFilter();
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('已清除筛选'), duration: Duration(seconds: 2)));
     }
   }
 
@@ -777,6 +793,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         sessions: _recentSessions,
         archivedSessions: _archivedSessions,
         workspaceNames: _workspaceNames,
+        filter: _sessionFilter.value,
+        filterNotifier: _sessionFilter,
+        workspaceChoices: _workspaceChoices,
+        onResetFilter: _resetSessionFilter,
         freeSpaceLabel: formatSpaceBytes(_availableBytes),
         onNewSession: _focusComposer,
         onSettings: _openSettings,
@@ -803,7 +823,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         onOpenWorkspaceSettings: _openWorkspaceSettings,
         availableBytes: _availableBytes,
         sessions: _recentSessions,
-        workspaceNames: _workspaceNames,
+        filter: _sessionFilter.value,
+        filterNotifier: _sessionFilter,
+        workspaceChoices: _workspaceChoices,
+        onResetFilter: _resetSessionFilter,
         totalSessions: _recentSessions.length,
         draft: _draft,
         canSend: _canSend,

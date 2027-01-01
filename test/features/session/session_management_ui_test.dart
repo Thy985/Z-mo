@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zcode_mobile/core/theme/app_theme.dart';
 import 'package:zcode_mobile/core/theme/zmo_style.dart';
+import 'package:zcode_mobile/features/session/session_filter.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
 import 'package:zcode_mobile/features/shell/zmo_session_drawer.dart';
 
@@ -31,6 +32,7 @@ Future<
     List<SessionSummary> tapped,
     Future<List<SessionSummary>> Function(String query) onSearch,
     List<SessionSummary> searchResults,
+    ValueNotifier<SessionFilter> filterNotifier,
   })
 >
 _pumpDrawer(
@@ -41,7 +43,11 @@ _pumpDrawer(
   bool failSearch = false,
   Size size = const Size(390, 844),
   double textScale = 1.0,
+  ValueNotifier<SessionFilter>? filterNotifier,
 }) async {
+  final ValueNotifier<SessionFilter> notifier =
+      filterNotifier ?? ValueNotifier<SessionFilter>(const SessionFilter());
+  if (filterNotifier == null) addTearDown(notifier.dispose);
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -67,6 +73,9 @@ _pumpDrawer(
           sessions: sessions,
           archivedSessions: archived,
           workspaceNames: workspaceNames,
+          filter: notifier.value,
+          filterNotifier: notifier,
+          workspaceChoices: workspaceFilterChoices(sessions, workspaceNames),
           freeSpaceLabel: '12 GB',
           onNewSession: () => calls.add('new'),
           onSettings: () => calls.add('settings'),
@@ -84,7 +93,28 @@ _pumpDrawer(
   );
   tester.state<ScaffoldState>(find.byType(Scaffold)).openDrawer();
   await tester.pumpAndSettle();
-  return (calls: calls, tapped: tapped, onSearch: onSearch, searchResults: searchResults);
+  return (
+    calls: calls,
+    tapped: tapped,
+    onSearch: onSearch,
+    searchResults: searchResults,
+    filterNotifier: notifier,
+  );
+}
+
+Future<void> _openDrawerFilter(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('drawer-filter-open')));
+  await tester.pumpAndSettle();
+  expect(find.byKey(const Key('filter-sheet')), findsOneWidget);
+}
+
+Future<void> _pickFilter(WidgetTester tester, String key, {bool close = true}) async {
+  await tester.tap(find.byKey(Key(key)));
+  await tester.pumpAndSettle();
+  if (close) {
+    await tester.tap(find.byKey(const Key('filter-sheet-done')));
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {
@@ -224,7 +254,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(result.calls, contains('unarchive:a1'));
   });
-  testWidgets('筛选 chip 命中/不命中 + 今天/昨天/更早分组', (WidgetTester tester) async {
+  testWidgets('一行筛选栏 + 面板状态筛选（44dp、≤56dp）+ 今天/昨天/更早分组', (WidgetTester tester) async {
     final DateTime now = DateTime.now();
     final SessionSummary today = SessionSummary(
       id: 'today',
@@ -245,31 +275,43 @@ void main() {
       hasDraft: true,
     );
     await _pumpDrawer(tester, sessions: <SessionSummary>[today, yesterday, earlier]);
-    expect(find.byKey(const Key('drawer-filter-all')), findsOneWidget);
+    expect(find.text('全部会话'), findsOneWidget);
+    expect(find.byKey(const Key('drawer-filter-badge')), findsNothing);
+    expect(find.byKey(const Key('drawer-filter-reset')), findsNothing);
     expect(
-      tester.getSize(find.byKey(const Key('drawer-filter-all'))).height,
-      greaterThanOrEqualTo(44),
+      tester.getSize(find.byKey(const Key('drawer-filter-bar'))).height,
+      lessThanOrEqualTo(56),
     );
-    expect(tester.getSize(find.byKey(const Key('drawer-filter-all'))).width, lessThan(300));
     expect(find.byKey(const Key('drawer-group-today')), findsOneWidget);
     expect(find.byKey(const Key('drawer-group-yesterday')), findsOneWidget);
     expect(find.byKey(const Key('drawer-group-earlier')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('drawer-filter-running')));
+    await _openDrawerFilter(tester);
+    expect(
+      tester.getSize(find.byKey(const Key('filter-status-all'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(tester.getSize(find.byKey(const Key('filter-status-all'))).width, lessThan(300));
+    // 面板即时生效（未关闭前筛选栏徽标与摘要已更新）。
+    await _pickFilter(tester, 'filter-status-running', close: false);
+    expect(find.text('进行中'), findsWidgets);
+    expect(find.byKey(const Key('drawer-filter-badge')), findsWidgets);
+    await tester.tap(find.byKey(const Key('filter-sheet-done')));
     await tester.pumpAndSettle();
     expect(find.text('今天会话'), findsOneWidget);
     expect(find.text('昨天会话'), findsNothing);
 
-    await tester.tap(find.byKey(const Key('drawer-filter-failed')));
-    await tester.pumpAndSettle();
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-status-failed');
     expect(find.text('昨天会话'), findsOneWidget);
     expect(find.text('今天会话'), findsNothing);
 
-    await tester.tap(find.byKey(const Key('drawer-filter-draft')));
-    await tester.pumpAndSettle();
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-status-draft');
     expect(find.text('更早草稿'), findsOneWidget);
     expect(find.text('今天会话'), findsNothing);
   });
+
   testWidgets('按工作区分组：默认第一/按名升序/已移除/未记录最后，可折叠，归档跟随分组', (WidgetTester tester) async {
     final DateTime now = DateTime.now();
     final List<SessionSummary> sessions = <SessionSummary>[
@@ -290,8 +332,10 @@ void main() {
       size: const Size(390, 1600),
     );
     expect(find.textContaining('默认工作区 ·'), findsWidgets);
-    await tester.tap(find.byKey(const Key('drawer-group-mode-workspace')));
-    await tester.pumpAndSettle();
+    // 切换分组方式不计入徽标。
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-group-workspace');
+    expect(find.byKey(const Key('drawer-filter-badge')), findsNothing);
 
     final double defaultY = tester
         .getTopLeft(find.byKey(const Key('drawer-workspace-group-default')))
@@ -314,7 +358,6 @@ void main() {
       greaterThanOrEqualTo(44),
     );
 
-    // 折叠 proj-a 组后组内会话隐藏，再展开恢复。
     await tester.tap(find.byKey(const Key('drawer-workspace-group-proj-a')));
     await tester.pumpAndSettle();
     expect(find.text('A 会话'), findsNothing);
@@ -322,45 +365,59 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('A 会话'), findsOneWidget);
 
-    // 归档折叠跟随工作区分组。
     await tester.tap(find.byKey(const Key('drawer-archived-toggle')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('drawer-archived-workspace-group-proj-a')), findsOneWidget);
     expect(find.byKey(const Key('drawer-archived-ar1')), findsOneWidget);
   });
 
-  testWidgets('工作区筛选独立 chip 行：≥2 才显示，与状态筛选组合，不改当前工作区', (WidgetTester tester) async {
+  testWidgets('筛选面板工作区列表 ≥2 才显示，与状态筛选组合，徽标 0/1/2 与重置', (WidgetTester tester) async {
     final DateTime now = DateTime.now();
     final List<SessionSummary> sessions = <SessionSummary>[
       _summary('d1', title: '默认一', workspace: 'default', updatedAt: now),
       _summary('a1', title: 'A 会话', workspace: 'proj-a', updatedAt: now, hasDraft: true),
       _summary('u1', title: '未记录会话', updatedAt: now),
     ];
+    final ValueNotifier<SessionFilter> notifier = ValueNotifier<SessionFilter>(
+      const SessionFilter(),
+    );
+    addTearDown(notifier.dispose);
     await _pumpDrawer(
       tester,
       sessions: sessions,
       workspaceNames: const <String>['default', 'proj-a'],
+      filterNotifier: notifier,
     );
-    expect(find.byKey(const Key('drawer-workspace-filter-all')), findsOneWidget);
+    await _openDrawerFilter(tester);
     expect(
-      tester.getSize(find.byKey(const Key('drawer-workspace-filter-all'))).height,
+      tester.getSize(find.byKey(const Key('filter-workspace-all'))).height,
       greaterThanOrEqualTo(44),
     );
-    await tester.tap(find.byKey(const Key('drawer-workspace-filter-proj-a')));
-    await tester.pumpAndSettle();
+    await _pickFilter(tester, 'filter-workspace-proj-a');
     expect(find.text('A 会话'), findsOneWidget);
     expect(find.text('默认一'), findsNothing);
-    await tester.tap(find.byKey(const Key('drawer-filter-draft')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drawer-filter-badge')), findsWidgets);
+    expect(find.text('工作区：proj-a'), findsWidgets);
+
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-status-draft');
+    expect(notifier.value.badge, 2);
+    expect(find.text('草稿 · proj-a'), findsWidgets);
     expect(find.text('A 会话'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('drawer-filter-all')));
+
+    // 清除筛选键立即恢复默认。
+    await tester.tap(find.byKey(const Key('drawer-filter-reset')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('drawer-workspace-filter-unrecorded')));
-    await tester.pumpAndSettle();
+    expect(notifier.value, const SessionFilter());
+    expect(find.text('全部会话'), findsOneWidget);
+    expect(find.byKey(const Key('drawer-filter-badge')), findsNothing);
+
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-workspace-unrecorded');
     expect(find.text('未记录会话'), findsOneWidget);
     expect(find.text('A 会话'), findsNothing);
 
-    // 只有一个工作区时不显示工作区筛选行。
+    // 只有一个工作区且无未记录时，面板内工作区块隐藏。
     await _pumpDrawer(
       tester,
       sessions: <SessionSummary>[
@@ -368,10 +425,11 @@ void main() {
       ],
       workspaceNames: const <String>['default'],
     );
-    expect(find.byKey(const Key('drawer-workspace-filter-all')), findsNothing);
+    await _openDrawerFilter(tester);
+    expect(find.byKey(const Key('filter-workspace-all')), findsNothing);
   });
 
-  testWidgets('搜索命中工作区名显示「工作区：xxx」片段；无会话工作区显示空态', (WidgetTester tester) async {
+  testWidgets('搜索命中工作区名显示片段；纯工作区空态与叠加状态空态口径', (WidgetTester tester) async {
     final result = await _pumpDrawer(
       tester,
       sessions: <SessionSummary>[
@@ -390,13 +448,19 @@ void main() {
 
     await tester.tap(find.byKey(const Key('drawer-search-clear')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('drawer-workspace-filter-proj-b')));
-    await tester.pumpAndSettle();
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-workspace-proj-b');
     expect(find.byKey(const Key('drawer-workspace-empty')), findsOneWidget);
     expect(find.text('该工作区还没有会话'), findsOneWidget);
+
+    // 叠加状态筛选后空态文案为「没有匹配的会话」。
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-status-draft');
+    expect(find.byKey(const Key('drawer-workspace-empty')), findsNothing);
+    expect(find.text('没有匹配的会话'), findsOneWidget);
   });
 
-  testWidgets('360dp+1.3：长工作区名分组与筛选不溢出，行高不增', (WidgetTester tester) async {
+  testWidgets('360dp+1.3：筛选栏与面板不溢出、完成按钮始终可见，分组行高不增', (WidgetTester tester) async {
     final DateTime now = DateTime.now();
     const String longWs = 'a-very-long-workspace-name-for-layout-check';
     await _pumpDrawer(
@@ -410,8 +474,17 @@ void main() {
       size: const Size(360, 640),
       textScale: 1.3,
     );
-    await tester.tap(find.byKey(const Key('drawer-group-mode-workspace')));
-    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.byKey(const Key('drawer-filter-bar'))).height,
+      lessThanOrEqualTo(56),
+    );
+    await _openDrawerFilter(tester);
+    expect(
+      tester.getSize(find.byKey(const Key('filter-sheet-done'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(tester.takeException(), isNull);
+    await _pickFilter(tester, 'filter-group-workspace');
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('drawer-workspace-group-$longWs')), findsOneWidget);
   });

@@ -759,7 +759,7 @@ void main() {
     final ZmoTokens tokens = ZmoTokens.of(context);
     expect(tokens.style.name, 'paper');
   });
-  testWidgets('首页筛选 chip：进行中/失败/草稿命中，模型 chip 热区 ≥44dp', (WidgetTester tester) async {
+  testWidgets('首页一行筛选栏 + 面板状态筛选（44dp、≤56dp），模型 chip 热区 ≥44dp', (WidgetTester tester) async {
     final DateTime now = DateTime.now();
     await pumpHome(
       tester,
@@ -770,20 +770,37 @@ void main() {
         SessionSummary(id: 'd', title: '草稿的', updatedAt: now, hasDraft: true),
       ],
     );
-    expect(find.byKey(const Key('home-filter-all')), findsOneWidget);
+    expect(find.byKey(const Key('home-filter-bar')), findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('home-filter-bar'))).height, lessThanOrEqualTo(56));
+    expect(find.byKey(const Key('home-filter-badge')), findsNothing);
+    await tester.tap(find.byKey(const Key('home-filter-open')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('filter-sheet')), findsOneWidget);
     expect(
-      tester.getSize(find.byKey(const Key('home-filter-all'))).height,
+      tester.getSize(find.byKey(const Key('filter-status-all'))).height,
       greaterThanOrEqualTo(44),
     );
-    expect(tester.getSize(find.byKey(const Key('home-filter-all'))).width, lessThan(390));
-    await tester.tap(find.byKey(const Key('home-filter-failed')));
+    expect(tester.getSize(find.byKey(const Key('filter-status-all'))).width, lessThan(390));
+    await tester.tap(find.byKey(const Key('filter-status-failed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('filter-sheet-done')));
     await tester.pumpAndSettle();
     expect(find.text('失败的'), findsOneWidget);
     expect(find.text('跑着的'), findsNothing);
-    await tester.tap(find.byKey(const Key('home-filter-draft')));
+    expect(find.byKey(const Key('home-filter-badge')), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('home-filter-open')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('filter-status-draft')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('filter-sheet-done')));
     await tester.pumpAndSettle();
     expect(find.text('草稿的'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('home-filter-running')));
+    await tester.tap(find.byKey(const Key('home-filter-open')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('filter-status-running')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('filter-sheet-done')));
     await tester.pumpAndSettle();
     expect(find.text('跑着的'), findsOneWidget);
     expect(
@@ -791,7 +808,7 @@ void main() {
       greaterThanOrEqualTo(44),
     );
   });
-  testWidgets('首页工作区筛选 chip（≥2 工作区才显示）：与状态筛选组合，最近任务仍 ≤3', (WidgetTester tester) async {
+  testWidgets('首页面板工作区筛选（≥2 工作区才显示）：与状态同源，最近任务仍 ≤3', (WidgetTester tester) async {
     final DateTime now = DateTime.now();
     await pumpHome(
       tester,
@@ -801,18 +818,21 @@ void main() {
         SessionSummary(id: 'u1', title: '未记录会话', updatedAt: now),
       ],
     );
-    expect(find.byKey(const Key('home-workspace-filter-all')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-filter-open')));
+    await tester.pumpAndSettle();
     expect(
-      tester.getSize(find.byKey(const Key('home-workspace-filter-all'))).height,
+      tester.getSize(find.byKey(const Key('filter-workspace-all'))).height,
       greaterThanOrEqualTo(44),
     );
-    expect(find.textContaining('默认工作区 ·'), findsWidgets);
-    await tester.tap(find.byKey(const Key('home-workspace-filter-unrecorded')));
+    await tester.tap(find.byKey(const Key('filter-workspace-unrecorded')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('filter-sheet-done')));
     await tester.pumpAndSettle();
     expect(find.text('未记录会话'), findsOneWidget);
     expect(find.text('默认会话'), findsNothing);
+    expect(find.text('工作区：未记录'), findsWidgets);
   });
-  testWidgets('首页工作区筛选 chip 与抽屉同源：含「已移除的工作区」且过滤正确', (WidgetTester tester) async {
+  testWidgets('首页与抽屉筛选同源：含「已移除的工作区」并同步重置', (WidgetTester tester) async {
     final DateTime now = DateTime.now();
     await pumpHome(
       tester,
@@ -825,21 +845,35 @@ void main() {
       ],
       workspaceClientOverride: const _TwoWorkspacesClient('/data/ws/default'),
     );
-    expect(find.byKey(const Key('home-workspace-filter-removed')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-filter-open')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('filter-workspace-removed')), findsOneWidget);
     expect(
-      tester.getSize(find.byKey(const Key('home-workspace-filter-removed'))).height,
+      tester.getSize(find.byKey(const Key('filter-workspace-removed'))).height,
       greaterThanOrEqualTo(44),
     );
-    await tester.tap(find.byKey(const Key('home-workspace-filter-removed')));
+    await tester.tap(find.byKey(const Key('filter-workspace-removed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('filter-sheet-done')));
     await tester.pumpAndSettle();
     expect(find.text('已移除会话'), findsOneWidget);
     expect(find.text('默认会话'), findsNothing);
     expect(find.text('已知会话'), findsNothing);
     expect(find.text('未记录会话'), findsNothing);
-    await tester.tap(find.byKey(const Key('home-workspace-filter-all')));
+
+    // 抽屉打开后回显同一筛选状态与结果。
+    await tester.tap(find.byKey(const Key('topbar-menu')));
     await tester.pumpAndSettle();
-    expect(find.text('默认会话'), findsOneWidget);
-    expect(find.text('已知会话'), findsOneWidget);
-    expect(find.text('已移除会话'), findsOneWidget);
+    expect(find.text('工作区：已移除的工作区'), findsWidgets);
+    expect(find.text('已移除会话'), findsWidgets);
+    expect(find.text('默认会话'), findsNothing);
+    expect(find.byKey(const Key('drawer-filter-badge')), findsWidgets);
+
+    // 抽屉清除筛选后首页同步恢复全部（同源 ValueNotifier）。
+    await tester.tap(find.byKey(const Key('drawer-filter-reset')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drawer-filter-badge')), findsNothing);
+    expect(find.text('全部会话'), findsWidgets);
+    expect(find.byKey(const Key('home-filter-badge')), findsNothing);
   });
 }

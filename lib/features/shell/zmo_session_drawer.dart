@@ -7,8 +7,11 @@ import '../../core/theme/zmo_tokens.dart';
 import '../../core/theme/zmo_type.dart';
 import '../../ui/components/zmo_brand.dart';
 import '../../ui/components/zmo_glass.dart';
+import '../../ui/components/zmo_session_filter_bar.dart';
 import '../../ui/components/zmo_state_view.dart';
 import '../session/session_actions_sheet.dart';
+import '../session/session_filter.dart';
+import '../session/session_filter_sheet.dart';
 import '../session/session_summary.dart';
 
 /// 会话抽屉：任意主页面同一入口；本体实底，仅右缘 14dp 用玻璃。
@@ -20,6 +23,10 @@ class ZmoSessionDrawer extends StatefulWidget {
     required this.sessions,
     this.archivedSessions = const <SessionSummary>[],
     this.workspaceNames,
+    this.filter,
+    this.filterNotifier,
+    this.workspaceChoices = const <(String, String)>[],
+    this.onResetFilter,
     required this.onNewSession,
     required this.onSettings,
     required this.onSessionTap,
@@ -37,6 +44,10 @@ class ZmoSessionDrawer extends StatefulWidget {
 
   /// 当前已知工作区名；null 表示列表未读到（不判已移除）。
   final List<String>? workspaceNames;
+  final SessionFilter? filter;
+  final ValueNotifier<SessionFilter>? filterNotifier;
+  final List<(String, String)> workspaceChoices;
+  final VoidCallback? onResetFilter;
   final VoidCallback onNewSession;
   final VoidCallback onSettings;
   final ValueChanged<SessionSummary> onSessionTap;
@@ -62,158 +73,19 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
   String? _searchError;
   bool _showArchived = false;
   bool _searchFocused = false;
-  String _filter = 'all';
-  String _grouping = 'time';
-  String? _workspaceFilter;
+  ValueNotifier<SessionFilter>? _localNotifier;
   final Set<String> _collapsedWorkspaceGroups = <String>{};
+
+  ValueNotifier<SessionFilter> _notifier() {
+    final ValueNotifier<SessionFilter>? external = widget.filterNotifier;
+    if (external != null) return external;
+    return _localNotifier ??= ValueNotifier<SessionFilter>(widget.filter ?? const SessionFilter());
+  }
 
   bool _isKnownWorkspace(String name) {
     final List<String>? known = widget.workspaceNames;
     if (known == null) return true;
     return known.contains(name);
-  }
-
-  bool _isRemovedWorkspace(SessionSummary s) =>
-      s.workspace != null && !_isKnownWorkspace(s.workspace!);
-
-  bool _matchesFilter(SessionSummary s) {
-    final bool statusMatch = switch (_filter) {
-      'running' => s.state == SessionRunState.running || s.state == SessionRunState.pending,
-      'failed' => s.state == SessionRunState.failed,
-      'draft' => s.hasDraft,
-      _ => true,
-    };
-    if (!statusMatch) return false;
-    final String? wsFilter = _workspaceFilter;
-    if (wsFilter == null) return true;
-    if (wsFilter == '__unrecorded__') return s.workspace == null;
-    if (wsFilter == '__removed__') return _isRemovedWorkspace(s);
-    return s.workspace == wsFilter;
-  }
-
-  List<(String, String)> _workspaceChoices() {
-    final List<String> names = <String>[];
-    final List<String>? known = widget.workspaceNames;
-    if (known != null) {
-      if (known.contains('default')) names.add('default');
-      final List<String> others = known.where((String n) => n != 'default').toList()..sort();
-      names.addAll(others);
-    } else {
-      final Set<String> seen = <String>{
-        for (final SessionSummary s in widget.sessions)
-          if (s.workspace != null) s.workspace!,
-      };
-      if (seen.contains('default')) names.add('default');
-      final List<String> others = seen.where((String n) => n != 'default').toList()..sort();
-      names.addAll(others);
-    }
-    final bool hasUnrecorded = widget.sessions.any((SessionSummary s) => s.workspace == null);
-    final bool hasRemoved = widget.sessions.any(_isRemovedWorkspace);
-    return <(String, String)>[
-      for (final String name in names) (name, workspaceDisplayName(name)),
-      if (hasUnrecorded) ('__unrecorded__', kWorkspaceUnrecorded),
-      if (hasRemoved) ('__removed__', '已移除的工作区'),
-    ];
-  }
-
-  Widget _groupingToggle(ZmoTokens tokens) {
-    Widget segment(String id, String label) {
-      final bool selected = _grouping == id;
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: selected,
-          child: InkWell(
-            key: Key('drawer-group-mode-$id'),
-            borderRadius: BorderRadius.circular(tokens.radiusXs),
-            onTap: () => setState(() => _grouping = id),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 44),
-              child: Center(
-                widthFactor: 1,
-                heightFactor: 1,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: selected ? tokens.accentSoft : tokens.surfaceSubtle,
-                    borderRadius: BorderRadius.circular(tokens.radiusXs),
-                  ),
-                  child: Text(
-                    label,
-                    style: ZmoType.caption.copyWith(
-                      color: selected ? tokens.text : tokens.textSecondary,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: <Widget>[
-          segment('time', '按时间'),
-          const SizedBox(width: 6),
-          segment('workspace', '按工作区'),
-        ],
-      ),
-    );
-  }
-
-  Widget _workspaceFilterChips(ZmoTokens tokens) {
-    final List<(String?, String)> choices = <(String?, String)>[
-      (null, '全部工作区'),
-      ..._workspaceChoices(),
-    ];
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: <Widget>[
-          for (final (String? value, String label) in choices)
-            InkWell(
-              key: Key(
-                value == null
-                    ? 'drawer-workspace-filter-all'
-                    : value == '__unrecorded__'
-                    ? 'drawer-workspace-filter-unrecorded'
-                    : value == '__removed__'
-                    ? 'drawer-workspace-filter-removed'
-                    : 'drawer-workspace-filter-$value',
-              ),
-              borderRadius: BorderRadius.circular(tokens.radiusXs),
-              onTap: () => setState(() => _workspaceFilter = value),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Center(
-                  widthFactor: 1,
-                  heightFactor: 1,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: _workspaceFilter == value ? tokens.accentSoft : tokens.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(tokens.radiusXs),
-                    ),
-                    child: Text(
-                      label,
-                      style: ZmoType.caption.copyWith(
-                        color: _workspaceFilter == value ? tokens.text : tokens.textSecondary,
-                        fontWeight: _workspaceFilter == value ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
   }
 
   String _workspaceGroupKey(SessionSummary s) {
@@ -256,48 +128,33 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
     return '更早';
   }
 
-  Widget _filterChips(ZmoTokens tokens) {
-    final List<(String, String)> options = <(String, String)>[
-      ('all', '全部'),
-      ('running', '进行中'),
-      ('failed', '失败'),
-      ('draft', '草稿'),
-    ];
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: <Widget>[
-          for (final (String id, String label) in options)
-            InkWell(
-              key: Key('drawer-filter-$id'),
-              borderRadius: BorderRadius.circular(tokens.radiusXs),
-              onTap: () => setState(() => _filter = id),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Center(
-                  widthFactor: 1,
-                  heightFactor: 1,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: _filter == id ? tokens.accentSoft : tokens.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(tokens.radiusXs),
-                    ),
-                    child: Text(
-                      label,
-                      style: ZmoType.caption.copyWith(
-                        color: _filter == id ? tokens.text : tokens.textSecondary,
-                        fontWeight: _filter == id ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+  Widget _filterBar(ZmoTokens tokens) {
+    final ValueNotifier<SessionFilter> notifier = _notifier();
+    return ListenableBuilder(
+      listenable: notifier,
+      builder: (BuildContext context, Widget? _) {
+        final SessionFilter filter = notifier.value;
+        return ZmoSessionFilterBar(
+          key: const Key('drawer-filter-bar'),
+          filter: filter,
+          choices: widget.workspaceChoices,
+          keyPrefix: 'drawer',
+          onOpen: () => showSessionFilterSheet(
+            context,
+            initial: filter,
+            workspaceChoices: widget.workspaceChoices,
+            onChanged: (SessionFilter next) => notifier.value = next,
+          ),
+          onReset:
+              widget.onResetFilter ??
+              () {
+                notifier.value = const SessionFilter();
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('已清除筛选'), duration: Duration(seconds: 2)),
+                );
+              },
+        );
+      },
     );
   }
 
@@ -305,14 +162,21 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
   void initState() {
     super.initState();
     _searchFocus.addListener(_onFocusChanged);
+    _notifier().addListener(_onFilterChanged);
+  }
+
+  void _onFilterChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _notifier().removeListener(_onFilterChanged);
     _searchFocus.removeListener(_onFocusChanged);
     _searchFocus.dispose();
     _search.dispose();
+    _localNotifier?.dispose();
     super.dispose();
   }
 
@@ -435,6 +299,7 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
                     const SizedBox(height: 8),
                     _searchField(tokens),
                     const SizedBox(height: 6),
+                    _filterBar(tokens),
                     Expanded(child: _body(tokens)),
                     Divider(height: 1, color: tokens.line),
                     const SizedBox(height: 4),
@@ -596,19 +461,24 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
         ),
       );
     }
+    final SessionFilter filter = _notifier().value;
     final List<SessionSummary> filtered = widget.sessions
-        .where(_matchesFilter)
+        .where(
+          (SessionSummary s) =>
+              sessionMatchesFilter(s, filter, knownWorkspaceNames: widget.workspaceNames),
+        )
         .toList(growable: false);
-    final List<(String, String)> wsChoices = _workspaceChoices();
+    final bool pureWorkspaceEmpty =
+        filter.workspace != null &&
+        filter.status == 'all' &&
+        _query.trim().isEmpty &&
+        filtered.isEmpty;
     return ListView(
       children: <Widget>[
-        _groupingToggle(tokens),
-        _filterChips(tokens),
-        if (wsChoices.length >= 2) _workspaceFilterChips(tokens),
         if (filtered.isEmpty)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            child: _workspaceFilter != null
+            child: pureWorkspaceEmpty
                 ? const ZmoStateView(
                     key: Key('drawer-workspace-empty'),
                     compact: true,
@@ -622,7 +492,7 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
                     style: ZmoType.caption.copyWith(color: tokens.textTertiary),
                   ),
           )
-        else if (_grouping == 'workspace')
+        else if (filter.grouping == 'workspace')
           ..._buildWorkspaceGroups(tokens, filtered, archived: false)
         else
           ..._buildTimeGroups(tokens, filtered, archived: false),
@@ -638,7 +508,7 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
             label: Text('已归档（${widget.archivedSessions.length}）'),
           ),
           if (_showArchived)
-            if (_grouping == 'workspace')
+            if (filter.grouping == 'workspace')
               ..._buildWorkspaceGroups(tokens, widget.archivedSessions, archived: true)
             else
               ..._buildTimeGroups(tokens, widget.archivedSessions, archived: true),
