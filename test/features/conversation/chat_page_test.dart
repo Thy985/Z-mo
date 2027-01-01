@@ -8,6 +8,7 @@ import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
 import 'package:zcode_mobile/features/attachment/attachment_channel.dart';
 import 'package:zcode_mobile/features/attachment/attachment_models.dart';
+import 'package:zcode_mobile/features/conversation/chat_controller.dart';
 import 'package:zcode_mobile/features/conversation/chat_page.dart';
 import 'package:zcode_mobile/features/session/chat_diff.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
@@ -36,6 +37,7 @@ _pumpChat(
   VoidCallback? onRelogin,
   AttachmentPicker? attachmentPicker,
   WorkspaceBrowser? workspaceBrowser,
+  ValueChanged<ChatController>? onControllerBackground,
   bool settle = true,
 }) async {
   tester.view.physicalSize = size;
@@ -77,6 +79,7 @@ _pumpChat(
         onRelogin: onRelogin,
         attachmentPicker: attachmentPicker,
         workspaceBrowser: workspaceBrowser,
+        onControllerBackground: onControllerBackground,
       ),
     ),
   );
@@ -566,6 +569,30 @@ void main() {
     expect(find.text('lib/main.dart'), findsNothing, reason: '文件头按行渲染，不是独立标题');
     expect(find.text('── lib/main.dart'), findsOneWidget);
     expect(find.text('+new'), findsOneWidget);
+  });
+
+  testWidgets('离开页面时活跃回合控制器交给外层后台保留，仍能收到完成帧', (WidgetTester tester) async {
+    ChatController? handed;
+    final result = await _pumpChat(
+      tester,
+      onControllerBackground: (ChatController controller) => handed = controller,
+    );
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, 'quicksort'), assistantRow(1, '...')],
+      phase: 'running',
+    );
+    await tester.pump();
+    expect(find.text('执行中'), findsOneWidget);
+
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await tester.pump();
+    expect(handed, isNotNull);
+    expect(handed!.turnActive, isTrue, reason: '活跃回合不能随页面销毁而关闭连接');
+
+    result.factory.emitSnapshot(phase: 'completedSuccess');
+    await tester.pump();
+    expect(handed!.session.runState, SessionRunState.idle);
+    handed!.dispose();
   });
 }
 

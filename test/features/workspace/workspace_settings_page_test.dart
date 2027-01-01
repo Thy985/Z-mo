@@ -193,12 +193,91 @@ void main() {
     final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient();
     await pumpPage(tester, client, canSwitchWorkspace: () => false);
 
-    await tester.tap(find.byKey(const Key('workspace-switch-project-a')));
+    expect(find.byKey(const Key('workspace-turn-active-notice')), findsOneWidget);
+    expect(find.textContaining('请先停止'), findsOneWidget);
+    expect(
+      tester.widget<TextButton>(find.byKey(const Key('workspace-switch-project-a'))).onPressed,
+      isNull,
+    );
+    expect(
+      tester.widget<IconButton>(find.byKey(const Key('workspace-remove-project-a'))).onPressed,
+      isNull,
+    );
+    expect(
+      tester.widget<OutlinedButton>(find.byKey(const Key('workspace-input-path'))).onPressed,
+      isNull,
+    );
+    await tester.tap(find.byKey(const Key('workspace-switch-project-a')), warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(find.text('更改工作区？'), findsNothing);
     expect(client.setCalls, isEmpty);
-    expect(find.byKey(const Key('workspace-error-bar')), findsOneWidget);
-    expect(find.textContaining('请先停止'), findsOneWidget);
+    expect(find.byKey(const Key('workspace-error-bar')), findsNothing);
+  });
+
+  testWidgets('活跃回合时移除/恢复默认/输入路径均禁用且不 detach，空闲时正常', (WidgetTester tester) async {
+    final FakeWorkspaceSettingsClient client = FakeWorkspaceSettingsClient(current: 'project-a');
+    int changed = 0;
+    await pumpPage(
+      tester,
+      client,
+      canSwitchWorkspace: () => false,
+      onWorkspaceChanged: () async => changed += 1,
+    );
+
+    expect(find.byKey(const Key('workspace-turn-active-notice')), findsOneWidget);
+    expect(
+      tester.widget<TextButton>(find.byKey(const Key('workspace-switch-default'))).onPressed,
+      isNull,
+    );
+    expect(
+      tester.widget<IconButton>(find.byKey(const Key('workspace-remove-project-a'))).onPressed,
+      isNull,
+    );
+    expect(
+      tester.widget<OutlinedButton>(find.byKey(const Key('workspace-reset-default'))).onPressed,
+      isNull,
+    );
+    expect(
+      tester.widget<OutlinedButton>(find.byKey(const Key('workspace-input-path'))).onPressed,
+      isNull,
+    );
+    for (final String key in <String>[
+      'workspace-switch-default',
+      'workspace-remove-project-a',
+      'workspace-reset-default',
+      'workspace-input-path',
+    ]) {
+      await tester.tap(find.byKey(Key(key)), warnIfMissed: false);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('更改工作区？'), findsNothing);
+    expect(find.text('恢复默认工作区？'), findsNothing);
+    expect(find.text('从列表移除工作区？'), findsNothing);
+    expect(find.byKey(const Key('workspace-path-input')), findsNothing);
+    expect(client.setCalls, isEmpty);
+    expect(client.removeCalls, isEmpty);
+    expect(client.resetCalls, 0);
+    expect(changed, 0);
+
+    // 空闲后重新打开页面：全部恢复可用。
+    final FakeWorkspaceSettingsClient idle = FakeWorkspaceSettingsClient(current: 'project-a');
+    await pumpPage(
+      tester,
+      idle,
+      canSwitchWorkspace: () => true,
+      onWorkspaceChanged: () async => changed += 1,
+    );
+    expect(find.byKey(const Key('workspace-turn-active-notice')), findsNothing);
+    expect(
+      tester.widget<OutlinedButton>(find.byKey(const Key('workspace-reset-default'))).onPressed,
+      isNotNull,
+    );
+    await tester.tap(find.byKey(const Key('workspace-reset-default')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('workspace-reset-confirm')));
+    await tester.pumpAndSettle();
+    expect(idle.resetCalls, 1);
+    expect(changed, 1);
   });
 
   testWidgets('切换失败显示语义错误条并保留原工作区，可重试/重新选择', (WidgetTester tester) async {

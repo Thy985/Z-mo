@@ -87,6 +87,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   List<SessionSummary> _recentSessions = const <SessionSummary>[];
   List<SessionSummary> _archivedSessions = const <SessionSummary>[];
   ChatController? _activeController;
+  final Map<String, ChatController> _backgroundControllers = <String, ChatController>{};
 
   @override
   void initState() {
@@ -110,6 +111,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    for (final ChatController controller in _backgroundControllers.values) {
+      controller.removeListener(_onBackgroundControllerChanged);
+      controller.dispose();
+    }
+    _backgroundControllers.clear();
     _subscription?.cancel();
     _models.removeListener(_onModelChanged);
     _models.dispose();
@@ -161,12 +167,43 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
+  bool get _workspaceSwitchBlocked =>
+      _activeController?.turnActive == true ||
+      _backgroundControllers.values.any((ChatController controller) => controller.turnActive);
+
+  void _adoptBackgroundController(ChatController controller) {
+    _backgroundControllers[controller.session.id] = controller;
+    controller.addListener(_onBackgroundControllerChanged);
+  }
+
+  void _onBackgroundControllerChanged() {
+    final List<String> finished = <String>[];
+    for (final MapEntry<String, ChatController> entry in _backgroundControllers.entries) {
+      if (!entry.value.turnActive) finished.add(entry.key);
+    }
+    if (finished.isEmpty) return;
+    for (final String id in finished) {
+      final ChatController? controller = _backgroundControllers.remove(id);
+      if (controller == null) continue;
+      controller.removeListener(_onBackgroundControllerChanged);
+      controller.dispose();
+    }
+    unawaited(_loadSessions());
+    if (mounted) setState(() {});
+  }
+
+  ChatController? _takeBackgroundController(String sessionId) {
+    final ChatController? existing = _backgroundControllers.remove(sessionId);
+    if (existing != null) existing.removeListener(_onBackgroundControllerChanged);
+    return existing;
+  }
+
   Future<void> _openWorkspaceSettings() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext context) => WorkspaceSettingsPage(
           client: _workspaceClient,
-          canSwitchWorkspace: () => _activeController?.turnActive != true,
+          canSwitchWorkspace: () => !_workspaceSwitchBlocked,
           onWorkspaceChanged: () async {
             await _loadWorkspace();
             final ChatController? controller = _activeController;
@@ -315,6 +352,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           onOpenModel: _openModel,
           onRelogin: _openModel,
           onControllerReady: (ChatController controller) => _activeController = controller,
+          onControllerBackground: _adoptBackgroundController,
           onOpenWorkspaceSettings: _openWorkspaceSettings,
         ),
       ),
@@ -335,16 +373,19 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       unawaited(_loadSessions());
       return;
     }
+    final ChatController? background = _takeBackgroundController(session.id);
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext context) => ChatPage(
-          session: session,
+          session: background?.session ?? session,
+          controller: background,
           repository: _sessions,
           engine: _engine,
           modelStore: _models,
           onOpenModel: _openModel,
           onRelogin: _openModel,
           onControllerReady: (ChatController controller) => _activeController = controller,
+          onControllerBackground: _adoptBackgroundController,
           onOpenWorkspaceSettings: _openWorkspaceSettings,
         ),
       ),
@@ -369,7 +410,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           modelStore: _models,
           workspaceClient: widget.workspaceClient,
           onWorkspaceChanged: _loadWorkspace,
-          canSwitchWorkspace: () => _activeController?.turnActive != true,
+          canSwitchWorkspace: () => !_workspaceSwitchBlocked,
         ),
       ),
     );

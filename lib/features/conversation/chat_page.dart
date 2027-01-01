@@ -40,7 +40,9 @@ class ChatPage extends StatefulWidget {
     this.attachmentPicker,
     this.workspaceBrowser,
     this.onControllerReady,
+    this.onControllerBackground,
     this.onOpenWorkspaceSettings,
+    this.controller,
   });
 
   final ChatSession session;
@@ -66,6 +68,12 @@ class ChatPage extends StatefulWidget {
   /// 控制器就绪回调（仅会话接线用，用于外层跟踪运行中会话的 stop）。
   final ValueChanged<ChatController>? onControllerReady;
 
+  /// 离开页面时若回合仍活跃，把控制器交给外层后台保留（继续收帧/落盘/守卫切换）。
+  final ValueChanged<ChatController>? onControllerBackground;
+
+  /// 外层复用的活跃控制器（重新进入运行中会话时避免双连接）。
+  final ChatController? controller;
+
   /// 跳转工作区设置页（由外层提供，切换后刷新当前工作区）。
   final Future<void> Function()? onOpenWorkspaceSettings;
 
@@ -74,13 +82,15 @@ class ChatPage extends StatefulWidget {
 }
 
 class _ChatPageState extends State<ChatPage> {
-  late final ChatController _controller = ChatController(
-    engine: widget.engine,
-    repository: widget.repository,
-    session: widget.session,
-    transportFactory: widget.transportFactory,
-  );
-  late final TextEditingController _input = TextEditingController(text: widget.session.draft);
+  late final ChatController _controller =
+      widget.controller ??
+      ChatController(
+        engine: widget.engine,
+        repository: widget.repository,
+        session: widget.session,
+        transportFactory: widget.transportFactory,
+      );
+  late final TextEditingController _input = TextEditingController(text: _controller.session.draft);
   final FocusNode _focus = FocusNode();
   final ScrollController _scroll = ScrollController();
   late final AttachmentPicker _attachments =
@@ -98,7 +108,7 @@ class _ChatPageState extends State<ChatPage> {
     _scroll.addListener(_onScroll);
     _input.addListener(_onInputChanged);
     widget.onControllerReady?.call(_controller);
-    unawaited(_controller.initialize());
+    if (widget.controller == null) unawaited(_controller.initialize());
     WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottomSoon());
   }
 
@@ -108,7 +118,11 @@ class _ChatPageState extends State<ChatPage> {
     _scroll.dispose();
     _input.dispose();
     _focus.dispose();
-    _controller.dispose();
+    if (_controller.turnActive && widget.onControllerBackground != null) {
+      widget.onControllerBackground!(_controller);
+    } else {
+      _controller.dispose();
+    }
     unawaited(_workspace.close());
     super.dispose();
   }

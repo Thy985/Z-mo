@@ -91,20 +91,13 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
 
   String _displayName(WorkspaceOption option) => option.isDefault ? '默认工作区' : option.name;
 
-  Future<bool> _guardSwitch() async {
-    if (widget.canSwitchWorkspace?.call() == false) {
-      setState(() {
-        _error = '当前有回合进行中，请先停止后再切换工作区';
-        _retryPath = null;
-      });
-      return false;
-    }
-    return true;
-  }
+  bool get _switchBlocked => widget.canSwitchWorkspace?.call() == false;
+
+  bool _guardSwitch() => !_switchBlocked;
 
   Future<void> _confirmSwitch(WorkspaceOption option) async {
-    if (_busy || option.name == _current?.name) return;
-    if (!await _guardSwitch() || !mounted) return;
+    if (_busy || _switchBlocked || option.name == _current?.name) return;
+    if (!_guardSwitch() || !mounted) return;
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
@@ -135,7 +128,7 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
   }
 
   Future<void> _applySetPath(String value) async {
-    if (_busy) return;
+    if (_busy || _switchBlocked) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -169,8 +162,8 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
   }
 
   Future<void> _confirmReset() async {
-    if (_busy || _current?.isDefault != false) return;
-    if (!await _guardSwitch() || !mounted) return;
+    if (_busy || _switchBlocked || _current?.isDefault != false) return;
+    if (!_guardSwitch() || !mounted) return;
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
@@ -216,7 +209,7 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
   }
 
   Future<void> _confirmRemove(WorkspaceOption option) async {
-    if (_busy || option.isDefault) return;
+    if (_busy || _switchBlocked || option.isDefault) return;
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
@@ -295,13 +288,13 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
   }
 
   Future<void> _openPathDialog() async {
-    if (_busy) return;
+    if (_busy || _switchBlocked) return;
     final String? path = await showDialog<String>(
       context: context,
       builder: (BuildContext dialogContext) => const _PathInputDialog(),
     );
     if (path == null || !mounted) return;
-    if (!await _guardSwitch()) return;
+    if (!_guardSwitch()) return;
     await _applySetPath(path);
   }
 
@@ -317,6 +310,7 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final ZmoTokens tokens = ZmoTokens.of(context);
+    final bool blocked = _switchBlocked;
     return Scaffold(
       backgroundColor: tokens.bg,
       appBar: AppBar(
@@ -346,6 +340,7 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
               _FallbackNotice(message: _fallbackReason!),
               const SizedBox(height: 8),
             ],
+            if (blocked) ...<Widget>[const _TurnActiveNotice(), const SizedBox(height: 8)],
             _currentCard(tokens),
             const SizedBox(height: 12),
             Wrap(
@@ -361,7 +356,7 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
                 ),
                 OutlinedButton.icon(
                   key: const Key('workspace-input-path'),
-                  onPressed: _busy ? null : _openPathDialog,
+                  onPressed: _busy || blocked ? null : _openPathDialog,
                   icon: const Icon(Icons.edit_outlined, size: 18),
                   label: const Text('输入路径'),
                   style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
@@ -369,7 +364,7 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
                 if (_current?.isDefault == false)
                   OutlinedButton.icon(
                     key: const Key('workspace-reset-default'),
-                    onPressed: _busy ? null : _confirmReset,
+                    onPressed: _busy || blocked ? null : _confirmReset,
                     icon: const Icon(Icons.restore, size: 18),
                     label: const Text('恢复默认'),
                     style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
@@ -384,7 +379,7 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
               )
             else
               for (final WorkspaceOption option in _items) ...<Widget>[
-                _workspaceRow(tokens, option),
+                _workspaceRow(tokens, option, blocked),
                 const SizedBox(height: 8),
               ],
           ],
@@ -426,14 +421,14 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
     );
   }
 
-  Widget _workspaceRow(ZmoTokens tokens, WorkspaceOption option) {
+  Widget _workspaceRow(ZmoTokens tokens, WorkspaceOption option, bool blocked) {
     final bool isCurrent = option.name == _current?.name;
     return Material(
       color: tokens.surface,
       borderRadius: BorderRadius.circular(tokens.radiusSm),
       child: InkWell(
         key: Key('workspace-item-${option.name}'),
-        onTap: _busy || isCurrent ? null : () => _confirmSwitch(option),
+        onTap: _busy || blocked || isCurrent ? null : () => _confirmSwitch(option),
         borderRadius: BorderRadius.circular(tokens.radiusSm),
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: tokens.listRowHeight),
@@ -477,14 +472,14 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
                 else
                   TextButton(
                     key: Key('workspace-switch-${option.name}'),
-                    onPressed: _busy ? null : () => _confirmSwitch(option),
+                    onPressed: _busy || blocked ? null : () => _confirmSwitch(option),
                     style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
                     child: const Text('切换'),
                   ),
                 if (!option.isDefault)
                   IconButton(
                     key: Key('workspace-remove-${option.name}'),
-                    onPressed: _busy ? null : () => _confirmRemove(option),
+                    onPressed: _busy || blocked ? null : () => _confirmRemove(option),
                     tooltip: '从列表移除',
                     style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
                     icon: Icon(Icons.delete_outline, size: 18, color: tokens.danger),
@@ -492,6 +487,41 @@ class _WorkspaceSettingsPageState extends State<WorkspaceSettingsPage> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TurnActiveNotice extends StatelessWidget {
+  const _TurnActiveNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final ZmoTokens tokens = ZmoTokens.of(context);
+    return Semantics(
+      liveRegion: true,
+      label: '当前有回合进行中，请先停止后再切换工作区',
+      child: Container(
+        key: const Key('workspace-turn-active-notice'),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: tokens.warningSoft,
+          borderRadius: BorderRadius.circular(tokens.radiusSm),
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.info_outline, size: 16, color: tokens.warning),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                '当前有回合进行中，请先停止后再切换工作区',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+              ),
+            ),
+          ],
         ),
       ),
     );
