@@ -423,6 +423,15 @@ class _HomeSessionFilterState extends State<_HomeSessionFilter> {
   String _filter = 'all';
   String? _workspaceFilter;
 
+  bool _isKnownWorkspace(String name) {
+    final List<String>? known = widget.workspaceNames;
+    if (known == null) return true;
+    return known.contains(name);
+  }
+
+  bool _isRemovedWorkspace(SessionSummary s) =>
+      s.workspace != null && !_isKnownWorkspace(s.workspace!);
+
   bool _matches(SessionSummary s) {
     final bool statusMatch = switch (_filter) {
       'running' => s.state == SessionRunState.running || s.state == SessionRunState.pending,
@@ -434,6 +443,7 @@ class _HomeSessionFilterState extends State<_HomeSessionFilter> {
     final String? wsFilter = _workspaceFilter;
     if (wsFilter == null) return true;
     if (wsFilter == '__unrecorded__') return s.workspace == null;
+    if (wsFilter == '__removed__') return _isRemovedWorkspace(s);
     return s.workspace == wsFilter;
   }
 
@@ -454,9 +464,11 @@ class _HomeSessionFilterState extends State<_HomeSessionFilter> {
       names.addAll(others);
     }
     final bool hasUnrecorded = widget.sessions.any((SessionSummary s) => s.workspace == null);
+    final bool hasRemoved = widget.sessions.any(_isRemovedWorkspace);
     final List<(String, String)> choices = <(String, String)>[
       for (final String name in names) (name, workspaceDisplayName(name)),
       if (hasUnrecorded) ('__unrecorded__', kWorkspaceUnrecorded),
+      if (hasRemoved) ('__removed__', '已移除的工作区'),
     ];
     return choices;
   }
@@ -527,6 +539,8 @@ class _HomeSessionFilterState extends State<_HomeSessionFilter> {
                         ? 'home-workspace-filter-all'
                         : value == '__unrecorded__'
                         ? 'home-workspace-filter-unrecorded'
+                        : value == '__removed__'
+                        ? 'home-workspace-filter-removed'
                         : 'home-workspace-filter-$value',
                   ),
                   borderRadius: BorderRadius.circular(tokens.radiusXs),

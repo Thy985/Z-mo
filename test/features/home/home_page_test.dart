@@ -7,6 +7,7 @@ import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/core/theme/zmo_tokens.dart';
 import 'package:zcode_mobile/core/model/model_observation.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
+import 'package:zcode_mobile/engine/platform_engine_bridge.dart';
 import 'package:zcode_mobile/features/onboarding/device_check.dart';
 import 'package:zcode_mobile/features/session/chat_models.dart';
 import 'package:zcode_mobile/features/session/session_summary.dart';
@@ -16,6 +17,19 @@ import 'package:zcode_mobile/ui/components/zmo_brand.dart';
 import 'package:zcode_mobile/ui/components/zmo_status_capsule.dart';
 
 import '../../support/fakes.dart';
+
+class _TwoWorkspacesClient extends FakeWorkspaceClient {
+  const _TwoWorkspacesClient(super.path);
+
+  @override
+  Future<WorkspaceListResult> listWorkspaces() async => const WorkspaceListResult(
+    items: <WorkspaceOption>[
+      WorkspaceOption(name: 'default', path: '/data/ws/default', isDefault: true),
+      WorkspaceOption(name: 'proj-a', path: '/data/ws/proj-a', isDefault: false),
+    ],
+    current: WorkspaceOption(name: 'default', path: '/data/ws/default', isDefault: true),
+  );
+}
 
 void main() {
   const MethodChannel byok = MethodChannel('zmo/byok');
@@ -50,6 +64,7 @@ void main() {
     String? workspacePath = '/data/user/0/com.zcode.mobile/zmo-app',
     Size size = const Size(390, 844),
     ModelObservation? lastModel,
+    EngineWorkspaceClient? workspaceClientOverride,
     bool settle = true,
   }) async {
     tester.view.physicalSize = size;
@@ -70,7 +85,7 @@ void main() {
         deviceCheckChannel: FakeDeviceChannel(
           factsValue: factsAvailable ? (facts ?? deviceFacts()) : null,
         ),
-        workspaceClient: FakeWorkspaceClient(workspacePath),
+        workspaceClient: workspaceClientOverride ?? FakeWorkspaceClient(workspacePath),
         sessionRepository: sessionRepository,
         initialLastModel: lastModel,
         appearanceController: appearanceController,
@@ -796,5 +811,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('未记录会话'), findsOneWidget);
     expect(find.text('默认会话'), findsNothing);
+  });
+  testWidgets('首页工作区筛选 chip 与抽屉同源：含「已移除的工作区」且过滤正确', (WidgetTester tester) async {
+    final DateTime now = DateTime.now();
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+      sessions: <SessionSummary>[
+        SessionSummary(id: 'd1', title: '默认会话', updatedAt: now, workspace: 'default'),
+        SessionSummary(id: 'p1', title: '已知会话', updatedAt: now, workspace: 'proj-a'),
+        SessionSummary(id: 'r1', title: '已移除会话', updatedAt: now, workspace: 'ghost-ws'),
+        SessionSummary(id: 'u1', title: '未记录会话', updatedAt: now),
+      ],
+      workspaceClientOverride: const _TwoWorkspacesClient('/data/ws/default'),
+    );
+    expect(find.byKey(const Key('home-workspace-filter-removed')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('home-workspace-filter-removed'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    await tester.tap(find.byKey(const Key('home-workspace-filter-removed')));
+    await tester.pumpAndSettle();
+    expect(find.text('已移除会话'), findsOneWidget);
+    expect(find.text('默认会话'), findsNothing);
+    expect(find.text('已知会话'), findsNothing);
+    expect(find.text('未记录会话'), findsNothing);
+    await tester.tap(find.byKey(const Key('home-workspace-filter-all')));
+    await tester.pumpAndSettle();
+    expect(find.text('默认会话'), findsOneWidget);
+    expect(find.text('已知会话'), findsOneWidget);
+    expect(find.text('已移除会话'), findsOneWidget);
   });
 }
