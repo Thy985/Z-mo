@@ -113,16 +113,16 @@ void main() {
       expect(observation.registryFallback, isTrue);
 
       final Map<String, Object?> persisted = jsonDecode(store.raw!) as Map<String, Object?>;
-      expect(persisted['version'], 4, reason: '首次加载迁移写成 v4');
+      expect(persisted['version'], 5, reason: '首次加载迁移写成 v5');
       final int writes = store.writes;
       expect(writes, writesBeforeLoad + 1, reason: 'v3→v4 首次加载只写回一次');
 
       final LocalSessionRepository second = LocalSessionRepository(store: store);
       final ChatSession again = (await second.list()).single;
       expect(again.pinned, isFalse);
-      expect(store.writes, writes, reason: '二次加载看到 version=4 不再写盘');
+      expect(store.writes, writes, reason: '二次加载看到 version=5 不再写盘');
       final Map<String, Object?> persistedAgain = jsonDecode(store.raw!) as Map<String, Object?>;
-      expect(persistedAgain['version'], 4);
+      expect(persistedAgain['version'], 5);
     });
 
     test('零消息会话迁移清理时 draft/queuedTurn 一并丢弃', () async {
@@ -149,7 +149,7 @@ void main() {
       expect(await repository.list(), isEmpty);
       expect(await repository.recent(), isEmpty);
       final Map<String, Object?> persisted = jsonDecode(store.raw!) as Map<String, Object?>;
-      expect(persisted['version'], 4);
+      expect(persisted['version'], 5);
       expect(persisted['sessions'], isEmpty);
     });
   });

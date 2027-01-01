@@ -326,7 +326,7 @@ void main() {
     final ChatSession session = (await reopened.list()).single;
     expect(session.turnModel.modelId, 'Hy4.1-flash', reason: '只迁移成消息元数据');
     final Map<String, Object?> persisted = jsonDecode(store.raw!) as Map<String, Object?>;
-    expect(persisted['version'], 4, reason: '迁移后写成当前 schema v4');
+    expect(persisted['version'], 5, reason: '迁移后写成当前 schema v5');
     expect(persisted.containsKey('lastModel'), isFalse);
   });
 
@@ -398,7 +398,7 @@ void main() {
     expect(session.blocks.single.attachments, isEmpty);
     expect(session.blocks.single.diff, isNull);
     final Map<String, Object?> persisted = jsonDecode(store.raw!) as Map<String, Object?>;
-    expect(persisted['version'], 4, reason: '首次加载后整份写回 v4');
+    expect(persisted['version'], 5, reason: '首次加载后整份写回 v5');
     expect(persisted['sessions'], isA<List<Object?>>());
   });
 
@@ -515,7 +515,7 @@ void main() {
     final LocalSessionRepository repository = LocalSessionRepository(store: store);
     await repository.save(repository.create());
     final Map<String, Object?> decoded = jsonDecode(store.raw!) as Map<String, Object?>;
-    expect(decoded['version'], 4);
+    expect(decoded['version'], 5);
     expect(decoded['sessions'], isA<List<Object?>>());
 
     final Map<String, Object?> minimal = <String, Object?>{

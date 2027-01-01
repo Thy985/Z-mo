@@ -381,6 +381,7 @@ class ChatSession {
     this.archivedAt,
     this.titleLocked = false,
     this.queuedTurn,
+    this.workspace,
   }) : blocks = blocks ?? <ChatBlock>[];
 
   final String id;
@@ -411,6 +412,10 @@ class ChatSession {
   String? archivedAt;
   bool titleLocked;
   QueuedTurn? queuedTurn;
+
+  /// 创建会话时所在工作区名（schema v5，可选）；旧会话/读取失败为 null（未记录）。
+  /// 只存工作区名（如 default / 自建名），不存绝对路径；创建后不再改写。
+  String? workspace;
 
   bool get archived => archivedAt != null;
 
@@ -448,6 +453,7 @@ class ChatSession {
     archivedAt: archivedAt,
     titleLocked: titleLocked,
     queuedTurn: queuedTurn,
+    workspace: workspace,
   );
 
   /// 冷启动时进程已离开：running/pending 以及仍标流式/运行中的块统一回落
@@ -516,6 +522,7 @@ class ChatSession {
       pinned: pinned,
       archivedAt: archivedAt,
       hasDraft: draft.trim().isNotEmpty,
+      workspace: workspace,
     );
   }
 
@@ -575,6 +582,7 @@ class ChatSession {
     if (archivedAt != null) 'archivedAt': archivedAt,
     if (titleLocked) 'titleLocked': true,
     if (queuedTurn != null) 'queuedTurn': queuedTurn!.toMap(),
+    if (workspace != null) 'workspace': workspace,
   };
 
   static ChatSession? fromMap(Map<Object?, Object?> map) {
@@ -632,6 +640,7 @@ class ChatSession {
       queuedTurn: map['queuedTurn'] is Map
           ? QueuedTurn.fromMap(Map<Object?, Object?>.from(map['queuedTurn']! as Map))
           : null,
+      workspace: _optionalText(map['workspace']),
     );
     session.normalizeAfterLoad();
     return session;

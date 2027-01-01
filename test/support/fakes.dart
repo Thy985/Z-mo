@@ -272,21 +272,29 @@ class FakeSessionRepository implements SessionRepository {
   }) async {
     final String needle = query.trim().toLowerCase();
     if (needle.isEmpty) return const <SessionSummary>[];
-    return sessions
-        .where((ChatSession item) => includeArchived || !item.archived)
-        .where((ChatSession item) => item.title.toLowerCase().contains(needle))
-        .take(limit)
-        .map((ChatSession item) => item.toSummary())
-        .toList();
+    final List<SessionSummary> results = <SessionSummary>[];
+    for (final ChatSession item in sessions) {
+      if (!includeArchived && item.archived) continue;
+      final String? workspace = item.workspace;
+      final bool workspaceHit =
+          workspace != null &&
+          (workspace.toLowerCase().contains(needle) ||
+              workspaceDisplayName(workspace).toLowerCase().contains(needle));
+      if (!workspaceHit && !item.title.toLowerCase().contains(needle)) continue;
+      results.add(item.toSummary().withSnippet(workspaceHit ? '工作区：$workspace' : null));
+      if (results.length >= limit) break;
+    }
+    return results;
   }
 
   @override
-  ChatSession create() {
+  ChatSession create({String? workspace}) {
     final DateTime now = DateTime.now();
     return ChatSession(
       id: 'sess_test_${now.microsecondsSinceEpoch}',
       createdAt: now,
       updatedAt: now,
+      workspace: workspace,
     );
   }
 }

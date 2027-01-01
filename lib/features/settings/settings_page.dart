@@ -42,6 +42,7 @@ class SettingsPage extends StatefulWidget {
     this.canSwitchWorkspace,
     this.switchGuardListenable,
     this.onGoStop,
+    this.workspaceSessionCounts,
   });
 
   final EngineBridge? engineBridge;
@@ -61,6 +62,7 @@ class SettingsPage extends StatefulWidget {
   final bool Function()? canSwitchWorkspace;
   final Listenable? switchGuardListenable;
   final VoidCallback? onGoStop;
+  final Map<String, int>? workspaceSessionCounts;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -133,6 +135,7 @@ class _SettingsPageState extends State<SettingsPage> {
           canSwitchWorkspace: widget.canSwitchWorkspace,
           switchGuardListenable: widget.switchGuardListenable,
           onGoStop: widget.onGoStop,
+          sessionCounts: widget.workspaceSessionCounts,
           onWorkspaceChanged: () async {
             await _loadWorkspace();
             await widget.onWorkspaceChanged?.call();

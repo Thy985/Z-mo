@@ -24,6 +24,7 @@ class WorkspacePage extends StatefulWidget {
     this.switchGuardListenable,
     this.onGoStop,
     this.onOpenWorkspaceSettings,
+    this.sessionCounts,
   });
 
   final WorkspaceBrowser? browser;
@@ -35,6 +36,9 @@ class WorkspacePage extends StatefulWidget {
 
   /// 旧入口：跳转独立工作区设置页（合并后仅兼容旧测试/调用）。
   final Future<void> Function()? onOpenWorkspaceSettings;
+
+  /// 各工作区名下的会话计数（可选；用于工作区列表与移除提示）。
+  final Map<String, int>? sessionCounts;
 
   /// 列表只显示短路径，完整路径放 tooltip/详情，避免 360dp 截成无信息串。
   static String shortPath(String path) {
@@ -342,15 +346,15 @@ class _WorkspacePageState extends State<WorkspacePage> {
   Future<void> _confirmRemove(WorkspaceOption option) async {
     final EngineWorkspaceClient? client = widget.client;
     if (client == null || _busy || _switchBlocked || option.isDefault) return;
+    final int count = widget.sessionCounts?[option.name] ?? 0;
+    final String contentText = count > 0
+        ? '仅从列表移除「${option.name}」，不会删除目录内的文件。该工作区下有 $count 个会话，移除后历史会话仍保留在列表中。'
+        : '仅从列表移除「${option.name}」，不会删除目录内的文件。';
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext dialogContext) => AlertDialog(
         title: const Text('从列表移除工作区？'),
-        content: Text(
-          '仅从列表移除「${option.name}」，不会删除目录内的文件。',
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-        ),
+        content: Text(contentText, maxLines: 4, overflow: TextOverflow.ellipsis),
         actions: <Widget>[
           TextButton(
             key: const Key('workspace-remove-cancel'),
@@ -996,7 +1000,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        WorkspacePage.shortPath(option.path),
+                        '${WorkspacePage.shortPath(option.path)}'
+                        '${widget.sessionCounts?[option.name] != null ? ' · ${widget.sessionCounts![option.name]} 个会话' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: ZmoType.monoOf(11, color: tokens.textTertiary),

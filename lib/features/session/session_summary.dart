@@ -16,6 +16,7 @@ class SessionSummary {
     this.archivedAt,
     this.hasDraft = false,
     this.matchSnippet,
+    this.workspace,
   });
 
   final String id;
@@ -44,6 +45,9 @@ class SessionSummary {
   /// 搜索命中片段（≤ 80 字符）；仅搜索结果使用。
   final String? matchSnippet;
 
+  /// 创建会话时所在工作区名（schema v5，可选）；null = 未记录。
+  final String? workspace;
+
   SessionSummary withSnippet(String? snippet) => SessionSummary(
     id: id,
     title: title,
@@ -55,7 +59,17 @@ class SessionSummary {
     archivedAt: archivedAt,
     hasDraft: hasDraft,
     matchSnippet: snippet,
+    workspace: workspace,
   );
+}
+
+/// 未记录工作区的旧会话分组/筛选显示名。
+const String kWorkspaceUnrecorded = '未记录';
+
+/// 工作区展示名：default → 默认工作区，null → 未记录，其余原样。
+String workspaceDisplayName(String? workspace) {
+  if (workspace == null || workspace.trim().isEmpty) return kWorkspaceUnrecorded;
+  return workspace == 'default' ? '默认工作区' : workspace;
 }
 
 enum SessionRunState {

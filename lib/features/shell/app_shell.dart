@@ -89,6 +89,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     seed: widget.initialLastModel,
   );
   String? _workspacePath;
+  List<String>? _workspaceNames;
+  Map<String, int> _workspaceCounts = const <String, int>{};
   int? _availableBytes;
   bool _prunedAttachments = false;
   List<SessionSummary> _recentSessions = const <SessionSummary>[];
@@ -176,8 +178,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Future<void> _loadWorkspace() async {
     final WorkspaceInfo? info = await _workspaceClient.fetchInfo();
     final String? path = info?.path ?? await _workspaceClient.fetchPath();
+    List<String>? names;
+    try {
+      final WorkspaceListResult listed = await _workspaceClient.listWorkspaces();
+      names = listed.items.map((WorkspaceOption option) => option.name).toList(growable: false);
+    } on Object {
+      // 读不到列表时保持 null：不把未知工作区误判成已移除。
+    }
     if (mounted) {
-      setState(() => _workspacePath = path);
+      setState(() {
+        _workspacePath = path;
+        if (names != null) _workspaceNames = names;
+      });
     }
   }
 
@@ -261,6 +273,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _openWorkspaceSettings() async {
+    final Map<String, int> counts = _workspaceCounts;
     final bool testClient = _workspaceClient.runtimeType != EngineWorkspaceClient;
     final EngineWorkspaceBrowser? browser = testClient ? null : EngineWorkspaceBrowser();
     final bool blocked = _workspaceSwitchBlocked;
@@ -272,6 +285,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           canSwitchWorkspace: () => !_workspaceSwitchBlocked,
           switchGuardListenable: _workspaceSwitchBlockedNotifier,
           onGoStop: blocked ? _goStop : null,
+          sessionCounts: counts,
           onWorkspaceChanged: () async {
             await _loadWorkspace();
             final ChatController? controller = _activeController;
@@ -323,12 +337,19 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       final List<ChatSession> archived = (await _sessions.list(includeArchived: true))
           .where((ChatSession session) => session.archived)
           .toList(growable: false);
+      final Map<String, int> counts = <String, int>{};
+      for (final ChatSession session in all) {
+        final String? ws = session.workspace;
+        if (ws == null || ws.isEmpty) continue;
+        counts[ws] = (counts[ws] ?? 0) + 1;
+      }
       if (mounted) {
         setState(() {
           _recentSessions = sessions;
           _archivedSessions = archived
               .map((ChatSession session) => session.toSummary())
               .toList(growable: false);
+          _workspaceCounts = counts;
         });
       }
     } on Object {
@@ -384,7 +405,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Future<void> _send() async {
     if (!_canSend) return;
     final String text = _draft.text.trim();
-    final ChatSession session = _sessions.create();
+    // 会话归属 = 创建时固定：读取当前工作区名写入；读取失败写 null 不阻塞发送。
+    String? workspaceName;
+    try {
+      final WorkspaceInfo? info = await _workspaceClient.fetchInfo().timeout(
+        const Duration(milliseconds: 500),
+      );
+      workspaceName = info?.name;
+    } on Object {
+      workspaceName = null;
+    }
+    if (!mounted) return;
+    final ChatSession session = _sessions.create(workspace: workspaceName);
     final DateTime now = DateTime.now();
     // 发送动作开始就把首条用户消息落盘：0.9s 内强杀也保留可恢复回合。
     session.blocks.add(
@@ -468,6 +500,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _openSettings() async {
+    final Map<String, int> counts = _workspaceCounts;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext context) => SettingsPage(
@@ -482,6 +515,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           canSwitchWorkspace: () => !_workspaceSwitchBlocked,
           switchGuardListenable: _workspaceSwitchBlockedNotifier,
           onGoStop: _goStop,
+          workspaceSessionCounts: counts,
         ),
       ),
     );
@@ -742,6 +776,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       drawer: ZmoSessionDrawer(
         sessions: _recentSessions,
         archivedSessions: _archivedSessions,
+        workspaceNames: _workspaceNames,
         freeSpaceLabel: formatSpaceBytes(_availableBytes),
         onNewSession: _focusComposer,
         onSettings: _openSettings,
@@ -768,6 +803,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         onOpenWorkspaceSettings: _openWorkspaceSettings,
         availableBytes: _availableBytes,
         sessions: _recentSessions,
+        workspaceNames: _workspaceNames,
         totalSessions: _recentSessions.length,
         draft: _draft,
         canSend: _canSend,

@@ -35,7 +35,7 @@ abstract interface class SessionRepository implements ModelObservationSource {
   /// 搜索标题 + 预览 + user/assistant 正文；默认不含归档；不落盘不写日志。
   Future<List<SessionSummary>> search(String query, {bool includeArchived = false, int limit = 50});
 
-  ChatSession create();
+  ChatSession create({String? workspace});
 
   /// 全局最近实际模型（冷启动首帧模型展示的唯一来源）。
   @override
@@ -96,7 +96,7 @@ class EmptySessionRepository implements SessionRepository {
   Future<void> saveModelObservation(ModelObservation? observation) async {}
 
   @override
-  ChatSession create() => _newSession();
+  ChatSession create({String? workspace}) => _newSession(workspace: workspace);
 }
 
 /// 本地 JSON 快照仓库：启动加载、按 updatedAt 倒序、保存时整份写回。
@@ -105,11 +105,13 @@ class EmptySessionRepository implements SessionRepository {
 /// v1 快照做幂等迁移：缺字段的记录标记 needsRefresh，由当前账号/registry 重新裁决。
 /// v3 只新增可选字段（用户块附件元数据、回合 diff），旧记录按无附件/无 diff 读取，
 /// 首次落盘即写成 v3；v4 再新增可选管理字段（pinned/archivedAt/titleLocked/queuedTurn），
-/// v3→v4 只补默认值、幂等写回一次，不改写模型观测/消息块/草稿。不做破坏性改写。
+/// v3→v4 只补默认值、幂等写回一次，不改写模型观测/消息块/草稿；v5 新增可选
+/// `workspace`（创建时工作区名），v4→v5 仅补默认值（缺失读为 null=未记录），
+/// 幂等写回一次，不改写其它字段。不做破坏性改写。
 class LocalSessionRepository implements SessionRepository {
   LocalSessionRepository({SessionStore? store}) : _store = store ?? const ChannelSessionStore();
 
-  static const int _schemaVersion = 4;
+  static const int _schemaVersion = 5;
 
   final SessionStore _store;
   final List<ChatSession> _sessions = <ChatSession>[];
@@ -277,8 +279,17 @@ class LocalSessionRepository implements SessionRepository {
     return results;
   }
 
-  /// 只搜标题、预览与 user/assistant 正文；tool/diff/reasoning 与草稿不参与。
+  /// 只搜标题、预览、user/assistant 正文与工作区名；tool/diff/reasoning 与草稿不参与。
   static String? _searchSnippet(ChatSession session, String needle) {
+    // 工作区名命中：片段显示「工作区：xxx」，优先于标题/正文命中。
+    final String? workspace = session.workspace;
+    if (workspace != null && workspace.trim().isNotEmpty) {
+      final String raw = workspace.toLowerCase();
+      final String display = workspaceDisplayName(workspace).toLowerCase();
+      if (raw.contains(needle) || display.contains(needle)) {
+        return '工作区：$workspace';
+      }
+    }
     final List<String> candidates = <String>[];
     if (session.title.trim().isNotEmpty) candidates.add(session.title);
     final List<String> messageTexts = <String>[];
@@ -308,7 +319,7 @@ class LocalSessionRepository implements SessionRepository {
   }
 
   @override
-  ChatSession create() => _newSession();
+  ChatSession create({String? workspace}) => _newSession(workspace: workspace);
 
   Future<void> _ensureLoaded() {
     if (_loaded) return Future<void>.value();
@@ -338,7 +349,8 @@ class LocalSessionRepository implements SessionRepository {
                   : session.turnModel.copyWith(needsRefresh: true);
               migrated = true;
             } else if (version < _schemaVersion) {
-              // v2/v3 → v4：只补管理字段默认值，不动 turnModel/观测/消息块/草稿。
+              // v2/v3/v4 → v5：只补可选字段默认值（workspace 缺失读为 null），
+              // 不动 turnModel/观测/消息块/草稿/排队/置顶/归档/标题锁。
               migrated = true;
             }
             _sessions.add(session);
@@ -373,7 +385,7 @@ class LocalSessionRepository implements SessionRepository {
       _loaded = true;
     }
     if (migrated) {
-      // 幂等：迁移后写成 v4，再次打开看到 version=4 就不再改写。
+      // 幂等：迁移后写成 v5，再次打开看到 version=5 就不再改写。
       await _persist();
     }
   }
@@ -433,12 +445,13 @@ class LocalSessionRepository implements SessionRepository {
   }
 }
 
-ChatSession _newSession() {
+ChatSession _newSession({String? workspace}) {
   final DateTime now = DateTime.now();
   return ChatSession(
     id: 'sess_${now.microsecondsSinceEpoch}',
     createdAt: now,
     updatedAt: now,
     title: '新会话',
+    workspace: workspace,
   );
 }

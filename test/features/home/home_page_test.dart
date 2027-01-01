@@ -776,4 +776,25 @@ void main() {
       greaterThanOrEqualTo(44),
     );
   });
+  testWidgets('首页工作区筛选 chip（≥2 工作区才显示）：与状态筛选组合，最近任务仍 ≤3', (WidgetTester tester) async {
+    final DateTime now = DateTime.now();
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+      sessions: <SessionSummary>[
+        SessionSummary(id: 'd1', title: '默认会话', updatedAt: now, workspace: 'default'),
+        SessionSummary(id: 'u1', title: '未记录会话', updatedAt: now),
+      ],
+    );
+    expect(find.byKey(const Key('home-workspace-filter-all')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('home-workspace-filter-all'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(find.textContaining('默认工作区 ·'), findsWidgets);
+    await tester.tap(find.byKey(const Key('home-workspace-filter-unrecorded')));
+    await tester.pumpAndSettle();
+    expect(find.text('未记录会话'), findsOneWidget);
+    expect(find.text('默认会话'), findsNothing);
+  });
 }

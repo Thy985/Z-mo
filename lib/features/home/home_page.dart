@@ -23,6 +23,7 @@ class HomePage extends StatelessWidget {
     required this.workspacePath,
     required this.availableBytes,
     required this.sessions,
+    this.workspaceNames,
     required this.totalSessions,
     required this.draft,
     required this.canSend,
@@ -48,6 +49,9 @@ class HomePage extends StatelessWidget {
   final String? workspacePath;
   final int? availableBytes;
   final List<SessionSummary> sessions;
+
+  /// 当前已知工作区名（null 表示列表未读到，不判已移除）。
+  final List<String>? workspaceNames;
 
   /// 全部未归档会话数：首页只展示最近 3 条，但入口要报真实总数。
   final int totalSessions;
@@ -164,7 +168,12 @@ class HomePage extends StatelessWidget {
             ),
           ],
         ),
-        if (sessions.isNotEmpty) _HomeSessionFilter(sessions: sessions, onSessionTap: onSessionTap),
+        if (sessions.isNotEmpty)
+          _HomeSessionFilter(
+            sessions: sessions,
+            workspaceNames: workspaceNames,
+            onSessionTap: onSessionTap,
+          ),
         if (sessions.isEmpty)
           ZmoStateView(
             key: const Key('home-empty'),
@@ -396,9 +405,14 @@ class _Banner extends StatelessWidget {
 }
 
 class _HomeSessionFilter extends StatefulWidget {
-  const _HomeSessionFilter({required this.sessions, required this.onSessionTap});
+  const _HomeSessionFilter({
+    required this.sessions,
+    this.workspaceNames,
+    required this.onSessionTap,
+  });
 
   final List<SessionSummary> sessions;
+  final List<String>? workspaceNames;
   final ValueChanged<SessionSummary> onSessionTap;
 
   @override
@@ -407,13 +421,45 @@ class _HomeSessionFilter extends StatefulWidget {
 
 class _HomeSessionFilterState extends State<_HomeSessionFilter> {
   String _filter = 'all';
+  String? _workspaceFilter;
 
-  bool _matches(SessionSummary s) => switch (_filter) {
-    'running' => s.state == SessionRunState.running || s.state == SessionRunState.pending,
-    'failed' => s.state == SessionRunState.failed,
-    'draft' => s.hasDraft,
-    _ => true,
-  };
+  bool _matches(SessionSummary s) {
+    final bool statusMatch = switch (_filter) {
+      'running' => s.state == SessionRunState.running || s.state == SessionRunState.pending,
+      'failed' => s.state == SessionRunState.failed,
+      'draft' => s.hasDraft,
+      _ => true,
+    };
+    if (!statusMatch) return false;
+    final String? wsFilter = _workspaceFilter;
+    if (wsFilter == null) return true;
+    if (wsFilter == '__unrecorded__') return s.workspace == null;
+    return s.workspace == wsFilter;
+  }
+
+  List<(String, String)> _workspaceChoices() {
+    final List<String> names = <String>[];
+    final List<String>? known = widget.workspaceNames;
+    if (known != null) {
+      if (known.contains('default')) names.add('default');
+      final List<String> others = known.where((String n) => n != 'default').toList()..sort();
+      names.addAll(others);
+    } else {
+      final Set<String> seen = <String>{
+        for (final SessionSummary s in widget.sessions)
+          if (s.workspace != null) s.workspace!,
+      };
+      final List<String> others = seen.where((String n) => n != 'default').toList()..sort();
+      if (seen.contains('default')) names.add('default');
+      names.addAll(others);
+    }
+    final bool hasUnrecorded = widget.sessions.any((SessionSummary s) => s.workspace == null);
+    final List<(String, String)> choices = <(String, String)>[
+      for (final String name in names) (name, workspaceDisplayName(name)),
+      if (hasUnrecorded) ('__unrecorded__', kWorkspaceUnrecorded),
+    ];
+    return choices;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -428,6 +474,7 @@ class _HomeSessionFilterState extends State<_HomeSessionFilter> {
       ('failed', '失败'),
       ('draft', '草稿'),
     ];
+    final List<(String, String)> wsChoices = _workspaceChoices();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -464,6 +511,55 @@ class _HomeSessionFilterState extends State<_HomeSessionFilter> {
               ),
           ],
         ),
+        if (wsChoices.length >= 2) ...<Widget>[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final (String? value, String label) in <(String?, String)>[
+                (null, '全部工作区'),
+                ...wsChoices,
+              ])
+                InkWell(
+                  key: Key(
+                    value == null
+                        ? 'home-workspace-filter-all'
+                        : value == '__unrecorded__'
+                        ? 'home-workspace-filter-unrecorded'
+                        : 'home-workspace-filter-$value',
+                  ),
+                  borderRadius: BorderRadius.circular(tokens.radiusXs),
+                  onTap: () => setState(() => _workspaceFilter = value),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Center(
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: _workspaceFilter == value
+                              ? tokens.accentSoft
+                              : tokens.surfaceSubtle,
+                          borderRadius: BorderRadius.circular(tokens.radiusXs),
+                        ),
+                        child: Text(
+                          label,
+                          style: ZmoType.caption.copyWith(
+                            color: _workspaceFilter == value ? tokens.text : tokens.textSecondary,
+                            fontWeight: _workspaceFilter == value
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: 4),
         if (filtered.isEmpty)
           Padding(
@@ -563,6 +659,7 @@ class _RecentRow extends StatelessWidget {
                       children: <Widget>[
                         Flexible(
                           child: Text(
+                            '${workspaceDisplayName(session.workspace)} · '
                             '${sessionRelativeTime(session.updatedAt)} · ${session.state.label}'
                             '${session.preview == null ? '' : ' · ${session.preview}'}',
                             maxLines: 1,
