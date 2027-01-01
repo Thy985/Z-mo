@@ -395,8 +395,16 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
       return _searchErrorView(tokens);
     }
     if (_query.trim().isNotEmpty) {
-      final List<SessionSummary> results = _results ?? const <SessionSummary>[];
-      if (_searching && results.isEmpty) {
+      final SessionFilter filter = _notifier().value;
+      final List<SessionSummary> rawResults = _results ?? const <SessionSummary>[];
+      // 搜索结果与列表共用同一状态+工作区筛选口径，避免搜索绕过筛选。
+      final List<SessionSummary> results = rawResults
+          .where(
+            (SessionSummary s) =>
+                sessionMatchesFilter(s, filter, knownWorkspaceNames: widget.workspaceNames),
+          )
+          .toList(growable: false);
+      if (_searching && rawResults.isEmpty) {
         return Center(
           child: SizedBox(
             width: 20,
@@ -405,41 +413,47 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
           ),
         );
       }
-      if (results.isEmpty) {
-        return Center(
-          child: ZmoStateView(
-            compact: true,
-            icon: Icons.search_off,
-            title: '未找到“${_query.trim()}”',
-            message: '换个关键词试试。',
-            actions: <Widget>[
-              TextButton(
-                key: const Key('drawer-search-clear-empty'),
-                onPressed: _clearSearch,
-                style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
-                child: const Text('清除搜索'),
+      return ListView(
+        key: results.isEmpty ? null : const Key('drawer-search-results'),
+        children: <Widget>[
+          if (results.isEmpty)
+            Padding(
+              key: const Key('drawer-search-empty'),
+              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text(
+                    '没有匹配的会话',
+                    textAlign: TextAlign.center,
+                    style: ZmoType.caption.copyWith(color: tokens.textTertiary),
+                  ),
+                  const SizedBox(height: 6),
+                  TextButton(
+                    key: const Key('drawer-search-clear-empty'),
+                    onPressed: _clearSearch,
+                    style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                    child: const Text('清除搜索'),
+                  ),
+                ],
               ),
+            )
+          else
+            for (final SessionSummary session in results) ...<Widget>[
+              _DrawerSessionRow(
+                session: session,
+                highlightQuery: _query.trim(),
+                snippet: session.matchSnippet,
+                onTap: () {
+                  Scaffold.of(context).closeDrawer();
+                  widget.onSessionTap(session);
+                },
+                onMore: () => _openActions(session),
+              ),
+              Divider(height: 1, color: tokens.line),
             ],
-          ),
-        );
-      }
-      return ListView.separated(
-        key: const Key('drawer-search-results'),
-        itemCount: results.length,
-        separatorBuilder: (_, _) => Divider(height: 1, color: tokens.line),
-        itemBuilder: (BuildContext context, int index) {
-          final SessionSummary session = results[index];
-          return _DrawerSessionRow(
-            session: session,
-            highlightQuery: _query.trim(),
-            snippet: session.matchSnippet,
-            onTap: () {
-              Scaffold.of(context).closeDrawer();
-              widget.onSessionTap(session);
-            },
-            onMore: () => _openActions(session),
-          );
-        },
+          ..._archivedSection(tokens, filter),
+        ],
       );
     }
     if (_searchFocused && _query.trim().isEmpty) {
@@ -496,25 +510,30 @@ class _ZmoSessionDrawerState extends State<ZmoSessionDrawer> {
           ..._buildWorkspaceGroups(tokens, filtered, archived: false)
         else
           ..._buildTimeGroups(tokens, filtered, archived: false),
-        if (widget.archivedSessions.isNotEmpty) ...<Widget>[
-          TextButton.icon(
-            key: const Key('drawer-archived-toggle'),
-            onPressed: () => setState(() => _showArchived = !_showArchived),
-            style: TextButton.styleFrom(
-              minimumSize: const Size.fromHeight(44),
-              foregroundColor: tokens.textSecondary,
-            ),
-            icon: Icon(_showArchived ? Icons.expand_less : Icons.expand_more, size: 18),
-            label: Text('已归档（${widget.archivedSessions.length}）'),
-          ),
-          if (_showArchived)
-            if (filter.grouping == 'workspace')
-              ..._buildWorkspaceGroups(tokens, widget.archivedSessions, archived: true)
-            else
-              ..._buildTimeGroups(tokens, widget.archivedSessions, archived: true),
-        ],
+        ..._archivedSection(tokens, filter),
       ],
     );
+  }
+
+  List<Widget> _archivedSection(ZmoTokens tokens, SessionFilter filter) {
+    if (widget.archivedSessions.isEmpty) return const <Widget>[];
+    return <Widget>[
+      TextButton.icon(
+        key: const Key('drawer-archived-toggle'),
+        onPressed: () => setState(() => _showArchived = !_showArchived),
+        style: TextButton.styleFrom(
+          minimumSize: const Size.fromHeight(44),
+          foregroundColor: tokens.textSecondary,
+        ),
+        icon: Icon(_showArchived ? Icons.expand_less : Icons.expand_more, size: 18),
+        label: Text('已归档（${widget.archivedSessions.length}）'),
+      ),
+      if (_showArchived)
+        if (filter.grouping == 'workspace')
+          ..._buildWorkspaceGroups(tokens, widget.archivedSessions, archived: true)
+        else
+          ..._buildTimeGroups(tokens, widget.archivedSessions, archived: true),
+    ];
   }
 
   List<Widget> _buildTimeGroups(

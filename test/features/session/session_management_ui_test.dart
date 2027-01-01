@@ -229,7 +229,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('drawer-search')), 'none');
     await tester.pump(const Duration(milliseconds: 250));
     await tester.pumpAndSettle();
-    expect(find.textContaining('未找到'), findsOneWidget);
+    expect(find.text('没有匹配的会话'), findsOneWidget);
     expect(find.byKey(const Key('drawer-search-clear-empty')), findsOneWidget);
 
     await _pumpDrawer(tester, failSearch: true);
@@ -487,5 +487,61 @@ void main() {
     await _pickFilter(tester, 'filter-group-workspace');
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('drawer-workspace-group-$longWs')), findsOneWidget);
+  });
+  testWidgets('搜索与状态/工作区筛选组合生效，且搜索态保留归档折叠', (WidgetTester tester) async {
+    final result = await _pumpDrawer(
+      tester,
+      sessions: <SessionSummary>[
+        _summary('d1', title: 'wscat 默认', workspace: 'default', state: SessionRunState.idle),
+        _summary('f1', title: 'wscat 失败', workspace: 'wscat_ws2', state: SessionRunState.failed),
+        _summary('r1', title: 'wscat 运行', workspace: 'wscat_ws2', state: SessionRunState.running),
+      ],
+      archived: <SessionSummary>[
+        _summary('a1', title: '归档会话', workspace: 'default', archived: true),
+      ],
+      workspaceNames: const <String>['default', 'wscat_ws2'],
+    );
+    result.searchResults
+      ..add(_summary('d1', title: 'wscat 默认', workspace: 'default'))
+      ..add(
+        _summary('f1', title: 'wscat 失败', workspace: 'wscat_ws2', state: SessionRunState.failed),
+      )
+      ..add(
+        _summary('r1', title: 'wscat 运行', workspace: 'wscat_ws2', state: SessionRunState.running),
+      );
+
+    await tester.enterText(find.byKey(const Key('drawer-search')), 'wscat');
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    expect(find.text('wscat 默认'), findsOneWidget);
+    expect(find.byKey(const Key('drawer-archived-toggle')), findsOneWidget);
+
+    // 失败筛选 + 搜索：只剩失败条目。
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-status-failed');
+    expect(find.text('wscat 失败'), findsOneWidget);
+    expect(find.text('wscat 默认'), findsNothing);
+    expect(find.text('wscat 运行'), findsNothing);
+    expect(find.byKey(const Key('drawer-archived-toggle')), findsOneWidget);
+
+    // 切到全部状态 + 工作区 wscat_ws2：只剩该工作区条目。
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-status-all');
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-workspace-wscat_ws2');
+    expect(find.text('wscat 失败'), findsOneWidget);
+    expect(find.text('wscat 运行'), findsOneWidget);
+    expect(find.text('wscat 默认'), findsNothing);
+
+    // 再叠加失败：只剩失败条目；组合为空时显示「没有匹配的会话」。
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-status-failed');
+    expect(find.text('wscat 失败'), findsOneWidget);
+    expect(find.text('wscat 运行'), findsNothing);
+    await _openDrawerFilter(tester);
+    await _pickFilter(tester, 'filter-workspace-default');
+    expect(find.byKey(const Key('drawer-search-empty')), findsOneWidget);
+    expect(find.text('没有匹配的会话'), findsOneWidget);
+    expect(find.byKey(const Key('drawer-archived-toggle')), findsOneWidget);
   });
 }
