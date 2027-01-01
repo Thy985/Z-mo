@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zcode_mobile/engine/engine_bridge.dart';
+import 'package:zcode_mobile/engine/l2_rpc_client.dart';
 import 'package:zcode_mobile/engine/platform_engine_bridge.dart';
 
 void main() {
@@ -141,5 +142,119 @@ void main() {
     expect(bridge.status.state, EngineState.stopped);
     expect(bridge.status.detail, contains('应用在后台'));
     bridge.dispose();
+  });
+
+  test('EngineWorkspaceClient 读写工作区通道：info/list/set/create/remove/reset', () async {
+    final List<Map<String, Object?>> requests = <Map<String, Object?>>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (MethodCall call) async {
+        final Map<String, Object?> args = call.arguments is Map
+            ? Map<String, Object?>.from(call.arguments as Map)
+            : <String, Object?>{};
+        requests.add(<String, Object?>{'method': call.method, ...args});
+        switch (call.method) {
+          case 'workspace':
+            return <String, Object?>{
+              'path': '/data/ws/demo',
+              'name': 'demo',
+              'isDefault': false,
+              'fallbackReason': null,
+            };
+          case 'workspace.list':
+            return <String, Object?>{
+              'items': <Map<String, Object?>>[
+                <String, Object?>{'path': '/data/ws/default', 'name': 'default', 'isDefault': true},
+                <String, Object?>{'path': '/data/ws/demo', 'name': 'demo', 'isDefault': false},
+              ],
+              'current': <String, Object?>{
+                'path': '/data/ws/demo',
+                'name': 'demo',
+                'isDefault': false,
+              },
+              'fallbackReason': '原工作区不可用，已回退默认工作区',
+            };
+          case 'workspace.set':
+            if (args['path'] == '../bad') {
+              throw PlatformException(code: 'invalid_path', message: '路径不能包含 ..');
+            }
+            return <String, Object?>{'path': '/data/ws/demo', 'name': 'demo', 'isDefault': false};
+          case 'workspace.create':
+            return <String, Object?>{
+              'path': '/data/ws/${args['name']}',
+              'name': args['name'],
+              'isDefault': false,
+            };
+          case 'workspace.remove':
+            return <String, Object?>{
+              'current': <String, Object?>{
+                'path': '/data/ws/default',
+                'name': 'default',
+                'isDefault': true,
+              },
+            };
+          case 'workspace.reset':
+            return <String, Object?>{
+              'path': '/data/ws/default',
+              'name': 'default',
+              'isDefault': true,
+            };
+        }
+        return null;
+      },
+    );
+
+    final EngineWorkspaceClient client = EngineWorkspaceClient(channel: channel);
+    final WorkspaceInfo? info = await client.fetchInfo();
+    expect(info!.path, '/data/ws/demo');
+    expect(info.name, 'demo');
+    expect(info.isDefault, isFalse);
+    expect(info.fallbackReason, isNull);
+
+    final WorkspaceListResult listed = await client.listWorkspaces();
+    expect(listed.items.map((WorkspaceOption o) => o.name), <String>['default', 'demo']);
+    expect(listed.current?.name, 'demo');
+    expect(listed.fallbackReason, contains('回退默认'));
+
+    final WorkspaceOption switched = await client.setPath('demo');
+    expect(switched.name, 'demo');
+    expect(requests.last['method'], 'workspace.set');
+    expect(requests.last['path'], 'demo');
+
+    final WorkspaceOption created = await client.createWorkspace('new-ws');
+    expect(created.name, 'new-ws');
+    expect(requests.last['method'], 'workspace.create');
+    expect(requests.last['name'], 'new-ws');
+
+    await client.removeWorkspace('demo');
+    expect(requests.last['method'], 'workspace.remove');
+    expect(requests.last['name'], 'demo');
+
+    final WorkspaceOption reset = await client.resetWorkspace();
+    expect(reset.isDefault, isTrue);
+
+    try {
+      await client.setPath('../bad');
+      fail('应抛出 WorkspaceChangeException');
+    } on WorkspaceChangeException catch (error) {
+      expect(error.code, 'invalid_path');
+      expect(error.message, contains('..'));
+    }
+  });
+
+  test('workspaceProjectName 用工作区目录名而非固定 Mobile', () {
+    expect(
+      workspaceProjectName(
+        '/data/user/0/com.zcode.mobile/files/zcode-server/.zcode/workspace/default',
+      ),
+      'default',
+    );
+    expect(
+      workspaceProjectName(
+        '/data/user/0/com.zcode.mobile/files/zcode-server/.zcode/workspace/demo-1/',
+      ),
+      'demo-1',
+    );
+    expect(workspaceProjectName(''), 'Mobile');
   });
 }

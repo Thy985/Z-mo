@@ -1531,4 +1531,30 @@ void main() {
     expect(effective.fallbackNotice, contains('账号状态待确认，已使用自定义模型'));
     controller.dispose();
   });
+
+  test('工作区切换守卫：活跃回合拒绝，空闲断开后重连用新连接', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    await controller.sendText('第一轮');
+    expect(controller.turnActive, isTrue);
+    expect(controller.canSwitchWorkspace, isFalse);
+    expect(await controller.detachForWorkspaceChange(), isFalse, reason: '活跃回合禁止切换');
+    expect(controller.turnActive, isTrue);
+
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{'op': 'row.upserted', 'row': turnHeaderRow('completedSuccess')},
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.turnActive, isFalse);
+    expect(controller.canSwitchWorkspace, isTrue);
+
+    final int before = result.factory.connects;
+    expect(await controller.detachForWorkspaceChange(), isTrue);
+    expect(controller.connected, isFalse);
+    expect(controller.connection, ChatConnectionState.offline);
+    await controller.reconnect();
+    expect(result.factory.connects, before + 1, reason: '重新连接必须走新连接（新工作区）');
+    expect(controller.connected, isTrue);
+    controller.dispose();
+  });
 }

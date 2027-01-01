@@ -106,9 +106,12 @@ class L2ChatTransportFactory implements ChatTransportFactory {
       await client.connect();
       await client.helloConversation();
       await client.initializeConversation(appVersion: AppConfig.appVersion);
-      final WorkspaceProject workspace = await client.prepareWorkspaceProject(
-        connection.workspacePath,
-      );
+      final WorkspaceProject workspace;
+      try {
+        workspace = await client.prepareWorkspaceProject(connection.workspacePath);
+      } on Object catch (failure) {
+        throw ChatTransportException('工作区准备失败：$failure');
+      }
       await client.listenConversationFrames(
         workspacePath: workspace.workspacePath,
         workspaceIdentity: workspace.workspaceIdentity,

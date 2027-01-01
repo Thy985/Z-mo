@@ -294,6 +294,28 @@ class ChatController extends ChangeNotifier {
 
   Future<void> reconnect() async => connect();
 
+  /// 工作区切换守卫：活跃回合期间禁止切换（先停止/等待完成）。
+  bool get canSwitchWorkspace => !turnActive;
+
+  /// 工作区变更：活跃回合拒绝；空闲时断开当前会话连接，下次连接/发送按新工作区重连。
+  Future<bool> detachForWorkspaceChange() async {
+    if (turnActive) return false;
+    _connectGeneration += 1;
+    final ChatTransport? previous = _transport;
+    _transport = null;
+    connection = ChatConnectionState.offline;
+    error = null;
+    _notify();
+    if (previous != null) {
+      try {
+        await previous.close();
+      } on Object {
+        // 旧连接已坏：断开工作区切换不因关闭错误失败。
+      }
+    }
+    return true;
+  }
+
   Future<void> startEngineAndConnect() async {
     error = null;
     _notify();

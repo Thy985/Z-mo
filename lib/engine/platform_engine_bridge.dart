@@ -95,7 +95,91 @@ class PlatformEngineBridge implements EngineBridge {
 /// 全应用共用的默认桥接实例（顶层 final 是懒加载的）。
 final EngineBridge defaultEngineBridge = PlatformEngineBridge();
 
-/// 读取默认工作区路径；与引擎运行态无关，首页抬头用它显示真实目录。
+/// 当前工作区信息（原生 `workspace` 通道）。
+class WorkspaceInfo {
+  const WorkspaceInfo({
+    required this.path,
+    required this.name,
+    required this.isDefault,
+    this.fallbackReason,
+  });
+
+  final String path;
+  final String name;
+  final bool isDefault;
+
+  /// 冷启动回退默认时的原因（仅回退后非空，供设置页提示）。
+  final String? fallbackReason;
+
+  static WorkspaceInfo? fromMap(Map<Object?, Object?>? map) {
+    if (map == null) return null;
+    final String path = '${map['path'] ?? ''}'.trim();
+    if (path.isEmpty) return null;
+    final String rawName = '${map['name'] ?? ''}'.trim();
+    final String name = rawName.isEmpty ? _tailName(path) : rawName;
+    final String? reason = '${map['fallbackReason'] ?? ''}'.trim().isEmpty
+        ? null
+        : '${map['fallbackReason']}'.trim();
+    return WorkspaceInfo(
+      path: path,
+      name: name,
+      isDefault: map['isDefault'] == true || name == 'default',
+      fallbackReason: reason,
+    );
+  }
+
+  static String _tailName(String path) {
+    final List<String> parts = path
+        .split(RegExp(r'[\\/]'))
+        .where((String part) => part.isNotEmpty)
+        .toList(growable: false);
+    return parts.isEmpty ? path : parts.last;
+  }
+}
+
+/// 工作区列表项。
+class WorkspaceOption {
+  const WorkspaceOption({required this.path, required this.name, required this.isDefault});
+
+  final String path;
+  final String name;
+  final bool isDefault;
+
+  static WorkspaceOption? fromMap(Map<Object?, Object?>? map) {
+    if (map == null) return null;
+    final String path = '${map['path'] ?? ''}'.trim();
+    if (path.isEmpty) return null;
+    final String rawName = '${map['name'] ?? ''}'.trim();
+    final String name = rawName.isEmpty ? WorkspaceInfo._tailName(path) : rawName;
+    return WorkspaceOption(
+      path: path,
+      name: name,
+      isDefault: map['isDefault'] == true || name == 'default',
+    );
+  }
+}
+
+/// 工作区列表 + 当前项 + 回退原因。
+class WorkspaceListResult {
+  const WorkspaceListResult({required this.items, required this.current, this.fallbackReason});
+
+  final List<WorkspaceOption> items;
+  final WorkspaceOption? current;
+  final String? fallbackReason;
+}
+
+/// 工作区切换/校验失败：message 为原生给出的中文原因，code 为稳定错误码。
+class WorkspaceChangeException implements Exception {
+  const WorkspaceChangeException(this.message, {this.code});
+
+  final String message;
+  final String? code;
+
+  @override
+  String toString() => message;
+}
+
+/// 读取/切换当前工作区；与引擎运行态无关，首页抬头/设置页/工作区页共用同一通道。
 class EngineWorkspaceClient {
   const EngineWorkspaceClient({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel(PlatformEngineBridge._channelName);
@@ -103,16 +187,103 @@ class EngineWorkspaceClient {
   final MethodChannel _channel;
 
   Future<String?> fetchPath() async {
+    final WorkspaceInfo? info = await fetchInfo();
+    return info?.path;
+  }
+
+  Future<WorkspaceInfo?> fetchInfo() async {
     try {
       final Map<Object?, Object?>? raw = await _channel.invokeMapMethod<Object?, Object?>(
         'workspace',
       );
-      final Object? path = raw?['path'];
-      return path is String && path.isNotEmpty ? path : null;
+      return WorkspaceInfo.fromMap(raw);
     } on MissingPluginException {
       return null;
     } on PlatformException {
       return null;
+    }
+  }
+
+  Future<WorkspaceListResult> listWorkspaces() async {
+    try {
+      final Map<Object?, Object?>? raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'workspace.list',
+      );
+      if (raw == null) {
+        return const WorkspaceListResult(items: <WorkspaceOption>[], current: null);
+      }
+      final List<WorkspaceOption> items = <WorkspaceOption>[];
+      final Object? rawItems = raw['items'];
+      if (rawItems is List) {
+        for (final Object? item in rawItems) {
+          if (item is! Map) continue;
+          final WorkspaceOption? option = WorkspaceOption.fromMap(Map<Object?, Object?>.from(item));
+          if (option != null) items.add(option);
+        }
+      }
+      final WorkspaceOption? current = raw['current'] is Map
+          ? WorkspaceOption.fromMap(Map<Object?, Object?>.from(raw['current']! as Map))
+          : null;
+      final String? reason = '${raw['fallbackReason'] ?? ''}'.trim().isEmpty
+          ? null
+          : '${raw['fallbackReason']}'.trim();
+      return WorkspaceListResult(items: items, current: current, fallbackReason: reason);
+    } on MissingPluginException {
+      return const WorkspaceListResult(items: <WorkspaceOption>[], current: null);
+    } on PlatformException catch (error) {
+      throw WorkspaceChangeException(error.message ?? '读取工作区列表失败', code: error.code);
+    }
+  }
+
+  Future<WorkspaceOption> setPath(String value) async {
+    final Map<Object?, Object?>? raw = await _invokeOption('workspace.set', <String, Object?>{
+      'path': value,
+    });
+    final WorkspaceOption? option = WorkspaceOption.fromMap(raw);
+    if (option == null) throw const WorkspaceChangeException('工作区切换失败');
+    return option;
+  }
+
+  Future<WorkspaceOption> createWorkspace(String name) async {
+    final Map<Object?, Object?>? raw = await _invokeOption('workspace.create', <String, Object?>{
+      'name': name,
+    });
+    final WorkspaceOption? option = WorkspaceOption.fromMap(raw);
+    if (option == null) throw const WorkspaceChangeException('新建工作区失败');
+    return option;
+  }
+
+  Future<WorkspaceOption> removeWorkspace(String name) async {
+    try {
+      final Map<Object?, Object?>? raw = await _channel.invokeMapMethod<Object?, Object?>(
+        'workspace.remove',
+        <String, Object?>{'name': name},
+      );
+      final Object? current = raw?['current'];
+      final WorkspaceOption? option = current is Map
+          ? WorkspaceOption.fromMap(Map<Object?, Object?>.from(current))
+          : null;
+      if (option == null) throw const WorkspaceChangeException('移除工作区失败');
+      return option;
+    } on PlatformException catch (error) {
+      throw WorkspaceChangeException(error.message ?? '移除工作区失败', code: error.code);
+    }
+  }
+
+  Future<WorkspaceOption> resetWorkspace() async {
+    final Map<Object?, Object?>? raw = await _invokeOption('workspace.reset', null);
+    final WorkspaceOption? option = WorkspaceOption.fromMap(raw);
+    if (option == null) throw const WorkspaceChangeException('恢复默认工作区失败');
+    return option;
+  }
+
+  Future<Map<Object?, Object?>?> _invokeOption(String method, Map<String, Object?>? args) async {
+    try {
+      return await _channel.invokeMapMethod<Object?, Object?>(method, args);
+    } on MissingPluginException {
+      throw const WorkspaceChangeException('当前平台不支持更改工作区');
+    } on PlatformException catch (error) {
+      throw WorkspaceChangeException(error.message ?? '工作区操作失败', code: error.code);
     }
   }
 }

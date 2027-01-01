@@ -5,11 +5,16 @@ import '../../engine/l2_rpc_client.dart';
 import '../../engine/platform_engine_bridge.dart';
 import 'workspace_models.dart';
 
+/// 可失效缓存的工作区浏览器（切换工作区后调用 reset，下一次读取走新目录）。
+abstract interface class WorkspaceCacheResettable {
+  Future<void> reset();
+}
+
 /// 真实引擎工作区浏览：独立 WS 连接 `zcode-agent` 通道的 file 服务，只读。
 ///
 /// 不复用对话 transport：工作区面板可以在对话重连/后台时独立打开，
 /// 且只调用 `readdir / stat / readTextFile`，不写任何工作区内容。
-class EngineWorkspaceBrowser implements WorkspaceBrowser {
+class EngineWorkspaceBrowser implements WorkspaceBrowser, WorkspaceCacheResettable {
   EngineWorkspaceBrowser({
     this.connectionClient = const EngineConnectionClient(),
     this.appVersion = AppConfig.appVersion,
@@ -23,6 +28,7 @@ class EngineWorkspaceBrowser implements WorkspaceBrowser {
   EngineConnection? _connection;
   L2RpcClient? _client;
   Future<L2RpcClient>? _connecting;
+  int _generation = 0;
 
   @override
   Future<String> workspacePath() async {
@@ -104,6 +110,7 @@ class EngineWorkspaceBrowser implements WorkspaceBrowser {
   }
 
   Future<L2RpcClient> _connect() async {
+    final int generation = _generation;
     final EngineConnection connection = await _connectionInfo();
     final L2RpcClient client = L2RpcClient(
       host: connection.host,
@@ -115,6 +122,10 @@ class EngineWorkspaceBrowser implements WorkspaceBrowser {
       await client.connect();
       await client.helloConversation();
       await client.initializeConversation(appVersion: appVersion);
+      if (generation != _generation) {
+        await client.close();
+        throw const WorkspaceException('工作区已切换，请重新打开');
+      }
       _client = client;
       return client;
     } on Object catch (error) {
@@ -127,8 +138,17 @@ class EngineWorkspaceBrowser implements WorkspaceBrowser {
   }
 
   @override
+  Future<void> reset() async {
+    _generation += 1;
+    await close();
+    _connection = null;
+  }
+
+  @override
   Future<void> close() async {
+    _generation += 1;
     _connecting = null;
+    _connection = null;
     final L2RpcClient? client = _client;
     _client = null;
     await client?.close();

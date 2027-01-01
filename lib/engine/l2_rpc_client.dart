@@ -30,6 +30,15 @@ const String kFileChannel = 'file';
 /// V4 physical wire 版本（`V4_WIRE_PROTOCOL_VERSION`）。
 const int kWireProtocolVersion = 3;
 
+/// 新注册项目的展示名：用工作区目录名（每个工作区唯一），不再固定 `Mobile`。
+String workspaceProjectName(String workspacePath) {
+  final List<String> parts = workspacePath
+      .split(RegExp(r'[\\/]'))
+      .where((String part) => part.isNotEmpty)
+      .toList(growable: false);
+  return parts.isEmpty ? 'Mobile' : parts.last;
+}
+
 /// RPC 调用失败：`type` 区分传输层、协议层与 PromiseError。
 class L2RpcException implements Exception {
   L2RpcException(this.type, this.message, {this.name, this.code});
@@ -242,7 +251,7 @@ class L2RpcClient {
     if (projectId == null) {
       final Map<String, Object?> saved = await _call('saveProject', <Object?>[
         <String, Object?>{
-          'name': 'Mobile',
+          'name': workspaceProjectName(workspacePath),
           'roots': <String>[workspacePath],
           'primaryRoot': workspacePath,
         },
