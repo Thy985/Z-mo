@@ -103,4 +103,83 @@ void main() {
     expect(restored, isTrue);
     expect(restarts, 1);
   });
+  testWidgets('活跃回合守卫：切换/恢复账号默认禁用并提示，终态通知后解锁', (WidgetTester tester) async {
+    final ValueNotifier<bool> blocked = ValueNotifier<bool>(true);
+    addTearDown(blocked.dispose);
+    int selects = 0;
+    int restarts = 0;
+    int restores = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => TextButton(
+              key: const Key('open-picker'),
+              onPressed: () => showModelPickerSheet(
+                context,
+                effective: const EffectiveModel(
+                  providerId: 'byok-p',
+                  modelId: 'Hy4.1-flash',
+                  source: ModelSource.byok,
+                  accountDefaultModelId: 'GLM-5.4',
+                ),
+                models: const <String>['Hy4.1-flash', 'Qwen3.8-Flash-Next'],
+                accountModel: 'GLM-5.4',
+                accountLabel: '星辰远征客',
+                onSelectModel: (String m) async => selects += 1,
+                onManage: () {},
+                onRestartEngine: () async => restarts += 1,
+                onRestoreAccount: () async {
+                  restores += 1;
+                  return true;
+                },
+                canSwitchModel: () => !blocked.value,
+                switchGuardListenable: blocked,
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-picker')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('model-picker-turn-active-notice')), findsOneWidget);
+    expect(find.textContaining('请先停止后再切换模型'), findsOneWidget);
+    expect(
+      tester
+          .widget<ListTile>(find.byKey(const Key('model-picker-option-Qwen3.8-Flash-Next')))
+          .enabled,
+      isFalse,
+    );
+    await tester.tap(
+      find.byKey(const Key('model-picker-option-Qwen3.8-Flash-Next')),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+    expect(selects, 0);
+    expect(restarts, 0);
+
+    await tester.tap(find.byKey(const Key('model-picker-tab-1')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextButton>(find.byKey(const Key('model-picker-restore-account'))).onPressed,
+      isNull,
+    );
+    await tester.tap(find.byKey(const Key('model-picker-restore-account')), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(restores, 0);
+
+    // 面板停留期间回合终态 → 守卫通知解除阻塞。
+    blocked.value = false;
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('model-picker-turn-active-notice')), findsNothing);
+    await tester.tap(find.byKey(const Key('model-picker-tab-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('model-picker-option-Qwen3.8-Flash-Next')));
+    await tester.pumpAndSettle();
+    expect(selects, 1);
+    expect(restarts, 1);
+  });
 }

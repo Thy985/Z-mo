@@ -18,6 +18,8 @@ Future<void> showModelPickerSheet(
   required VoidCallback onManage,
   Future<void> Function()? onRestartEngine,
   Future<bool> Function()? onRestoreAccount,
+  bool Function()? canSwitchModel,
+  Listenable? switchGuardListenable,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -33,6 +35,8 @@ Future<void> showModelPickerSheet(
       onManage: onManage,
       onRestartEngine: onRestartEngine,
       onRestoreAccount: onRestoreAccount,
+      canSwitchModel: canSwitchModel,
+      switchGuardListenable: switchGuardListenable,
     ),
   );
 }
@@ -48,6 +52,8 @@ class ModelPickerSheet extends StatefulWidget {
     required this.onManage,
     this.onRestartEngine,
     this.onRestoreAccount,
+    this.canSwitchModel,
+    this.switchGuardListenable,
   });
 
   final EffectiveModel effective;
@@ -63,6 +69,10 @@ class ModelPickerSheet extends StatefulWidget {
   /// 一键恢复账号默认（true=已恢复需重启；false=已打开模型页引导重新登录）。
   final Future<bool> Function()? onRestoreAccount;
 
+  /// 活跃回合守卫：返回 false 时禁用切换/恢复账号默认（与工作区切换守卫同源）。
+  final bool Function()? canSwitchModel;
+  final Listenable? switchGuardListenable;
+
   @override
   State<ModelPickerSheet> createState() => _ModelPickerSheetState();
 }
@@ -72,12 +82,38 @@ class _ModelPickerSheetState extends State<ModelPickerSheet> {
   bool _busy = false;
   String? _notice;
 
+  @override
+  void initState() {
+    super.initState();
+    widget.switchGuardListenable?.addListener(_onGuardChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.switchGuardListenable?.removeListener(_onGuardChanged);
+    super.dispose();
+  }
+
+  void _onGuardChanged() {
+    if (mounted) setState(() {});
+  }
+
+  bool get _switchBlocked => widget.canSwitchModel?.call() == false;
+
+  void _showBlockedSnack() {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      const SnackBar(duration: Duration(seconds: 4), content: Text('当前有回合进行中，请先停止后再切换模型')),
+    );
+  }
+
   bool get _hasAccount =>
       (widget.accountModel ?? '').trim().isNotEmpty ||
       (widget.accountLabel ?? '').trim().isNotEmpty;
 
   Future<void> _select(String model) async {
-    if (_busy) return;
+    if (_busy || _switchBlocked) return;
     setState(() {
       _busy = true;
       _notice = null;
@@ -100,7 +136,7 @@ class _ModelPickerSheetState extends State<ModelPickerSheet> {
   }
 
   Future<void> _restoreAccount() async {
-    if (_busy || widget.onRestoreAccount == null) return;
+    if (_busy || _switchBlocked || widget.onRestoreAccount == null) return;
     setState(() {
       _busy = true;
       _notice = null;
@@ -129,6 +165,7 @@ class _ModelPickerSheetState extends State<ModelPickerSheet> {
     final ZmoTokens tokens = ZmoTokens.of(context);
     final List<String> models = widget.models;
     final String? accountModel = widget.accountModel;
+    final bool blocked = _switchBlocked;
     return SafeArea(
       top: false,
       child: ConstrainedBox(
@@ -178,6 +215,35 @@ class _ModelPickerSheetState extends State<ModelPickerSheet> {
                       if (_hasAccount) _tabChip(tokens, 1, '账号'),
                     ],
                   ),
+                  if (blocked) ...<Widget>[
+                    const SizedBox(height: 8),
+                    Semantics(
+                      liveRegion: true,
+                      label: '当前有回合进行中，请先停止后再切换模型',
+                      child: Container(
+                        key: const Key('model-picker-turn-active-notice'),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: tokens.warningSoft,
+                          borderRadius: BorderRadius.circular(tokens.radiusSm),
+                        ),
+                        child: Row(
+                          children: <Widget>[
+                            Icon(Icons.info_outline, size: 16, color: tokens.warning),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '当前有回合进行中，请先停止后再切换模型',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   Flexible(
                     child: SingleChildScrollView(
@@ -220,13 +286,19 @@ class _ModelPickerSheetState extends State<ModelPickerSheet> {
                                 ),
                               ),
                             if (widget.onRestoreAccount != null)
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: TextButton(
-                                  key: const Key('model-picker-restore-account'),
-                                  onPressed: _busy ? null : _restoreAccount,
-                                  style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
-                                  child: Text(accountModel != null ? '恢复账号默认' : '重新登录账号恢复'),
+                              _blockedWrap(
+                                blocked: blocked,
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton(
+                                    key: const Key('model-picker-restore-account'),
+                                    onPressed: _busy || blocked ? null : _restoreAccount,
+                                    style: TextButton.styleFrom(
+                                      minimumSize: const Size(44, 44),
+                                      disabledForegroundColor: tokens.textTertiary,
+                                    ),
+                                    child: Text(accountModel != null ? '恢复账号默认' : '重新登录账号恢复'),
+                                  ),
                                 ),
                               ),
                           ],
@@ -290,16 +362,19 @@ class _ModelPickerSheetState extends State<ModelPickerSheet> {
   }
 
   Widget _modelRow(ZmoTokens tokens, String model, {required bool selected, String? subtitle}) {
-    return ListTile(
+    final bool blocked = _switchBlocked;
+    final bool disabled = _busy || blocked;
+    final Widget tile = ListTile(
       key: Key('model-picker-option-$model'),
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
       dense: true,
+      enabled: !disabled,
       title: Text(
         model,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         softWrap: false,
-        style: ZmoType.label.copyWith(color: tokens.text),
+        style: ZmoType.label.copyWith(color: disabled ? tokens.textTertiary : tokens.text),
       ),
       subtitle: subtitle == null || subtitle.isEmpty
           ? null
@@ -310,7 +385,29 @@ class _ModelPickerSheetState extends State<ModelPickerSheet> {
               style: ZmoType.caption.copyWith(color: tokens.textTertiary),
             ),
       trailing: selected ? Icon(Icons.check, size: 20, color: tokens.accent) : null,
-      onTap: _busy ? null : () => _select(model),
+      onTap: disabled ? null : () => _select(model),
+    );
+    if (!blocked) return tile;
+    return _blockedWrap(blocked: blocked, child: tile);
+  }
+
+  Widget _blockedWrap({required bool blocked, required Widget child}) {
+    if (!blocked) return child;
+    return Stack(
+      children: <Widget>[
+        Opacity(opacity: 0.38, child: child),
+        Positioned.fill(
+          child: Semantics(
+            button: true,
+            label: '回合进行中，模型切换暂不可用',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _showBlockedSnack,
+              child: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

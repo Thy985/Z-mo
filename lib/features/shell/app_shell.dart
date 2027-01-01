@@ -550,6 +550,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       onManage: () => unawaited(_openModelSettings()),
       onRestartEngine: () => _restartEngineForModelSwitch(),
       onRestoreAccount: () => _restoreAccountDefault(byok, status, accountDefault),
+      canSwitchModel: () => !_workspaceSwitchBlocked,
+      switchGuardListenable: _workspaceSwitchBlockedNotifier,
     );
   }
 
