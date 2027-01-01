@@ -573,4 +573,59 @@ void main() {
     );
     expect(session.toSummary().state, SessionRunState.idle);
   });
+  test('预览脱敏支持嵌套花括号与未闭合 JSON，冷启动旧预览同样脱敏', () async {
+    final LocalSessionRepository repository = LocalSessionRepository(store: MemorySessionStore());
+    final ChatSession session = repository.create();
+    session.blocks.add(
+      ChatBlock(
+        id: 'a1',
+        kind: ChatBlockKind.assistant,
+        text: r'Bash {"command":"find /data/user/0/com.zcode.mobile/files -mtime -1 -name \"*.json\""} 已完成',
+      ),
+    );
+    session.refreshPreview();
+    expect(session.lastPreview, isNot(contains('Bash {')));
+    expect(session.lastPreview, isNot(contains('/data')));
+    expect(session.lastPreview, contains('已完成'));
+
+    final ChatSession unclosed = repository.create();
+    unclosed.blocks.add(
+      ChatBlock(
+        id: 'a2',
+        kind: ChatBlockKind.assistant,
+        text: 'Bash {"command":"find /data/user/0/x -m',
+      ),
+    );
+    unclosed.refreshPreview();
+    expect(unclosed.lastPreview, isEmpty);
+
+    // 旧存储里带未脱敏预览：冷启动读取时必须再次 sanitize。
+    final MemorySessionStore store = MemorySessionStore();
+    await store.write(
+      jsonEncode(<String, Object?>{
+        'version': 4,
+        'sessions': <Object?>[
+          <String, Object?>{
+            'id': 'old1',
+            'title': 'ping',
+            'createdAt': '2027-01-01T00:00:00.000',
+            'updatedAt': '2027-01-01T00:00:00.000',
+            'lastPreview': 'Bash {"command":"find /data/user/0/x -mtime -1 -name \\"*.json\\""}',
+            'blocks': <Object?>[
+              <String, Object?>{
+                'id': 'u1',
+                'kind': 'user',
+                'text': 'ping',
+                'status': 'complete',
+                'createdAt': '2027-01-01T00:00:00.000',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    final ChatSession? loaded = await LocalSessionRepository(store: store).load('old1');
+    expect(loaded!.lastPreview, isNot(contains('Bash {')));
+    expect(loaded.lastPreview, isNot(contains('/data')));
+  });
 }

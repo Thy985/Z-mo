@@ -38,7 +38,7 @@ class ZmoMarkdownText extends StatelessWidget {
     int index = 0;
     for (final RegExpMatch match in _fence.allMatches(text)) {
       if (match.start > cursor) {
-        final String prose = text.substring(cursor, match.start).trimRight();
+        final String prose = _stripUnclosedFence(text.substring(cursor, match.start).trimRight());
         if (prose.trim().isNotEmpty) children.add(_prose(prose));
       }
       final String code = (match.group(1) ?? '').trimRight();
@@ -47,10 +47,10 @@ class ZmoMarkdownText extends StatelessWidget {
       cursor = match.end;
     }
     if (cursor < text.length) {
-      final String tail = text.substring(cursor).trim();
+      final String tail = _stripUnclosedFence(text.substring(cursor).trim());
       if (tail.isNotEmpty) children.add(_prose(tail));
     }
-    if (children.isEmpty) children.add(_prose(text));
+    if (children.isEmpty) children.add(_prose(_stripUnclosedFence(text)));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -60,6 +60,12 @@ class ZmoMarkdownText extends StatelessWidget {
         ],
       ],
     );
+  }
+
+  /// 回合被中断时常有未闭合的 ``` 围栏：按普通文本处理，只去掉 ``` 语言标记行，
+  /// 不让裸露的 ``` 出现在正文里。
+  static String _stripUnclosedFence(String raw) {
+    return raw.replaceAll(RegExp(r'```[^\n]*\n?'), '');
   }
 
   Widget _prose(String prose) {

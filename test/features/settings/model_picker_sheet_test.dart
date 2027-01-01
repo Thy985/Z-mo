@@ -62,4 +62,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(managed, 1);
   });
+  testWidgets('账号 tab 恢复账号默认：调用回调并重启引擎', (WidgetTester tester) async {
+    int restarts = 0;
+    bool restored = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => TextButton(
+              key: const Key('open-picker'),
+              onPressed: () => showModelPickerSheet(
+                context,
+                effective: const EffectiveModel(
+                  providerId: 'byok-p',
+                  modelId: 'Hy4.1-flash',
+                  source: ModelSource.byok,
+                  accountDefaultModelId: 'GLM-5.4',
+                ),
+                models: const <String>['Hy4.1-flash'],
+                accountModel: 'GLM-5.4',
+                accountLabel: '星辰远征客',
+                onSelectModel: (String m) async {},
+                onManage: () {},
+                onRestartEngine: () async => restarts += 1,
+                onRestoreAccount: () async => restored = true,
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const Key('open-picker')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('model-picker-tab-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('model-picker-restore-account')));
+    await tester.pumpAndSettle();
+    expect(restored, isTrue);
+    expect(restarts, 1);
+  });
 }

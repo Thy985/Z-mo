@@ -651,6 +651,20 @@ void main() {
     expect(find.text('已完成'), findsOneWidget);
     expect(find.textContaining('本回合已完成，可重试'), findsNothing);
   });
+  testWidgets('未闭合 ```java 围栏按普通文本降级，不露出反引号标记', (WidgetTester tester) async {
+    await _pumpChat(
+      tester,
+      blocks: <ChatBlock>[
+        ChatBlock(
+          id: 'a1',
+          kind: ChatBlockKind.assistant,
+          text: '继续修复\n\n```java\nSystem.out.println("hi");',
+        ),
+      ],
+    );
+    expect(find.textContaining('```'), findsNothing);
+    expect(find.textContaining('System.out.println'), findsOneWidget);
+  });
 }
 
 class _FakeAttachmentPicker implements AttachmentPicker {

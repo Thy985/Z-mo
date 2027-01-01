@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -20,6 +22,7 @@ import '../session/session_repository.dart';
 import '../session/session_summary.dart';
 import '../settings/auth_channel.dart';
 import '../settings/byok_channel.dart';
+import '../settings/account_default_store.dart';
 import '../settings/model_facts.dart';
 import '../settings/model_picker_sheet.dart';
 import '../settings/provider_config.dart';
@@ -228,6 +231,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _goStop() async {
+    // 跳转前清掉工作区页的提示条，避免它跨页残留并盖住输入区。
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..clearSnackBars();
     final NavigatorState navigator = Navigator.of(context);
     if (navigator.canPop()) navigator.pop();
     final String? runningId =
@@ -489,6 +496,31 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     unawaited(_models.refresh());
   }
 
+  Future<String> _providerConfigPath() async {
+    try {
+      final AuthBackend backend = widget.authBackend ?? AuthChannel();
+      return await backend.providerConfigPath();
+    } on Object {
+      return '';
+    }
+  }
+
+  Future<AccountDefaultRecord?> _readAccountDefault() async {
+    final String path = await _providerConfigPath();
+    if (path.isEmpty) return null;
+    return AccountDefaultStore(path).read();
+  }
+
+  /// 健康态下记录的账号默认（providerId 必须是 account:*，且模型不在 BYOK 列表里）。
+  AccountDefaultRecord? _healthyAccountDefault(EffectiveModel effective, ByokStatus status) {
+    final String provider = (effective.accountProviderId ?? '').trim();
+    final String model = (effective.accountDefaultModelId ?? '').trim();
+    if (!effective.accountSignedIn || provider.isEmpty || model.isEmpty) return null;
+    if (!provider.startsWith('account:')) return null;
+    if (status.modelIds.contains(model)) return null;
+    return AccountDefaultRecord(providerId: provider, modelId: model);
+  }
+
   Future<void> _openModel() async {
     final ByokChannel byok = widget.byokChannel ?? ByokChannel();
     ByokStatus status = ByokStatus.empty;
@@ -499,23 +531,64 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
     if (!mounted) return;
     final EffectiveModel effective = _models.value;
+    final AccountDefaultRecord? saved = await _readAccountDefault();
+    if (!mounted) return;
+    final AccountDefaultRecord? healthy = _healthyAccountDefault(effective, status);
+    final AccountDefaultRecord? accountDefault = saved ?? healthy;
+    if (saved == null && healthy != null) {
+      final String path = await _providerConfigPath();
+      if (path.isNotEmpty) await AccountDefaultStore(path).write(healthy);
+    }
+    if (!mounted) return;
     await showModelPickerSheet(
       context,
       effective: effective,
       models: status.modelIds,
-      accountModel: effective.accountDefaultModelId,
+      accountModel: accountDefault?.modelId,
       accountLabel: effective.accountLabel,
-      onSelectModel: (String model) => _selectModel(model, byok, status),
+      onSelectModel: (String model) => _selectModel(model, byok, status, accountDefault),
       onManage: () => unawaited(_openModelSettings()),
+      onRestartEngine: () => _restartEngineForModelSwitch(),
+      onRestoreAccount: () => _restoreAccountDefault(byok, status, accountDefault),
     );
   }
 
-  Future<void> _selectModel(String model, ByokChannel byok, ByokStatus status) async {
+  /// 模型面板切换后重启引擎：对齐模型页「保存并生效」通道，下一回合采用新模型。
+  Future<EngineStatus> _restartEngineForModelSwitch() async {
+    final Future<EngineStatus> stopped = _engine.statusStream
+        .firstWhere(
+          (EngineStatus s) => s.state == EngineState.stopped || s.state == EngineState.failed,
+        )
+        .timeout(const Duration(seconds: 30), onTimeout: () => _engine.status);
+    await _engine.stop();
+    await stopped;
+    final Future<EngineStatus> settle = _engine.statusStream
+        .firstWhere(
+          (EngineStatus s) =>
+              s.state == EngineState.ready ||
+              s.state == EngineState.failed ||
+              s.state == EngineState.stopped,
+        )
+        .timeout(const Duration(seconds: 180));
+    await _engine.start();
+    final EngineStatus status = await settle;
+    await _models.refresh();
+    return status;
+  }
+
+  Future<void> _selectModel(
+    String model,
+    ByokChannel byok,
+    ByokStatus status,
+    AccountDefaultRecord? accountRecord,
+  ) async {
     final EffectiveModel effective = _models.value;
     final bool accountSelected =
-        model == effective.accountDefaultModelId && !status.modelIds.contains(model);
+        model == (accountRecord?.modelId ?? effective.accountDefaultModelId) &&
+        !status.modelIds.contains(model);
     try {
       if (accountSelected) {
+        if (accountRecord != null) await _applyAccountDefaultSelection(accountRecord);
         await _sessions.saveModelObservation(null);
         await _models.refresh();
         return;
@@ -534,7 +607,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           : ProviderProtocol.openai;
       final String providerName = status.providerName ?? '';
       final String baseUrl = status.baseUrl ?? '';
-      final Map<String, Object?> config = buildProviderConfig(
+      // 生效模型必须是所选 BYOK 模型（引擎重启后按 defaultModelSelection 执行）；
+      // 账号默认可恢复性保存在 sidecar + 保留的账号 Provider 规则里，不占 defaultModelSelection。
+      final String? accountDefaultModel = accountRecord?.modelId ?? effective.accountDefaultModelId;
+      final String? accountProvider = accountRecord?.providerId ?? effective.accountProviderId;
+      final bool keepAccountDefault =
+          effective.accountSignedIn &&
+          (accountDefaultModel ?? '').trim().isNotEmpty &&
+          (accountProvider ?? '').trim().startsWith('account');
+      Map<String, Object?> config = buildProviderConfig(
         draft: ProviderDraft(
           baseUrl: baseUrl,
           apiKey: key,
@@ -544,6 +625,31 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ),
         defaultModelId: model,
       );
+      // 保留账号 Provider 规则，避免写 BYOK 配置时把账号默认一起抹掉。
+      final String configPath = await _providerConfigPath();
+      if (configPath.isNotEmpty) {
+        try {
+          final File file = File(configPath);
+          if (file.existsSync()) {
+            final Object? existing = jsonDecode(file.readAsStringSync());
+            if (existing is Map) {
+              config = mergePreservedProviderRules(config, Map<String, Object?>.from(existing));
+            }
+          }
+        } on Object {
+          // 旧配置读不到时按新配置写入；账号默认仍由 sidecar 保留。
+        }
+      }
+      // 记录账号默认（只记录健康态事实，脏状态不覆盖旧记录）。
+      final String recordPath = configPath.isNotEmpty ? configPath : (await _providerConfigPath());
+      if (recordPath.isNotEmpty) {
+        final AccountDefaultRecord? toSave =
+            accountRecord ??
+            (keepAccountDefault
+                ? AccountDefaultRecord(providerId: accountProvider!, modelId: accountDefaultModel!)
+                : null);
+        if (toSave != null) await AccountDefaultStore(recordPath).write(toSave);
+      }
       await byok.writeConfig(encodeProviderConfig(config));
       final String providerId =
           status.providerId ?? deriveProviderId(providerName: providerName, baseUrl: baseUrl);
@@ -563,6 +669,59 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('切换模型失败：$error')));
       }
     }
+  }
+
+  /// 切回账号默认：恢复 provider_config 的 defaultModelSelection 并清 userSelected 观测。
+  /// 返回 true 表示已恢复（需要重启引擎）；false 表示脏状态无记录，已打开模型页引导重新登录。
+  Future<bool> _applyAccountDefaultSelection(AccountDefaultRecord record) async {
+    final String configPath = await _providerConfigPath();
+    if (configPath.isEmpty) return false;
+    try {
+      final File file = File(configPath);
+      if (!file.existsSync()) return false;
+      final Object? decoded = jsonDecode(file.readAsStringSync());
+      if (decoded is! Map) return false;
+      final Map<String, Object?> config = Map<String, Object?>.from(decoded);
+      final Object? inner = config['config'];
+      if (inner is! Map) return false;
+      final Map<String, Object?> innerConfig = Map<String, Object?>.from(inner);
+      innerConfig['defaultModelSelection'] = <String, Object?>{
+        'providerId': record.providerId,
+        'modelId': record.modelId,
+      };
+      config['config'] = innerConfig;
+      file.writeAsStringSync(const JsonEncoder.withIndent('  ').convert(config), flush: true);
+      return true;
+    } on Object {
+      return false;
+    }
+  }
+
+  Future<bool> _restoreAccountDefault(
+    ByokChannel byok,
+    ByokStatus status,
+    AccountDefaultRecord? accountRecord,
+  ) async {
+    if (accountRecord == null) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('账号默认模型已被覆盖，请在模型页重新登录账号以恢复')));
+        await _openModelSettings();
+      }
+      return false;
+    }
+    final bool applied = await _applyAccountDefaultSelection(accountRecord);
+    if (!applied) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('未找到模型配置，请在模型页重新保存')));
+        await _openModelSettings();
+      }
+      return false;
+    }
+    await _sessions.saveModelObservation(null);
+    await _models.refresh();
+    return true;
   }
 
   @override

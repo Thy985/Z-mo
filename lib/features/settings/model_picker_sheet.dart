@@ -16,6 +16,8 @@ Future<void> showModelPickerSheet(
   required String? accountLabel,
   required Future<void> Function(String model) onSelectModel,
   required VoidCallback onManage,
+  Future<void> Function()? onRestartEngine,
+  Future<bool> Function()? onRestoreAccount,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -29,6 +31,8 @@ Future<void> showModelPickerSheet(
       accountLabel: accountLabel,
       onSelectModel: onSelectModel,
       onManage: onManage,
+      onRestartEngine: onRestartEngine,
+      onRestoreAccount: onRestoreAccount,
     ),
   );
 }
@@ -42,6 +46,8 @@ class ModelPickerSheet extends StatefulWidget {
     required this.accountLabel,
     required this.onSelectModel,
     required this.onManage,
+    this.onRestartEngine,
+    this.onRestoreAccount,
   });
 
   final EffectiveModel effective;
@@ -51,6 +57,12 @@ class ModelPickerSheet extends StatefulWidget {
   final Future<void> Function(String model) onSelectModel;
   final VoidCallback onManage;
 
+  /// 切换生效需要重启引擎（对齐模型页「保存并生效」通道）；为空时跳过重启。
+  final Future<void> Function()? onRestartEngine;
+
+  /// 一键恢复账号默认（true=已恢复需重启；false=已打开模型页引导重新登录）。
+  final Future<bool> Function()? onRestoreAccount;
+
   @override
   State<ModelPickerSheet> createState() => _ModelPickerSheetState();
 }
@@ -58,15 +70,55 @@ class ModelPickerSheet extends StatefulWidget {
 class _ModelPickerSheetState extends State<ModelPickerSheet> {
   int _tab = 0;
   bool _busy = false;
+  String? _notice;
 
-  bool get _hasAccount => (widget.accountModel ?? '').trim().isNotEmpty;
+  bool get _hasAccount =>
+      (widget.accountModel ?? '').trim().isNotEmpty ||
+      (widget.accountLabel ?? '').trim().isNotEmpty;
 
   Future<void> _select(String model) async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
     try {
       await widget.onSelectModel(model);
+      if (!mounted) return;
+      final Future<void> Function()? restart = widget.onRestartEngine;
+      if (restart != null) {
+        setState(() => _notice = '正在重启引擎，让新模型生效…');
+        await restart.call();
+        if (!mounted) return;
+      }
       if (mounted) Navigator.of(context).pop();
+    } on Object catch (error) {
+      if (mounted) setState(() => _notice = '重启引擎失败：$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _restoreAccount() async {
+    if (_busy || widget.onRestoreAccount == null) return;
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
+    try {
+      final bool restored = await widget.onRestoreAccount!.call();
+      if (!mounted) return;
+      if (restored) {
+        final Future<void> Function()? restart = widget.onRestartEngine;
+        if (restart != null) {
+          setState(() => _notice = '正在重启引擎，恢复账号默认…');
+          await restart.call();
+          if (!mounted) return;
+        }
+      }
+      if (mounted) Navigator.of(context).pop();
+    } on Object catch (error) {
+      if (mounted) setState(() => _notice = '恢复账号默认失败：$error');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -149,20 +201,48 @@ class _ModelPickerSheetState extends State<ModelPickerSheet> {
                                       widget.effective.modelId == model &&
                                       widget.effective.source != ModelSource.account,
                                 ),
-                          if (_tab == 1 && accountModel != null)
-                            _modelRow(
-                              tokens,
-                              accountModel,
-                              selected:
-                                  widget.effective.source == ModelSource.account &&
-                                  widget.effective.modelId == accountModel,
-                              subtitle: widget.accountLabel,
-                            ),
+                          if (_tab == 1) ...<Widget>[
+                            if (accountModel != null)
+                              _modelRow(
+                                tokens,
+                                accountModel,
+                                selected:
+                                    widget.effective.source == ModelSource.account &&
+                                    widget.effective.modelId == accountModel,
+                                subtitle: widget.accountLabel,
+                              )
+                            else
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                child: Text(
+                                  '账号默认模型已被覆盖，需要恢复',
+                                  style: ZmoType.caption.copyWith(color: tokens.textTertiary),
+                                ),
+                              ),
+                            if (widget.onRestoreAccount != null)
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton(
+                                  key: const Key('model-picker-restore-account'),
+                                  onPressed: _busy ? null : _restoreAccount,
+                                  style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                                  child: Text(accountModel != null ? '恢复账号默认' : '重新登录账号恢复'),
+                                ),
+                              ),
+                          ],
                         ],
                       ),
                     ),
                   ),
                   const SizedBox(height: 8),
+                  if (_notice != null) ...<Widget>[
+                    const SizedBox(height: 6),
+                    Text(
+                      _notice!,
+                      key: const Key('model-picker-notice'),
+                      style: ZmoType.caption.copyWith(color: tokens.textTertiary),
+                    ),
+                  ],
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(

@@ -70,13 +70,58 @@ enum SessionRunState {
   final String label;
 }
 
+/// 平衡剥离 `{...}` JSON 片段（支持嵌套花括号与字符串内的花括号）；
+/// 未闭合时剥到字符串末尾，保证冷启动旧预览也不露内部命令。
+String stripBalancedBraces(String input) {
+  final StringBuffer out = StringBuffer();
+  int depth = 0;
+  bool inString = false;
+  bool escaped = false;
+  for (final int code in input.runes) {
+    final String ch = String.fromCharCode(code);
+    if (depth > 0) {
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == '\\') {
+          escaped = true;
+        } else if (ch == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch == '"') {
+        inString = true;
+        continue;
+      }
+      if (ch == '{') {
+        depth += 1;
+        continue;
+      }
+      if (ch == '}') {
+        depth -= 1;
+        continue;
+      }
+      continue;
+    }
+    if (ch == '{') {
+      depth = 1;
+      continue;
+    }
+    out.write(ch);
+  }
+  return out.toString();
+}
+
 /// 预览脱敏：只保留助手人话，剥离工具 JSON、反引号与内部绝对路径。
 String? sanitizeSessionPreview(String raw) {
   String text = raw.trim();
   if (text.isEmpty) return null;
-  // 去掉工具行 JSON：Bash {…} / 单独 {…}
-  text = text.replaceAll(RegExp(r'\bBash\s*\{[^{}]*\}'), ' ');
-  text = text.replaceAll(RegExp(r'\{[^{}]*\}'), ' ');
+  // 去掉工具行 JSON：`Bash {…}`（含嵌套花括号）与残余的 `{…}` / 未闭合 `{`。
+  text = text.replaceAll(RegExp(r'\bBash\s*\{'), 'Bash{');
+  text = stripBalancedBraces(text);
+  text = text.replaceAll('Bash{', ' ');
+  text = text.replaceAll(RegExp(r'\bBash\b'), ' ');
   text = text.replaceAll('`', '');
   // 绝对路径替换为「该文件」，避免泄露内部目录
   text = text.replaceAll(RegExp(r'(?:/data|/sdcard|~/)[^\s，。；、]*'), '该文件');

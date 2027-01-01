@@ -65,4 +65,20 @@ void main() {
     expect(find.text('44429'), findsOneWidget);
     expect(find.text('上次端口'), findsNothing);
   });
+  testWidgets('顶部 detail 的 host:port · 版本收进技术详情，不折叠外平铺', (WidgetTester tester) async {
+    await _pumpSheet(
+      tester,
+      const EngineStatus(
+        state: EngineState.ready,
+        detail: '127.0.0.1:34883 · v4.2.0',
+        port: 34883,
+        releaseId: '4.2.0-linux-arm64-b2338d42ea6d',
+      ),
+    );
+    expect(find.textContaining('127.0.0.1:34883'), findsNothing);
+    await tester.tap(find.byKey(const Key('engine-tech-details')));
+    await tester.pumpAndSettle();
+    expect(find.text('34883'), findsOneWidget);
+    expect(find.text('4.2.0-linux-arm64-b2338d42ea6d'), findsOneWidget);
+  });
 }

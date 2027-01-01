@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:zcode_mobile/core/theme/app_theme.dart';
+import 'package:zcode_mobile/core/theme/zmo_style.dart';
 import 'package:zcode_mobile/features/selfcheck/selfcheck_channel.dart';
 import 'package:zcode_mobile/features/selfcheck/selfcheck_page.dart';
 
@@ -7,6 +9,30 @@ import 'package:zcode_mobile/features/selfcheck/selfcheck_page.dart';
 class _AbsentChannel extends SelfCheckChannel {
   @override
   Future<bool?> run() async => null;
+}
+
+class _LogChannel extends SelfCheckChannel {
+  @override
+  void listen({
+    required void Function(SelfCheckLog log) onLog,
+    required void Function(String id, GateState state) onPhase,
+    required void Function(bool passed) onDone,
+  }) {
+    _onLog = onLog;
+    _onDone = onDone;
+  }
+
+  void Function(SelfCheckLog log)? _onLog;
+  void Function(bool passed)? _onDone;
+
+  @override
+  Future<bool?> run() async {
+    _onLog!(const SelfCheckLog('info', '====== M0 自检开始 ====='));
+    _onLog!(const SelfCheckLog('ok', '[G1] 探针可执行位=true'));
+    _onLog!(const SelfCheckLog('ok', '[G2] node -v = v22.16.0'));
+    _onDone!(true);
+    return true;
+  }
 }
 
 void main() {
@@ -27,5 +53,21 @@ void main() {
 
     expect(find.text('当前平台没有 Android 自检通道（测试/桌面环境）'), findsOneWidget);
     expect(find.text('开始检查'), findsOneWidget);
+  });
+  testWidgets('自检日志把内部门禁代号转成人话，不出现 M0/G1/G2', (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: SelfCheckPage(channel: _LogChannel()),
+      ),
+    );
+    await tester.tap(find.text('开始检查'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('M0'), findsNothing);
+    expect(find.textContaining('[G1]'), findsNothing);
+    expect(find.textContaining('[G2]'), findsNothing);
+    expect(find.textContaining('开始兼容性检查'), findsOneWidget);
+    expect(find.textContaining('[文件权限]'), findsOneWidget);
+    expect(find.textContaining('[运行环境]'), findsOneWidget);
   });
 }

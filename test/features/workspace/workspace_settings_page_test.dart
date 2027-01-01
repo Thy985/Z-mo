@@ -239,6 +239,11 @@ void main() {
     expect(client.setCalls, isEmpty);
     expect(find.text('回合进行中，先到对话页点 ■ 停止再切换工作区。'), findsOneWidget);
     expect(find.text('去停止'), findsWidgets);
+    expect(
+      tester.widget<SnackBar>(find.byType(SnackBar)).duration,
+      const Duration(seconds: 4),
+      reason: 'SnackBar 必须有界时长，不跨页残留',
+    );
     await tester.tap(find.text('去停止').last);
     await tester.pumpAndSettle();
     expect(goStop, 1);

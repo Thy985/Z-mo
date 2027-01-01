@@ -151,7 +151,7 @@ class _SelfCheckPageState extends State<SelfCheckPage> {
                         itemBuilder: (BuildContext context, int index) {
                           final SelfCheckLog log = _logs[index];
                           return Text(
-                            log.text,
+                            _humanizeLog(log.text),
                             style: TextStyle(
                               fontFamily: 'monospace',
                               fontSize: 11,
@@ -185,6 +185,14 @@ class _SelfCheckPageState extends State<SelfCheckPage> {
       ),
     );
   }
+}
+
+/// 原生日志人话化：M0/G1/G2 内部门禁代号换成用户可读名，技术细节折叠在详情里看。
+String _humanizeLog(String raw) {
+  return raw
+      .replaceAll('====== M0 自检开始 =====', '开始兼容性检查')
+      .replaceAll(RegExp(r'\[G1\]'), '[文件权限]')
+      .replaceAll(RegExp(r'\[G2\]'), '[运行环境]');
 }
 
 class _GateCard extends StatelessWidget {

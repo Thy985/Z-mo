@@ -617,7 +617,7 @@ class ChatSession {
       draft: '${map['draft'] ?? ''}',
       runState: runState,
       unread: map['unread'] == true,
-      lastPreview: '${map['lastPreview'] ?? ''}',
+      lastPreview: sanitizeSessionPreview('${map['lastPreview'] ?? ''}') ?? '',
       lastError: map['lastError'] is String ? map['lastError']! as String : null,
       pendingApprovals: map['pendingApprovals'] is num
           ? (map['pendingApprovals']! as num).toInt()

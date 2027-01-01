@@ -185,6 +185,8 @@ class _WorkspacePageState extends State<WorkspacePage> {
     messenger.hideCurrentSnackBar();
     messenger.showSnackBar(
       SnackBar(
+        // 有界时长：不跨页残留，也不长时间覆盖对话页输入区。
+        duration: const Duration(seconds: 4),
         content: const Text('回合进行中，先到对话页点 ■ 停止再切换工作区。'),
         action: widget.onGoStop == null
             ? null
