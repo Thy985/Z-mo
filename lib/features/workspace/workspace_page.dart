@@ -609,38 +609,44 @@ class _WorkspacePageState extends State<WorkspacePage> {
     final ZmoTokens tokens = ZmoTokens.of(context);
     final bool hasManagement = widget.client != null;
     final bool hasBrowser = widget.browser != null;
-    return Scaffold(
-      backgroundColor: tokens.bg,
-      appBar: AppBar(
-        toolbarHeight: 56,
+    return PopScope(
+      // 离开工作区页时清掉页内 SnackBar，避免跨页残留并盖住输入区。
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (didPop) ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+      },
+      child: Scaffold(
         backgroundColor: tokens.bg,
-        title: Text('工作区', style: ZmoType.title.copyWith(color: tokens.text)),
-        actions: <Widget>[
-          if (widget.onOpenWorkspaceSettings != null)
-            IconButton(
-              key: const Key('workspace-change'),
-              onPressed: _loading ? null : _openWorkspaceSettings,
-              icon: const Icon(Icons.edit_outlined),
-              tooltip: '更改工作区',
-            ),
-          if (hasBrowser)
-            IconButton(
-              key: const Key('workspace-refresh'),
-              onPressed: _loading ? null : _loadRoot,
-              icon: const Icon(Icons.refresh),
-              tooltip: '刷新工作区',
-            ),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        child: CustomScrollView(
-          slivers: <Widget>[
-            if (hasManagement) SliverToBoxAdapter(child: _managementSection(tokens)),
-            if (hasBrowser) SliverToBoxAdapter(child: _fileHeader(tokens)),
-            if (hasBrowser) ..._fileSlivers(tokens),
-            const SliverToBoxAdapter(child: SizedBox(height: 24)),
+        appBar: AppBar(
+          toolbarHeight: 56,
+          backgroundColor: tokens.bg,
+          title: Text('工作区', style: ZmoType.title.copyWith(color: tokens.text)),
+          actions: <Widget>[
+            if (widget.onOpenWorkspaceSettings != null)
+              IconButton(
+                key: const Key('workspace-change'),
+                onPressed: _loading ? null : _openWorkspaceSettings,
+                icon: const Icon(Icons.edit_outlined),
+                tooltip: '更改工作区',
+              ),
+            if (hasBrowser)
+              IconButton(
+                key: const Key('workspace-refresh'),
+                onPressed: _loading ? null : _loadRoot,
+                icon: const Icon(Icons.refresh),
+                tooltip: '刷新工作区',
+              ),
           ],
+        ),
+        body: SafeArea(
+          top: false,
+          child: CustomScrollView(
+            slivers: <Widget>[
+              if (hasManagement) SliverToBoxAdapter(child: _managementSection(tokens)),
+              if (hasBrowser) SliverToBoxAdapter(child: _fileHeader(tokens)),
+              if (hasBrowser) ..._fileSlivers(tokens),
+              const SliverToBoxAdapter(child: SizedBox(height: 24)),
+            ],
+          ),
         ),
       ),
     );
