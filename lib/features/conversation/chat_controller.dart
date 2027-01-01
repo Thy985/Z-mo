@@ -1248,8 +1248,8 @@ class ChatController extends ChangeNotifier {
     if (model is String && model.trim().isNotEmpty) {
       session.turnModel = session.turnModel.copyWith(modelId: model.trim());
     }
-    final Object? selection = config['modelSelection'];
-    if (selection is Map) _observeRequestedModel(<String, Object?>{'modelSelection': selection});
+    // config.modelSelection 描述的是引擎实际生效的模型，不是回合的「请求来源」，
+    // 不喂给 _observeRequestedModel，避免把账号回退误判成用户显式选择 BYOK。
     final String actualProvider =
         (provider is String ? provider : session.turnModel.providerId) ?? '';
     final String requestedProvider = (session.turnModel.requestedProviderId ?? '').trim();
@@ -1332,15 +1332,22 @@ class ChatController extends ChangeNotifier {
   }
 
   /// userInput 行携带该回合提交时请求的 provider/model，用于识别静默回退。
+  ///
+  /// 账号权益失效后引擎上报的 `modelSelection` 会是「实际生效」的 BYOK，
+  /// 不能据此推断用户显式选择了 BYOK（否则会落盘 userSelected 观测并清掉回退提示）。
   void _observeRequestedModel(Map<String, Object?> row) {
     final Object? selection = row['modelSelection'];
     if (selection is! Map) return;
     final Object? provider = selection['providerId'];
     final Object? model = selection['modelId'];
-    if (session.turnModel.requestedProviderId == null &&
-        provider is String &&
-        provider.trim().isNotEmpty) {
-      session.turnModel = session.turnModel.copyWith(requestedProviderId: provider.trim());
+    final String providerText = provider is String ? provider.trim() : '';
+    final bool trusted =
+        providerText.startsWith('account') ||
+        (providerText.startsWith('byok') &&
+            session.turnModel.selectionSource == ModelSelectionSource.userSelected);
+    if (!trusted) return;
+    if (session.turnModel.requestedProviderId == null && providerText.isNotEmpty) {
+      session.turnModel = session.turnModel.copyWith(requestedProviderId: providerText);
     }
     if (session.turnModel.requestedModelId == null && model is String && model.trim().isNotEmpty) {
       session.turnModel = session.turnModel.copyWith(requestedModelId: model.trim());

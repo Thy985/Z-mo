@@ -302,6 +302,9 @@ void main() {
     final String settingsNotice = noticeText(tester, const Key('settings-model-fallback'));
     expect(find.text('自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.byKey(const Key('settings-model-fallback-close')), findsOneWidget);
+    // 设置页账号卡不能残留「已登录：… · 默认 GLM-5.4」，须与模型页同源表达回退。
+    expect(find.text('已登录：星辰远征客 · 默认 GLM-5.4'), findsNothing);
+    expect(find.textContaining('账号当前未生效（已回退到自定义模型）'), findsWidgets);
 
     // 模型页：提示条 + 当前使用。
     final EffectiveModelStore modelStore = await newStore();

@@ -71,7 +71,29 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
     }
 
     /** TTL 到期触发一次权益重查（只在前台进程内有效；冷启动由 coldStart 负责）。 */
-    private val ttlRefresh = Runnable { worker.execute { status(force = true) } }
+    @Volatile private var scheduledTtlFor: Long? = null
+
+    private val ttlRunnable = Runnable {
+        val fetchedAt = scheduledTtlFor
+        scheduledTtlFor = null
+        ttlScheduler.onTimerFired(fetchedAt)
+    }
+
+    private val ttlScheduler: PlanEntitlementRefreshScheduler by lazy {
+        PlanEntitlementRefreshScheduler(
+            ttlMs = planCoordinator.cacheTtlMs(),
+            clock = { System.currentTimeMillis() },
+            schedule = { delay ->
+                scheduledTtlFor = planCoordinator.fetchedAt()
+                main.postDelayed(ttlRunnable, delay)
+            },
+            cancel = {
+                main.removeCallbacks(ttlRunnable)
+                scheduledTtlFor = null
+            },
+            refresh = { worker.execute { status(force = true) } },
+        )
+    }
 
     init {
         registerNetworkRecovery()
@@ -99,13 +121,6 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
         runCatching { manager.registerDefaultNetworkCallback(callback) }
     }
 
-    /** 按缓存 fetchedAt 安排 TTL 到期重查；已过期或未缓存时不重复排程。 */
-    private fun scheduleTtlRefresh() {
-        main.removeCallbacks(ttlRefresh)
-        val fetchedAt = planCoordinator.fetchedAt() ?: return
-        val remaining = planCoordinator.cacheTtlMs() - (System.currentTimeMillis() - fetchedAt)
-        if (remaining > 0L) main.postDelayed(ttlRefresh, remaining)
-    }
 
     fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -332,7 +347,9 @@ class AuthLogin(private val context: Context, private val channel: MethodChannel
             )
         }
         val entitlement = tokenResult.token?.let { token ->
-            planCoordinator.snapshot(offline, token, force).also { scheduleTtlRefresh() }
+            planCoordinator.snapshot(offline, token, force).also {
+                ttlScheduler.onFacts(planCoordinator.fetchedAt())
+            }
         } ?: offline
         if (selection.accountActive && selection.providerId != null) {
             // 内部 provider id 只留在日志，UI 用账号身份展示。

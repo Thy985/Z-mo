@@ -1468,4 +1468,67 @@ void main() {
     expect(controller.session.lastError, isNull, reason: '重连成功后不再显示旧的引擎停止残留');
     controller.dispose();
   });
+
+  test('引擎上报 BYOK 实际 provider 不得误记为 userSelected 观测（保留回退提示）', () async {
+    final result = await _pumpController();
+    final ChatController controller = result.controller;
+    // 引擎 userInput / config 上报的是「实际生效」BYOK（账号权益失效后的静默回退），
+    // 不能把它当成用户显式选择 BYOK；否则会持久化 userSelected 观测并清掉回退提示。
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[
+        <String, Object?>{
+          ...userRow(0, '跑一下测试'),
+          'modelSelection': <String, Object?>{
+            'providerId': 'byok-developer-amd-com-cn',
+            'modelId': 'Hy4.1-flash',
+          },
+        },
+        assistantRow(
+          1,
+          '测试通过',
+          state: 'streaming',
+          model: 'Hy4.1-flash',
+          providerId: 'byok-developer-amd-com-cn',
+        ),
+      ],
+      config: <String, Object?>{
+        'provider': 'byok-developer-amd-com-cn',
+        'model': 'Hy4.1-flash',
+        'modelSelection': <String, Object?>{
+          'providerId': 'byok-developer-amd-com-cn',
+          'modelId': 'Hy4.1-flash',
+        },
+      },
+      phase: 'running',
+    );
+    await controller.flushSaves();
+
+    final ModelObservation? observation = await result.repository.lastModel();
+    expect(observation, isNotNull);
+    expect(
+      observation!.selectionSource,
+      isNot(ModelSelectionSource.userSelected),
+      reason: '引擎实际 provider 不是用户显式选择',
+    );
+    expect(observation.registryFallback, isTrue);
+    final EffectiveModel effective = resolveEffectiveModel(
+      account: const AccountFacts(
+        signedIn: true,
+        label: '星辰远征客',
+        defaultModelId: 'GLM-5.4',
+        providerId: 'account:zai-start-plan',
+        accountActive: true,
+      ),
+      registry: const RegistryFacts(
+        configured: true,
+        providerId: 'byok-developer-amd-com-cn',
+        defaultModelId: 'Hy4.1-flash',
+        modelIds: <String>['Hy4.1-flash'],
+      ),
+      observation: observation,
+    );
+    expect(effective.fallback, isTrue);
+    expect(effective.fallbackNotice, contains('账号状态待确认，已使用自定义模型'));
+    controller.dispose();
+  });
 }
