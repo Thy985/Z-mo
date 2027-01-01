@@ -12,6 +12,7 @@ class ZmoListRow extends StatelessWidget {
     required this.title,
     this.icon,
     this.subtitle,
+    this.subtitleMono = false,
     this.value,
     this.valueMono = false,
     this.onTap,
@@ -24,6 +25,7 @@ class ZmoListRow extends StatelessWidget {
   final String title;
   final IconData? icon;
   final String? subtitle;
+  final bool subtitleMono;
   final String? value;
   final bool valueMono;
   final VoidCallback? onTap;
@@ -66,7 +68,9 @@ class ZmoListRow extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle!,
-                      style: ZmoType.caption.copyWith(color: tokens.textTertiary),
+                      style: subtitleMono
+                          ? ZmoType.monoOf(12, color: tokens.textTertiary)
+                          : ZmoType.caption.copyWith(color: tokens.textTertiary),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),

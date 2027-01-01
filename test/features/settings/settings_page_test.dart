@@ -14,8 +14,23 @@ import 'package:zcode_mobile/features/settings/auth_channel.dart';
 import 'package:zcode_mobile/features/settings/byok_channel.dart';
 import 'package:zcode_mobile/features/settings/model_facts.dart';
 import 'package:zcode_mobile/features/settings/settings_page.dart';
+import 'package:zcode_mobile/engine/platform_engine_bridge.dart';
 
 import '../../support/fakes.dart';
+
+class _FallbackWorkspaceClient extends FakeWorkspaceClient {
+  _FallbackWorkspaceClient(this.reason) : super('/data/ws/default');
+
+  final String reason;
+
+  @override
+  Future<WorkspaceInfo?> fetchInfo() async => WorkspaceInfo(
+    path: '/data/ws/default',
+    name: 'default',
+    isDefault: true,
+    fallbackReason: reason,
+  );
+}
 
 void main() {
   const MethodChannel auth = MethodChannel('zmo/auth');
@@ -143,5 +158,51 @@ void main() {
     expect(find.text('当前使用：自定义模型 · Hy4.1-flash'), findsOneWidget);
     expect(find.text('当前使用：账号 · GLM-5.4'), findsNothing);
     expect(find.byKey(const Key('model-fallback')), findsOneWidget);
+  });
+
+  testWidgets('设置页工作区行是唯一可写入口：显示路径与默认工作区，更改进入工作区设置页', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final FakeSessionRepository sessions = FakeSessionRepository();
+    final EffectiveModelStore store = EffectiveModelStore(
+      observations: sessions,
+      account: AuthAccountFactsSource(),
+      registry: ByokRegistryFactsSource(),
+    );
+    addTearDown(store.dispose);
+    final AppearanceController appearance = AppearanceController(
+      initialSettings: AppearanceSettings.defaults,
+      lowEndProbe: () async => false,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
+        home: ZmoAppearanceScope(
+          controller: appearance,
+          child: SettingsPage(
+            engineBridge: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+            deviceCheckChannel: FakeDeviceChannel(),
+            byokChannel: ByokChannel(),
+            authBackend: AuthChannel(),
+            sessionRepository: sessions,
+            modelStore: store,
+            workspaceClient: _FallbackWorkspaceClient('原工作区不可写，已回退默认工作区'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings-workspace-change')), findsOneWidget);
+    expect(find.text('/data/ws/default'), findsOneWidget);
+    expect(find.text('默认工作区'), findsOneWidget);
+    expect(find.byKey(const Key('settings-workspace-fallback')), findsOneWidget);
+    expect(find.textContaining('已回退默认工作区'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('settings-workspace-change')));
+    await tester.pumpAndSettle();
+    expect(find.text('当前工作区：默认工作区'), findsOneWidget);
+    expect(find.byKey(const Key('workspace-create')), findsOneWidget);
   });
 }

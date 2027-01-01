@@ -4,13 +4,17 @@ import '../../core/format/byte_format.dart';
 import '../../core/theme/zmo_tokens.dart';
 import '../../core/theme/zmo_type.dart';
 import '../../ui/components/zmo_state_view.dart';
+import 'workspace_client.dart';
 import 'workspace_models.dart';
 
 /// 对话页打开的工作区面板：目录懒加载展开，文件只读预览。
 class WorkspacePage extends StatefulWidget {
-  const WorkspacePage({super.key, required this.browser});
+  const WorkspacePage({super.key, required this.browser, this.onOpenWorkspaceSettings});
 
   final WorkspaceBrowser browser;
+
+  /// 跳转工作区设置页（可选；返回后重载当前目录）。
+  final Future<void> Function()? onOpenWorkspaceSettings;
 
   @override
   State<WorkspacePage> createState() => _WorkspacePageState();
@@ -57,6 +61,17 @@ class _WorkspacePageState extends State<WorkspacePage> {
     }
   }
 
+  Future<void> _openWorkspaceSettings() async {
+    await widget.onOpenWorkspaceSettings!.call();
+    if (!mounted) return;
+    final WorkspaceBrowser browser = widget.browser;
+    if (browser is WorkspaceCacheResettable) {
+      await (browser as WorkspaceCacheResettable).reset();
+    }
+    if (!mounted) return;
+    await _loadRoot();
+  }
+
   Future<void> _toggle(WorkspaceEntry entry) async {
     if (!entry.isDirectory) return;
     if (_expanded.contains(entry.path)) {
@@ -100,6 +115,13 @@ class _WorkspacePageState extends State<WorkspacePage> {
         backgroundColor: tokens.bg,
         title: Text('工作区', style: ZmoType.title.copyWith(color: tokens.text)),
         actions: <Widget>[
+          if (widget.onOpenWorkspaceSettings != null)
+            IconButton(
+              key: const Key('workspace-change'),
+              onPressed: _loading ? null : _openWorkspaceSettings,
+              icon: const Icon(Icons.edit_outlined),
+              tooltip: '更改工作区',
+            ),
           IconButton(
             key: const Key('workspace-refresh'),
             onPressed: _loading ? null : _loadRoot,

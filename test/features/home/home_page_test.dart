@@ -371,6 +371,20 @@ void main() {
     expect(find.text('立即发送'), findsNothing);
   });
 
+  testWidgets('首页抬头工作区入口可跳转工作区设置页', (WidgetTester tester) async {
+    await pumpHome(
+      tester,
+      engine: FakeEngineBridge(const EngineStatus(state: EngineState.ready)),
+      workspacePath: '/data/user/0/com.zcode.mobile/files/zcode-server/.zcode/workspace/default',
+    );
+
+    expect(find.byKey(const Key('home-workspace-entry')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-workspace-entry')));
+    await tester.pumpAndSettle();
+    expect(find.text('当前工作区：默认工作区'), findsOneWidget);
+    expect(find.byKey(const Key('workspace-create')), findsOneWidget);
+  });
+
   testWidgets('读不到工作区与空间时显示未知，不伪造数据', (WidgetTester tester) async {
     await pumpHome(
       tester,

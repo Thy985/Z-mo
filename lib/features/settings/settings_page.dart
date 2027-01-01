@@ -24,6 +24,7 @@ import 'appearance/appearance_scope.dart';
 import 'auth_channel.dart';
 import 'byok_channel.dart';
 import 'model_settings_page.dart';
+import '../workspace/workspace_settings_page.dart';
 
 /// 设置：外观入口 + 账号、模型、设备与自检；会话统一走 B1 对话页。
 class SettingsPage extends StatefulWidget {
@@ -36,6 +37,8 @@ class SettingsPage extends StatefulWidget {
     this.sessionRepository,
     required this.modelStore,
     this.workspaceClient,
+    this.onWorkspaceChanged,
+    this.canSwitchWorkspace,
   });
 
   final EngineBridge? engineBridge;
@@ -47,6 +50,12 @@ class SettingsPage extends StatefulWidget {
   /// app 级生效模型：设置页只监听它，不再自己读账号/BYOK 做裁决。
   final EffectiveModelStore modelStore;
   final EngineWorkspaceClient? workspaceClient;
+
+  /// 工作区切换成功后的外层刷新回调（四处显示统一从 workspace 通道重读）。
+  final Future<void> Function()? onWorkspaceChanged;
+
+  /// 活跃回合守卫：返回 false 时工作区设置页禁用切换。
+  final bool Function()? canSwitchWorkspace;
 
   @override
   State<SettingsPage> createState() => _SettingsPageState();
@@ -60,6 +69,7 @@ class _SettingsPageState extends State<SettingsPage> {
   StreamSubscription<EngineStatus>? _subscription;
   EffectiveModel get _effective => widget.modelStore.value;
   String? _workspacePath;
+  WorkspaceInfo? _workspaceInfo;
   @override
   void initState() {
     super.initState();
@@ -84,18 +94,43 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _loadWorkspace() async {
-    final String? path = await _workspaceClient.fetchPath();
-    if (mounted) setState(() => _workspacePath = path);
+    final WorkspaceInfo? info = await _workspaceClient.fetchInfo();
+    final String? path = info?.path ?? await _workspaceClient.fetchPath();
+    if (mounted) {
+      setState(() {
+        _workspaceInfo = info;
+        _workspacePath = path;
+      });
+    }
   }
 
   String get _workspaceLabel {
+    final WorkspaceInfo? info = _workspaceInfo;
+    if (info != null) return info.isDefault ? '默认工作区' : info.name;
     final String? path = _workspacePath;
     if (path == null || path.isEmpty) return '未知';
     final List<String> parts = path
         .split(RegExp(r'[\\/]'))
         .where((String p) => p.isNotEmpty)
         .toList();
-    return parts.isEmpty ? path : parts.last;
+    final String tail = parts.isEmpty ? path : parts.last;
+    return tail == 'default' ? '默认工作区' : tail;
+  }
+
+  Future<void> _openWorkspaceSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => WorkspaceSettingsPage(
+          client: _workspaceClient,
+          canSwitchWorkspace: widget.canSwitchWorkspace,
+          onWorkspaceChanged: () async {
+            await _loadWorkspace();
+            await widget.onWorkspaceChanged?.call();
+          },
+        ),
+      ),
+    );
+    unawaited(_loadWorkspace());
   }
 
   Future<void> _openModels() async {
@@ -251,10 +286,20 @@ class _SettingsPageState extends State<SettingsPage> {
           ZmoListGroup(
             children: <Widget>[
               ZmoListRow(
+                key: const Key('settings-workspace'),
                 title: '工作区',
                 subtitle: _workspacePath ?? '未读取到工作区路径',
+                subtitleMono: true,
                 value: _workspaceLabel,
                 icon: Icons.folder_outlined,
+                onTap: _openWorkspaceSettings,
+                trailing: OutlinedButton.icon(
+                  key: const Key('settings-workspace-change'),
+                  onPressed: _openWorkspaceSettings,
+                  icon: const Icon(Icons.folder_outlined, size: 18),
+                  label: const Text('更改'),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+                ),
               ),
               ZmoListRow(
                 title: '引擎与运行时',
@@ -287,6 +332,37 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
           ),
+          if (_workspaceInfo?.fallbackReason != null) ...<Widget>[
+            const SizedBox(height: 8),
+            Container(
+              key: const Key('settings-workspace-fallback'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: tokens.warningSoft,
+                borderRadius: BorderRadius.circular(tokens.radiusSm),
+              ),
+              child: Row(
+                children: <Widget>[
+                  Icon(Icons.info_outline, size: 16, color: tokens.warning),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _workspaceInfo!.fallbackReason!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('settings-workspace-fallback-open'),
+                    onPressed: _openWorkspaceSettings,
+                    style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                    child: const Text('查看'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           Text(
             '${AppConfig.appName} ${AppConfig.appVersion} · 数据保存在本机',

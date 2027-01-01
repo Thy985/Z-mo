@@ -103,6 +103,70 @@ class FakeWorkspaceClient extends EngineWorkspaceClient {
 
   @override
   Future<String?> fetchPath() async => path;
+
+  @override
+  Future<WorkspaceInfo?> fetchInfo() async {
+    final String? value = path;
+    if (value == null || value.isEmpty) return null;
+    final List<String> parts = value
+        .split(RegExp(r'[\\/]'))
+        .where((String p) => p.isNotEmpty)
+        .toList();
+    final String tail = parts.isEmpty ? value : parts.last;
+    return WorkspaceInfo(path: value, name: tail, isDefault: tail == 'default');
+  }
+
+  @override
+  Future<WorkspaceListResult> listWorkspaces() async {
+    final WorkspaceInfo? info = await fetchInfo();
+    if (info == null) {
+      return const WorkspaceListResult(items: <WorkspaceOption>[], current: null);
+    }
+    final WorkspaceOption option = WorkspaceOption(
+      name: info.name,
+      path: info.path,
+      isDefault: info.isDefault,
+    );
+    return WorkspaceListResult(items: <WorkspaceOption>[option], current: option);
+  }
+
+  @override
+  Future<WorkspaceOption> setPath(String value) async {
+    final String trimmed = value.trim();
+    final String path = trimmed.startsWith('/')
+        ? trimmed
+        : '/data/user/0/com.zcode.mobile/files/zcode-server/.zcode/workspace/$trimmed';
+    final List<String> parts = path.split('/').where((String p) => p.isNotEmpty).toList();
+    final String tail = parts.isEmpty ? path : parts.last;
+    return WorkspaceOption(name: tail, path: path, isDefault: tail == 'default');
+  }
+
+  @override
+  Future<WorkspaceOption> createWorkspace(String name) async {
+    return WorkspaceOption(
+      name: name,
+      path: '/data/user/0/com.zcode.mobile/files/zcode-server/.zcode/workspace/$name',
+      isDefault: false,
+    );
+  }
+
+  @override
+  Future<WorkspaceOption> removeWorkspace(String name) async {
+    return WorkspaceOption(
+      name: 'default',
+      path: '/data/user/0/com.zcode.mobile/files/zcode-server/.zcode/workspace/default',
+      isDefault: true,
+    );
+  }
+
+  @override
+  Future<WorkspaceOption> resetWorkspace() async {
+    return WorkspaceOption(
+      name: 'default',
+      path: '/data/user/0/com.zcode.mobile/files/zcode-server/.zcode/workspace/default',
+      isDefault: true,
+    );
+  }
 }
 
 /// 会话仓库替身：默认返回空，验证真空态；也可注入真实摘要。

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zcode_mobile/core/theme/app_theme.dart';
 import 'package:zcode_mobile/core/theme/zmo_style.dart';
+import 'package:zcode_mobile/features/workspace/workspace_client.dart';
 import 'package:zcode_mobile/features/workspace/workspace_models.dart';
 import 'package:zcode_mobile/features/workspace/workspace_page.dart';
 
@@ -60,7 +61,23 @@ class FakeWorkspaceBrowser implements WorkspaceBrowser {
   }
 }
 
-Future<void> _pump(WidgetTester tester, WorkspaceBrowser browser) async {
+class ResettableFakeWorkspaceBrowser extends FakeWorkspaceBrowser
+    implements WorkspaceCacheResettable {
+  ResettableFakeWorkspaceBrowser({super.root, super.tree, super.files});
+
+  int resetCalls = 0;
+
+  @override
+  Future<void> reset() async {
+    resetCalls += 1;
+  }
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  WorkspaceBrowser browser, {
+  Future<void> Function()? onOpenWorkspaceSettings,
+}) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
@@ -68,13 +85,36 @@ Future<void> _pump(WidgetTester tester, WorkspaceBrowser browser) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: ZmoTheme.build(style: ZmoStyle.paper, brightness: Brightness.light),
-      home: WorkspacePage(browser: browser),
+      home: WorkspacePage(browser: browser, onOpenWorkspaceSettings: onOpenWorkspaceSettings),
     ),
   );
   await tester.pumpAndSettle();
 }
 
 void main() {
+  testWidgets('工作区页更改入口跳转设置页并重置浏览缓存后重载', (WidgetTester tester) async {
+    final ResettableFakeWorkspaceBrowser browser = ResettableFakeWorkspaceBrowser(
+      root: '/workspace/project',
+      tree: <String, List<WorkspaceEntry>>{
+        '/workspace/project': <WorkspaceEntry>[
+          const WorkspaceEntry(
+            name: 'README.md',
+            path: '/workspace/project/README.md',
+            isDirectory: false,
+          ),
+        ],
+      },
+    );
+    int opened = 0;
+    await _pump(tester, browser, onOpenWorkspaceSettings: () async => opened += 1);
+    expect(find.byKey(const Key('workspace-change')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('workspace-change')));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(browser.resetCalls, 1);
+    expect(browser.listCalls, 2);
+  });
+
   testWidgets('目录可展开收起，文件打开只读预览', (WidgetTester tester) async {
     final FakeWorkspaceBrowser browser = FakeWorkspaceBrowser(
       tree: <String, List<WorkspaceEntry>>{

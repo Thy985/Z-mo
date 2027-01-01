@@ -31,6 +31,7 @@ class HomePage extends StatelessWidget {
     required this.onOpenEngine,
     required this.onOpenModel,
     this.onRelogin,
+    this.onOpenWorkspaceSettings,
     required this.onOpenDrawer,
     required this.onSessionTap,
     required this.onExample,
@@ -57,6 +58,9 @@ class HomePage extends StatelessWidget {
   final VoidCallback onOpenEngine;
   final VoidCallback onOpenModel;
   final VoidCallback? onRelogin;
+
+  /// 首页抬头工作区入口：跳转到工作区设置页（只读回显 + 跳转，不直接更改）。
+  final VoidCallback? onOpenWorkspaceSettings;
   final VoidCallback onOpenDrawer;
   final ValueChanged<SessionSummary> onSessionTap;
   final ValueChanged<String> onExample;
@@ -95,6 +99,7 @@ class HomePage extends StatelessWidget {
           workspaceName: _workspaceName,
           workspacePath: workspacePath,
           availableBytes: availableBytes,
+          onOpenWorkspaceSettings: onOpenWorkspaceSettings,
         ),
         SizedBox(height: tokens.homeGap),
         if (_banner(context) != null) ...<Widget>[
@@ -259,11 +264,13 @@ class _WorkbenchHeader extends StatelessWidget {
     required this.workspaceName,
     required this.workspacePath,
     required this.availableBytes,
+    this.onOpenWorkspaceSettings,
   });
 
   final String workspaceName;
   final String? workspacePath;
   final int? availableBytes;
+  final VoidCallback? onOpenWorkspaceSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -282,22 +289,31 @@ class _WorkbenchHeader extends StatelessWidget {
             children: <Widget>[
               Tooltip(
                 message: workspacePath ?? '尚未读取到工作区路径',
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 150),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(Icons.folder_outlined, size: 14, color: tokens.textTertiary),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          workspaceName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: ZmoType.caption.copyWith(color: tokens.textSecondary),
-                        ),
+                child: Semantics(
+                  button: onOpenWorkspaceSettings != null,
+                  label: '工作区：$workspaceName',
+                  child: InkWell(
+                    key: const Key('home-workspace-entry'),
+                    onTap: onOpenWorkspaceSettings,
+                    borderRadius: BorderRadius.circular(tokens.radiusXs),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 150, minHeight: 44),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Icon(Icons.folder_outlined, size: 14, color: tokens.textTertiary),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              workspaceName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: ZmoType.caption.copyWith(color: tokens.textSecondary),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),

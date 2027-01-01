@@ -22,6 +22,7 @@ import '../settings/byok_channel.dart';
 import '../settings/model_facts.dart';
 import '../settings/model_settings_page.dart';
 import '../settings/settings_page.dart';
+import '../workspace/workspace_settings_page.dart';
 import '../../ui/components/zmo_model_fallback.dart';
 import 'zmo_engine_sheet.dart';
 import 'zmo_session_drawer.dart';
@@ -153,8 +154,30 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   }
 
   Future<void> _loadWorkspace() async {
-    final String? path = await _workspaceClient.fetchPath();
-    if (mounted) setState(() => _workspacePath = path);
+    final WorkspaceInfo? info = await _workspaceClient.fetchInfo();
+    final String? path = info?.path ?? await _workspaceClient.fetchPath();
+    if (mounted) {
+      setState(() => _workspacePath = path);
+    }
+  }
+
+  Future<void> _openWorkspaceSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => WorkspaceSettingsPage(
+          client: _workspaceClient,
+          canSwitchWorkspace: () => _activeController?.turnActive != true,
+          onWorkspaceChanged: () async {
+            await _loadWorkspace();
+            final ChatController? controller = _activeController;
+            if (controller != null) {
+              await controller.detachForWorkspaceChange();
+            }
+          },
+        ),
+      ),
+    );
+    await _loadWorkspace();
   }
 
   Future<void> _loadDeviceFacts() async {
@@ -292,6 +315,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           onOpenModel: _openModel,
           onRelogin: _openModel,
           onControllerReady: (ChatController controller) => _activeController = controller,
+          onOpenWorkspaceSettings: _openWorkspaceSettings,
         ),
       ),
     );
@@ -321,6 +345,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           onOpenModel: _openModel,
           onRelogin: _openModel,
           onControllerReady: (ChatController controller) => _activeController = controller,
+          onOpenWorkspaceSettings: _openWorkspaceSettings,
         ),
       ),
     );
@@ -343,6 +368,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
           sessionRepository: _sessions,
           modelStore: _models,
           workspaceClient: widget.workspaceClient,
+          onWorkspaceChanged: _loadWorkspace,
+          canSwitchWorkspace: () => _activeController?.turnActive != true,
         ),
       ),
     );
@@ -396,6 +423,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         modelFallbackNotice: _models.value.fallbackNotice,
         modelPlanStatus: _models.value.planStatus,
         workspacePath: _workspacePath,
+        onOpenWorkspaceSettings: _openWorkspaceSettings,
         availableBytes: _availableBytes,
         sessions: recent,
         totalSessions: _recentSessions.length,

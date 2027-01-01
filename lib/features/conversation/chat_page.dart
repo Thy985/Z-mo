@@ -40,6 +40,7 @@ class ChatPage extends StatefulWidget {
     this.attachmentPicker,
     this.workspaceBrowser,
     this.onControllerReady,
+    this.onOpenWorkspaceSettings,
   });
 
   final ChatSession session;
@@ -64,6 +65,9 @@ class ChatPage extends StatefulWidget {
 
   /// 控制器就绪回调（仅会话接线用，用于外层跟踪运行中会话的 stop）。
   final ValueChanged<ChatController>? onControllerReady;
+
+  /// 跳转工作区设置页（由外层提供，切换后刷新当前工作区）。
+  final Future<void> Function()? onOpenWorkspaceSettings;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -166,9 +170,17 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _openWorkspace() async {
+    final WorkspaceBrowser browser = _workspace;
+    if (browser is WorkspaceCacheResettable) {
+      await (browser as WorkspaceCacheResettable).reset();
+    }
+    if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (BuildContext context) => WorkspacePage(browser: _workspace),
+        builder: (BuildContext context) => WorkspacePage(
+          browser: browser,
+          onOpenWorkspaceSettings: widget.onOpenWorkspaceSettings,
+        ),
       ),
     );
   }
