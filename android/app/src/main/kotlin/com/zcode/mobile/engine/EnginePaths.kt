@@ -22,6 +22,29 @@ internal object EnginePaths {
     fun workspaceDir(context: Context): File =
         File(File(serverRoot(context), ".zcode"), "workspace/default")
 
+    /** 工作区根：仅允许在其下选择/新建工作区（PRoot 只 bind filesDir，根外 guest 不可见）。 */
+    fun workspaceRoot(context: Context): File =
+        File(File(serverRoot(context), ".zcode"), "workspace")
+
+    /** 工作区持久化存储：与 SessionStore 无关的新 prefs 文件，只存根内相对名。 */
+    fun workspaceManager(context: Context): WorkspaceManager = WorkspaceManager(
+        root = workspaceRoot(context),
+        storage = SharedPrefsWorkspaceStorage(context),
+    )
+
+    /** 当前生效工作区（冷启动校验失效时回退默认并写回）。 */
+    fun currentWorkspace(context: Context): File = File(workspaceManager(context).current().path)
+
+    /** 确保当前工作区目录存在；默认目录仍由 ensureWorkspace 维护 README，自建目录只 mkdirs。 */
+    fun ensureCurrentWorkspace(context: Context): File {
+        val manager = workspaceManager(context)
+        val current = manager.current()
+        val dir = File(current.path)
+        if (current.isDefault) return ensureWorkspace(context)
+        if (!dir.isDirectory) dir.mkdirs()
+        return dir
+    }
+
     /**
      * 确保默认工作区可用：目录存在，并放一个最小 README.md。
      *

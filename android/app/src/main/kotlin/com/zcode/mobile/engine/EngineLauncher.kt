@@ -78,8 +78,8 @@ internal class EngineLauncher(
 
     fun start(timeoutMillis: Long = 240_000L): EngineHealth {
         if (isRunning) throw IllegalStateException("引擎已在运行")
-        // Agent 以默认会话工作目录为 cwd；先建好并放一个 README，避免首次 Read 工具无文件可读。
-        EnginePaths.ensureWorkspace(context)
+        // Agent 以当前会话工作目录为 cwd；确保当前工作区存在（默认目录仍维护 README）。
+        EnginePaths.ensureCurrentWorkspace(context)
         val runDir = File(root, "run").apply { mkdirs() }
         val statusFile = File(runDir, "status.json")
         val baselineUpdatedAt = readStatus(statusFile)?.optLong("updatedAt") ?: 0L

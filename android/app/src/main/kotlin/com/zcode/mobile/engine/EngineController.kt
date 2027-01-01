@@ -149,12 +149,27 @@ class EngineController(private val context: Context) {
                 }
             }
             // 工作区读数不依赖引擎运行态：首页抬头即使引擎停止也要显示真实目录。
-            "workspace" -> result.success(mapOf("path" to EnginePaths.workspaceDir(context).absolutePath))
+            "workspace" -> handleWorkspace("workspace", call, result)
+            "workspace.list" -> handleWorkspace("workspace.list", call, result)
+            "workspace.set" -> handleWorkspace("workspace.set", call, result)
+            "workspace.create" -> handleWorkspace("workspace.create", call, result)
+            "workspace.remove" -> handleWorkspace("workspace.remove", call, result)
+            "workspace.reset" -> handleWorkspace("workspace.reset", call, result)
             "stop" -> {
                 EngineService.requestStop(context, EngineService.REASON_USER)
                 result.success(true)
             }
             else -> result.notImplemented()
+        }
+    }
+
+    private fun handleWorkspace(method: String, call: MethodCall, result: MethodChannel.Result) {
+        val args = (call.arguments as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }
+        val outcome = WorkspaceApi.handle(EnginePaths.workspaceManager(context), method, args)
+        if (outcome.success) {
+            result.success(outcome.data)
+        } else {
+            result.error(outcome.errorCode ?: "workspace_error", outcome.errorMessage ?: "工作区操作失败", null)
         }
     }
 
@@ -171,8 +186,8 @@ class EngineController(private val context: Context) {
             "host" to LoopbackPorts.HOST,
             "port" to port,
             "token" to token,
-            // Agent 与 Core 视角的默认工作目录；PRoot 内与宿主同路径。
-            "workspacePath" to EnginePaths.workspaceDir(context).absolutePath,
+            // Agent 与 Core 视角的当前工作目录；PRoot 内与宿主同路径。
+            "workspacePath" to EnginePaths.currentWorkspace(context).absolutePath,
         )
     }
 
