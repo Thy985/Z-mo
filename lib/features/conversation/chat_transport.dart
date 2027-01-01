@@ -117,28 +117,12 @@ class L2ChatTransportFactory implements ChatTransportFactory {
         workspaceIdentity: workspace.workspaceIdentity,
       );
 
-      String sessionId = session.engineSessionId.trim().isEmpty
-          ? client.newSessionId()
-          : session.engineSessionId;
-      Map<String, Object?> ack = await client.sendCommand(
-        workspace: workspace,
-        envelope: client.createSessionEnvelope(sessionId: sessionId, workspace: workspace),
+      final ({String sessionId, Map<String, Object?> ack}) created = await _createSession(
+        client,
+        workspace,
+        session,
       );
-      if (!_acceptedCreate(ack)) {
-        // 引擎重启后旧 id 可能不存在；先换新 id 再试一次，本地历史仍保留。
-        final String fresh = client.newSessionId();
-        final Map<String, Object?> retryAck = await client.sendCommand(
-          workspace: workspace,
-          envelope: client.createSessionEnvelope(sessionId: fresh, workspace: workspace),
-        );
-        if (!_acceptedCreate(retryAck)) {
-          throw ChatTransportException(
-            '创建会话被引擎拒绝：${_ackReason(retryAck)}',
-            kind: ChatTransportErrorKind.createRejected,
-          );
-        }
-        sessionId = fresh;
-      }
+      final String sessionId = created.sessionId;
       await client.subscribeConversation(workspace: workspace, sessionId: sessionId);
       return _L2ChatTransport(
         client: client,
@@ -168,6 +152,96 @@ class L2ChatTransportFactory implements ChatTransportFactory {
       await client.close();
       rethrow;
     }
+  }
+
+  /// 创建引擎会话：旧 engineSessionId 失效（换工作区/引擎重启后 UNIQUE constraint、
+  /// 旧 id 不存在等）时换新 id 重试一次；本地历史由 controller 保留。其它真实错误不吞。
+  Future<({String sessionId, Map<String, Object?> ack})> _createSession(
+    L2RpcClient client,
+    WorkspaceProject workspace,
+    ChatSession session,
+  ) async {
+    final String oldSessionId = session.engineSessionId.trim();
+    final bool hadOldSession = oldSessionId.isNotEmpty;
+    String sessionId = hadOldSession ? oldSessionId : client.newSessionId();
+    Map<String, Object?> ack;
+    try {
+      ack = await client.sendCommand(
+        workspace: workspace,
+        envelope: client.createSessionEnvelope(sessionId: sessionId, workspace: workspace),
+      );
+    } on L2RpcException catch (failure) {
+      if (!hadOldSession || !_isStaleSessionFailure(failure)) rethrow;
+      final String fresh = client.newSessionId();
+      ack = await _sendCreateSession(client, workspace, fresh);
+      if (!_acceptedCreate(ack)) {
+        throw ChatTransportException(
+          '创建会话失败：${_ackReason(ack)}',
+          kind: ChatTransportErrorKind.createRejected,
+        );
+      }
+      return (sessionId: fresh, ack: ack);
+    }
+    if (_acceptedCreate(ack)) return (sessionId: sessionId, ack: ack);
+    // 引擎拒绝旧 id 的 ack（非异常路径）：同样换新 id 再试一次，本地历史仍保留。
+    final String fresh = client.newSessionId();
+    final Map<String, Object?> retryAck = await _sendCreateSession(client, workspace, fresh);
+    if (!_acceptedCreate(retryAck)) {
+      throw ChatTransportException(
+        '创建会话被引擎拒绝：${_ackReason(retryAck)}',
+        kind: ChatTransportErrorKind.createRejected,
+      );
+    }
+    return (sessionId: fresh, ack: retryAck);
+  }
+
+  Future<Map<String, Object?>> _sendCreateSession(
+    L2RpcClient client,
+    WorkspaceProject workspace,
+    String sessionId,
+  ) async {
+    try {
+      return await client.sendCommand(
+        workspace: workspace,
+        envelope: client.createSessionEnvelope(sessionId: sessionId, workspace: workspace),
+      );
+    } on L2RpcException catch (failure) {
+      throw ChatTransportException('创建会话失败：$failure', kind: ChatTransportErrorKind.createRejected);
+    }
+  }
+
+  /// 仅识别「旧引擎会话 id 已失效」类 RPC 错误，避免吞掉网络/数据库其它真实故障。
+  static bool _isStaleSessionFailure(L2RpcException failure) {
+    if (failure.type != 'rpc') return false;
+    final String text = '${failure.message} ${failure.code ?? ''} ${failure.name ?? ''}'
+        .toLowerCase();
+    const List<String> markers = <String>[
+      'unique constraint',
+      'tasks.host_id',
+      'tasks.task_id',
+      'duplicate key',
+      'already exists',
+      'session not found',
+      'session_not_found',
+      'no such session',
+      'unknown session',
+      'session does not exist',
+      'session closed',
+      'session_closed',
+      'invalid session',
+      'session_invalid',
+      'session rejected',
+      'session_rejected',
+    ];
+    if (markers.any(text.contains)) return true;
+    return text.contains('session') &&
+        (text.contains('not found') ||
+            text.contains('不存在') ||
+            text.contains('reject') ||
+            text.contains('invalid') ||
+            text.contains('closed') ||
+            text.contains('duplicate') ||
+            text.contains('exist'));
   }
 
   static bool _acceptedCreate(Map<String, Object?> ack) {
