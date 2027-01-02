@@ -117,7 +117,7 @@ class _ChatPageState extends State<ChatPage> {
   int _lastContentSignature = 0;
   bool _connectSlow = false;
   Timer? _connectTimer;
-  bool _slashPanelOpen = false;
+  final SlashSuggestionController _slashSuggestions = SlashSuggestionController();
   String? _slashDismissedFor;
   String _draftBeforeSlash = '';
   final Set<int> _expandedMarkers = <int>{};
@@ -155,42 +155,21 @@ class _ChatPageState extends State<ChatPage> {
 
   void _onInputChanged() {
     _controller.setDraft(_input.text);
-    _maybeOpenSlashPanel();
+    _syncSlashSuggestions();
     if (mounted) setState(() {});
   }
 
-  void _maybeOpenSlashPanel() {
+  /// 非模态建议浮层：不夺焦点、不收键盘；输入实时过滤，清空/未知/带附件即收起。
+  void _syncSlashSuggestions() {
     final SlashParseResult parsed = parseSlashInput(
       _input.text,
       hasAttachments: _controller.pendingAttachments.isNotEmpty,
     );
-    if (!parsed.showSuggestions || _slashPanelOpen || _slashDismissedFor == _input.text) return;
-    _slashPanelOpen = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_slashPanelOpen) return;
-      final SlashParseResult current = parseSlashInput(
-        _input.text,
-        hasAttachments: _controller.pendingAttachments.isNotEmpty,
-      );
-      if (!current.showSuggestions) {
-        _slashPanelOpen = false;
-        return;
-      }
-      showSlashCommandSheet(
-        context,
-        suggestions: current.suggestions,
-        hasAttachments: current.hasAttachments,
-        compactAvailable: _controller.compactAvailable,
-        compactUnavailableReason: _controller.compactUnavailableReason,
-        onSelect: (SlashCommandSpec spec) {
-          _input.clear();
-          _slashDismissedFor = null;
-          unawaited(_executeSlashSpec(spec, ''));
-        },
-      ).whenComplete(() {
-        _slashPanelOpen = false;
-      });
-    });
+    if (!parsed.showSuggestions || _slashDismissedFor == _input.text) {
+      _slashSuggestions.hide();
+      return;
+    }
+    _slashSuggestions.show();
   }
 
   void _onControllerChanged() {
@@ -634,44 +613,80 @@ class _ChatPageState extends State<ChatPage> {
               const SizedBox(width: 4),
             ],
           ),
-          body: SafeArea(
-            top: false,
-            child: Column(
-              children: <Widget>[
-                if (_bannerText() != null) _banner(tokens, _bannerText()!),
-                if (_model.fallbackNotice != null)
-                  ListenableBuilder(
-                    listenable: ZmoFallbackNoticeDismissal.instance,
-                    builder: (BuildContext context, Widget? _) {
-                      if (!ZmoFallbackNoticeDismissal.instance.shouldShow(_model.planStatus)) {
-                        return const SizedBox.shrink();
-                      }
-                      return _modelFallback(tokens, _model.fallbackNotice!);
-                    },
-                  ),
-                Expanded(child: _messageList(tokens)),
-                if (_controller.pendingApprovalCount > 0) ...<Widget>[
-                  _pendingApprovalBar(tokens, _controller.pendingApprovalCount),
-                  for (final ChatApproval approval in _controller.approvals.where(
-                    (ChatApproval a) => a.actionable,
-                  ))
-                    Padding(
-                      key:
-                          identical(
-                            approval,
-                            _controller.approvals.firstWhere(
-                              (ChatApproval a) => a.actionable,
-                              orElse: () => approval,
+          body: OverlayPortal(
+            controller: _slashSuggestions.portal,
+            overlayChildBuilder: (BuildContext overlayContext) {
+              final SlashParseResult parsed = parseSlashInput(
+                _input.text,
+                hasAttachments: _controller.pendingAttachments.isNotEmpty,
+              );
+              return ZmoSlashSuggestionPanel(
+                suggestions: parsed.suggestions,
+                hasAttachments: parsed.hasAttachments,
+                compactAvailable: _controller.compactAvailable,
+                compactUnavailableReason: _controller.compactUnavailableReason,
+                onSelect: (SlashCommandSpec spec) {
+                  _input.clear();
+                  _slashDismissedFor = null;
+                  _slashSuggestions.hide();
+                  unawaited(_executeSlashSpec(spec, ''));
+                },
+                onDismiss: () {
+                  _slashDismissedFor = _input.text;
+                  _slashSuggestions.hide(dismissed: true);
+                },
+              );
+            },
+            child: SafeArea(
+              top: false,
+              child: Stack(
+                children: <Widget>[
+                  Column(
+                    children: <Widget>[
+                      if (_bannerText() != null) _banner(tokens, _bannerText()!),
+                      if (_model.fallbackNotice != null)
+                        ListenableBuilder(
+                          listenable: ZmoFallbackNoticeDismissal.instance,
+                          builder: (BuildContext context, Widget? _) {
+                            if (!ZmoFallbackNoticeDismissal.instance.shouldShow(
+                              _model.planStatus,
+                            )) {
+                              return const SizedBox.shrink();
+                            }
+                            return _modelFallback(tokens, _model.fallbackNotice!);
+                          },
+                        ),
+                      Expanded(child: _messageList(tokens)),
+                      if (_controller.pendingApprovalCount > 0) ...<Widget>[
+                        _pendingApprovalBar(tokens, _controller.pendingApprovalCount),
+                        for (final ChatApproval approval in _controller.approvals.where(
+                          (ChatApproval a) => a.actionable,
+                        ))
+                          Padding(
+                            key:
+                                identical(
+                                  approval,
+                                  _controller.approvals.firstWhere(
+                                    (ChatApproval a) => a.actionable,
+                                    orElse: () => approval,
+                                  ),
+                                )
+                                ? _pinnedApprovalKey
+                                : null,
+                            padding: EdgeInsets.fromLTRB(
+                              tokens.pagePadding,
+                              0,
+                              tokens.pagePadding,
+                              4,
                             ),
-                          )
-                          ? _pinnedApprovalKey
-                          : null,
-                      padding: EdgeInsets.fromLTRB(tokens.pagePadding, 0, tokens.pagePadding, 4),
-                      child: _approvalView(tokens, approval, pinned: true),
-                    ),
+                            child: _approvalView(tokens, approval, pinned: true),
+                          ),
+                      ],
+                      _composer(tokens, running),
+                    ],
+                  ),
                 ],
-                _composer(tokens, running),
-              ],
+              ),
             ),
           ),
         );

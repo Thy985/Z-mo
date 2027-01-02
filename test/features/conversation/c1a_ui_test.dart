@@ -154,6 +154,61 @@ void main() {
     }
   });
 
+  testWidgets('D1 反例：/ 建议面板不抢焦点、键盘不收；连续输入过滤，关闭/清空收起不丢输入', (WidgetTester tester) async {
+    final result = await _pump(tester);
+    final EditableText editable = tester.widget<EditableText>(
+      find.descendant(of: find.byKey(const Key('chat-input')), matching: find.byType(EditableText)),
+    );
+    final FocusNode focus = editable.focusNode;
+    // 输入 / 弹面板：焦点保持，键盘（模拟 viewInsets）不被收起。
+    await tester.enterText(find.byKey(const Key('chat-input')), '/');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('slash-panel')), findsOneWidget);
+    expect(focus.hasFocus, isTrue, reason: '面板不得抢走输入框焦点');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('slash-panel')), findsOneWidget, reason: '键盘弹起面板仍在');
+    expect(focus.hasFocus, isTrue);
+
+    // 连续输入过滤：/hel → /help；面板打开时字符继续进入 controller。
+    await tester.enterText(find.byKey(const Key('chat-input')), '/hel');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('slash-command-help')), findsOneWidget);
+    expect(find.byKey(const Key('slash-command-new')), findsNothing);
+    expect(find.textContaining('查看可用命令'), findsOneWidget);
+    expect(focus.hasFocus, isTrue);
+
+    // 点面板命令项：执行并关闭，输入框焦点仍在。
+    await tester.tap(find.byKey(const Key('slash-command-help')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('slash-panel')), findsNothing);
+    expect(find.byKey(const Key('slash-help-panel')), findsOneWidget);
+    // /help 是模态面板：打开即接管焦点属预期；建议面板阶段已验证焦点不被抢。
+    expect(result.session.blocks, isEmpty);
+    await tester.tap(find.byKey(const Key('slash-help-panel-close')));
+    await tester.pumpAndSettle();
+
+    // 清空输入收起面板；未知 /xx 不弹空面板。
+    await tester.enterText(find.byKey(const Key('chat-input')), '/hel');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('slash-panel')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('chat-input')), '');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('slash-panel')), findsNothing);
+    await tester.enterText(find.byKey(const Key('chat-input')), '/xx');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('slash-panel')), findsNothing);
+
+    // 键盘回车执行 /mode build：连续输入不被面板阻断。
+    await tester.enterText(find.byKey(const Key('chat-input')), '/mode build');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('slash-panel')), findsNothing, reason: '完整命令不再弹建议面板');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(result.factory.transport.switchedModes, <String>['build']);
+  });
+
   testWidgets('用量条：≥50% 显示并点开数字面板；<50% / 无数据隐藏；≥85% 警示+压缩入口', (WidgetTester tester) async {
     final result = await _pump(tester);
     // 无 usage → 隐藏
@@ -266,8 +321,10 @@ void main() {
         greaterThanOrEqualTo(44),
       );
     }
-    await tester.tap(find.byTooltip('关闭'));
+    // 面板为非模态浮层：关闭键收起，不重置焦点。
+    await tester.tap(find.byKey(const Key('slash-panel-close')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('slash-panel')), findsNothing);
 
     await tester.enterText(find.byKey(const Key('chat-input')), '/hel');
     await tester.pumpAndSettle();
