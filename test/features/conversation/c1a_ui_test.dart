@@ -112,13 +112,21 @@ Map<String, Object?> _markerRow(
   String status = 'success',
   String? origin = 'manual',
   int createdAt = 1700000000000,
+  int? tokensBefore,
+  int? tokensAfter,
 }) => <String, Object?>{
   'rowId': rowId,
   'turnId': 'turn-1',
   'kind': 'timelineMarker',
   'createdAt': createdAt,
   'createdAtSeq': 0,
-  'marker': <String, Object?>{'type': type, 'status': status, 'origin': ?origin},
+  'marker': <String, Object?>{
+    'type': type,
+    'status': status,
+    'origin': ?origin,
+    'tokensBefore': ?tokensBefore,
+    'tokensAfter': ?tokensAfter,
+  },
 };
 
 class _FakeAttachmentPicker implements AttachmentPicker {
@@ -294,9 +302,51 @@ void main() {
     await tester.tap(find.byKey(const Key('context-usage-compact')));
     await tester.pumpAndSettle();
     expect(result.factory.transport.compacts, 1);
+    // 引擎 queue 投影回报 compact 队列项 → 排队文案；stop 暂停后切暂停文案。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'state.updated',
+        'patch': <String, Object?>{
+          'queue': <String, Object?>{
+            'items': <Map<String, Object?>>[
+              <String, Object?>{'kind': 'compact', 'queueItemId': 'q1'},
+            ],
+            'autoDrain': true,
+          },
+        },
+      },
+    ]);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('compact-queued')), findsOneWidget);
     expect(find.text('排队中·不可取消：回合结束后自动压缩'), findsOneWidget);
     expect(find.byKey(const Key('compact-status')), findsNothing);
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'state.updated',
+        'patch': <String, Object?>{
+          'queue': <String, Object?>{
+            'items': <Map<String, Object?>>[
+              <String, Object?>{'kind': 'compact', 'queueItemId': 'q1'},
+            ],
+            'autoDrain': false,
+            'pauseReason': 'stopped',
+          },
+        },
+      },
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.text('已暂停：恢复发送后自动压缩'), findsOneWidget);
+    // 队列清空 → 排队提示消失。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'state.updated',
+        'patch': <String, Object?>{
+          'queue': <String, Object?>{'items': <Object?>[]},
+        },
+      },
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('compact-queued')), findsNothing);
   });
 
   testWidgets('availability.compact=false：用量条压缩入口与 /compact 面板项灰显并给原因', (
@@ -492,6 +542,30 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('compact-status')), findsNothing);
+  });
+
+  testWidgets('timelineMarker 展开行：tokens 显示「压缩前 x → 压缩后 y」（中性标注，不做节省断言）', (
+    WidgetTester tester,
+  ) async {
+    final result = await _pump(tester);
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'row.appended',
+        'row': _markerRow(
+          21,
+          status: 'success',
+          origin: 'manual',
+          tokensBefore: 2940,
+          tokensAfter: 5556,
+        ),
+      },
+    ]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('timeline-marker-21')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('压缩前 2940 → 压缩后 5556'), findsOneWidget);
+    expect(find.textContaining('节省'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('自动压缩：提示 2s 消失、marker 可渲染、无开关；失败给错误条+重试；cancelled/origin 缺失边界', (

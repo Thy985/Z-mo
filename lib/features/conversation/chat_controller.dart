@@ -90,13 +90,46 @@ class ChatController extends ChangeNotifier {
 
   /// compact 命令状态（独立于 B2-3 本地 queuedTurn，不新增用户气泡）。
   bool compactSending = false;
-  bool compactQueued = false;
   String? compactStatus;
   String? compactError;
   bool compactAutoNotice = false;
   bool compactAvailable = true;
   String? compactUnavailableReason;
   Timer? _compactNoticeTimer;
+
+  /// 引擎 queue 投影（state.updated 整键替换）：是否含 compact 项、是否被 stop 暂停。
+  bool _compactQueuedInQueue = false;
+  bool _queuePaused = false;
+
+  /// 排队中的 compact：由引擎 queue 投影派生（发送后 busy/held 期间 queue 含 compact
+  /// 项为 true；被消费/替换/清队列即 false）。marker 终态不再单独决定。
+  bool get compactQueued => _compactQueuedInQueue;
+
+  /// 队列被 stop 暂停（autoDrain=false 且 pauseReason=stopped）：排队提示切换暂停文案。
+  bool get queuePaused => _queuePaused;
+
+  void _applyQueue(Object? raw) {
+    if (raw is! Map) {
+      _compactQueuedInQueue = false;
+      _queuePaused = false;
+      return;
+    }
+    final Map<String, Object?> map = Map<String, Object?>.from(raw);
+    final Object? items = map['items'];
+    bool hasCompact = false;
+    if (items is List) {
+      for (final Object? item in items) {
+        if (item is Map && '${item['kind']}' == 'compact') {
+          hasCompact = true;
+          break;
+        }
+      }
+    }
+    _compactQueuedInQueue = hasCompact;
+    final Object? autoDrain = map['autoDrain'];
+    final Object? pauseReason = map['pauseReason'];
+    _queuePaused = autoDrain != true && pauseReason == 'stopped';
+  }
 
   /// timelineMarker 只读内存列表（不持久化、不进 chat_models schema）。
   final List<TimelineMarker> timelineMarkers = <TimelineMarker>[];
@@ -119,24 +152,18 @@ class ChatController extends ChangeNotifier {
     compactSending = true;
     compactError = null;
     compactStatus = null;
-    compactQueued = false;
     compactAutoNotice = false;
     _notify();
     try {
       await transport.compact();
       compactSending = false;
-      if (busy) {
-        compactQueued = true;
-        compactStatus = null;
-      } else {
-        compactQueued = false;
-        compactStatus = '正在压缩上下文…';
-      }
+      // 排队与否由引擎 queue 投影派生（busy FIFO 发出后 state.updated queue 会带
+      // compact 项）；idle 立即执行进入运行中状态。
+      compactStatus = busy ? null : '正在压缩上下文…';
       _notify();
       return true;
     } on Object catch (failure) {
       compactSending = false;
-      compactQueued = false;
       compactStatus = null;
       compactError = '上下文压缩失败：$failure';
       _notify();
@@ -248,12 +275,10 @@ class ChatController extends ChangeNotifier {
     }
     switch (marker.status) {
       case 'running':
-        compactQueued = false;
         compactError = null;
         compactStatus = '正在压缩上下文…';
       case 'success':
         compactSending = false;
-        compactQueued = false;
         compactError = null;
         if (marker.isAuto) {
           compactStatus = null;
@@ -266,13 +291,11 @@ class ChatController extends ChangeNotifier {
         }
       case 'failed':
         compactSending = false;
-        compactQueued = false;
         compactStatus = null;
         compactError = '上下文压缩失败';
       case 'cancelled':
       case 'noop':
         compactSending = false;
-        compactQueued = false;
         compactStatus = null;
     }
   }
@@ -1213,6 +1236,7 @@ class ChatController extends ChangeNotifier {
         }
         timelineMarkers.clear();
         _applyUsageFromState(snapshot);
+        _applyQueue(snapshot['queue']);
         if (snapshot.containsKey('availability')) _applyAvailability(snapshot['availability']);
         bool activeRow = false;
         if (window is List) {
@@ -1355,6 +1379,7 @@ class ChatController extends ChangeNotifier {
             _applyModelTransition(map['modelTransition'], fromTurn: true);
           }
           _applyUsageFromState(map);
+          if (map.containsKey('queue')) _applyQueue(map['queue']);
           if (map.containsKey('availability')) _applyAvailability(map['availability']);
           if (map.containsKey('pendingInteractions')) {
             _syncApprovals(map['pendingInteractions']);

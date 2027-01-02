@@ -957,7 +957,9 @@ class _ChatPageState extends State<ChatPage> {
       detail.add('触发方式：${marker.originLabel}');
     }
     if (marker.tokensBefore != null && marker.tokensAfter != null) {
-      detail.add('${marker.tokensBefore} → ${marker.tokensAfter}');
+      // 引擎 pre/post 估算口径不同（短对话压缩后可能更大），只中性标注「压缩前/后」，
+      // 不做节省/比较断言。
+      detail.add('压缩前 ${marker.tokensBefore} → 压缩后 ${marker.tokensAfter}');
     }
     return Padding(
       key: Key('timeline-marker-${marker.rowId}'),
@@ -2290,7 +2292,7 @@ class _ChatPageState extends State<ChatPage> {
       row = Padding(
         padding: const EdgeInsets.only(bottom: 6),
         child: Text(
-          '排队中·不可取消：回合结束后自动压缩',
+          _controller.queuePaused ? '已暂停：恢复发送后自动压缩' : '排队中·不可取消：回合结束后自动压缩',
           key: const Key('compact-queued'),
           style: ZmoType.caption.copyWith(color: tokens.textTertiary),
         ),

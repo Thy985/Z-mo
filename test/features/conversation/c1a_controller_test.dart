@@ -160,6 +160,20 @@ void main() {
     final bool ok = await c.compact();
     expect(ok, isTrue);
     expect(result.factory.transport.compacts, 1);
+    // queue 投影含 compact 项（busy FIFO）：排队态由 queue 派生。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'state.updated',
+        'patch': <String, Object?>{
+          'queue': <String, Object?>{
+            'items': <Map<String, Object?>>[
+              <String, Object?>{'kind': 'compact', 'queueItemId': 'q1'},
+            ],
+            'autoDrain': true,
+          },
+        },
+      },
+    ]);
     expect(c.compactQueued, isTrue);
     expect(c.compactStatus, isNull);
     expect(c.session.queuedTurn, isNull);
@@ -363,5 +377,97 @@ void main() {
     )!;
     expect(other.isCompact, isFalse);
     expect(other.renderable, isFalse);
+  });
+
+  test('compactQueued 由 queue 投影派生：snapshot 含 compact → true；patch 清空 → false', () async {
+    final result = await _pumpController();
+    final ChatController c = result.controller;
+    expect(c.compactQueued, isFalse);
+    result.factory.emitSnapshot(rows: <Map<String, Object?>>[], phase: 'idle');
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'state.updated',
+        'patch': <String, Object?>{
+          'queue': <String, Object?>{
+            'items': <Map<String, Object?>>[
+              <String, Object?>{'kind': 'compact', 'queueItemId': 'q1'},
+            ],
+            'autoDrain': true,
+          },
+        },
+      },
+    ]);
+    expect(c.compactQueued, isTrue);
+    expect(c.queuePaused, isFalse);
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'state.updated',
+        'patch': <String, Object?>{
+          'queue': <String, Object?>{'items': <Object?>[]},
+        },
+      },
+    ]);
+    expect(c.compactQueued, isFalse);
+    c.dispose();
+  });
+
+  test('stop 后 queue 保留 compact 项且 autoDrain=false/pauseReason=stopped：仍排队态 + 暂停文案', () async {
+    final result = await _pumpController();
+    final ChatController c = result.controller;
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'state.updated',
+        'patch': <String, Object?>{
+          'queue': <String, Object?>{
+            'items': <Map<String, Object?>>[
+              <String, Object?>{'kind': 'compact', 'queueItemId': 'q1'},
+            ],
+            'autoDrain': false,
+            'pauseReason': 'stopped',
+          },
+        },
+      },
+    ]);
+    expect(c.compactQueued, isTrue);
+    expect(c.queuePaused, isTrue);
+    // 恢复发送/队列恢复（autoDrain=true 或 pauseReason 消失）→ 暂停态解除，排队态由项决定。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'state.updated',
+        'patch': <String, Object?>{
+          'queue': <String, Object?>{
+            'items': <Map<String, Object?>>[
+              <String, Object?>{'kind': 'compact', 'queueItemId': 'q1'},
+            ],
+            'autoDrain': true,
+          },
+        },
+      },
+    ]);
+    expect(c.compactQueued, isTrue);
+    expect(c.queuePaused, isFalse);
+    c.dispose();
+  });
+
+  test('compact marker 终态且 queue 无 compact 项 → compactQueued false', () async {
+    final result = await _pumpController();
+    final ChatController c = result.controller;
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'row.appended',
+        'row': timelineMarkerRow(7, status: 'success', origin: 'manual'),
+      },
+    ]);
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'state.updated',
+        'patch': <String, Object?>{
+          'queue': <String, Object?>{'items': <Object?>[]},
+        },
+      },
+    ]);
+    expect(c.compactQueued, isFalse);
+    expect(c.compactStatus, '上下文已压缩');
+    c.dispose();
   });
 }
