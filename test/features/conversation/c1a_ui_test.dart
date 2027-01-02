@@ -171,6 +171,26 @@ void main() {
     expect(find.byKey(const Key('slash-panel')), findsOneWidget, reason: '键盘弹起面板仍在');
     expect(focus.hasFocus, isTrue);
 
+    // 锚定硬约束（360×640@1.3 键盘 290 实测）：面板底 ≥ composer 顶 + 4dp，
+    // 与输入框/发送键/AppBar hit-test 区域完全分离。
+    final Rect panel = tester.getRect(find.byKey(const Key('slash-panel')));
+    final Rect composer = tester.getRect(find.byKey(const Key('chat-composer')));
+    final Rect send = tester.getRect(find.byKey(const Key('chat-send')));
+    final Rect input = tester.getRect(find.byKey(const Key('chat-input')));
+    expect(panel.bottom, lessThanOrEqualTo(composer.top - 4), reason: '面板底不压 composer');
+    expect(panel.top, greaterThanOrEqualTo(56), reason: '面板不盖 AppBar（顶栏 56dp）');
+    expect(panel.bottom, lessThanOrEqualTo(input.top), reason: '面板在输入框上方');
+    expect(
+      panel.bottomRight.dy <= send.top || panel.topLeft.dy >= send.bottom,
+      isTrue,
+      reason: '面板与发送键区域分离',
+    );
+    // 命中测试：面板打开时 composer 输入框与发送键仍可命中（不被面板拦截）。
+    final Offset sendCenter = send.center;
+    final Offset inputCenter = input.center;
+    expect(tester.getRect(find.byKey(const Key('slash-panel'))).contains(sendCenter), isFalse);
+    expect(tester.getRect(find.byKey(const Key('slash-panel'))).contains(inputCenter), isFalse);
+
     // 连续输入过滤：/hel → /help；面板打开时字符继续进入 controller。
     await tester.enterText(find.byKey(const Key('chat-input')), '/hel');
     await tester.pumpAndSettle();

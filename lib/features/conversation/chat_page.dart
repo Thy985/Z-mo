@@ -117,7 +117,6 @@ class _ChatPageState extends State<ChatPage> {
   int _lastContentSignature = 0;
   bool _connectSlow = false;
   Timer? _connectTimer;
-  final SlashSuggestionController _slashSuggestions = SlashSuggestionController();
   String? _slashDismissedFor;
   String _draftBeforeSlash = '';
   final Set<int> _expandedMarkers = <int>{};
@@ -155,21 +154,9 @@ class _ChatPageState extends State<ChatPage> {
 
   void _onInputChanged() {
     _controller.setDraft(_input.text);
-    _syncSlashSuggestions();
+    // 清空输入即重置「点面板外关闭」的记忆，重新输入 / 可再次弹出。
+    if (_input.text.isEmpty) _slashDismissedFor = null;
     if (mounted) setState(() {});
-  }
-
-  /// 非模态建议浮层：不夺焦点、不收键盘；输入实时过滤，清空/未知/带附件即收起。
-  void _syncSlashSuggestions() {
-    final SlashParseResult parsed = parseSlashInput(
-      _input.text,
-      hasAttachments: _controller.pendingAttachments.isNotEmpty,
-    );
-    if (!parsed.showSuggestions || _slashDismissedFor == _input.text) {
-      _slashSuggestions.hide();
-      return;
-    }
-    _slashSuggestions.show();
   }
 
   void _onControllerChanged() {
@@ -576,6 +563,11 @@ class _ChatPageState extends State<ChatPage> {
       builder: (BuildContext context, Widget? _) {
         final bool running = _controller.turnActive;
         ZmoFallbackNoticeDismissal.instance.syncStatus(_model.planStatus);
+        final SlashParseResult slash = parseSlashInput(
+          _input.text,
+          hasAttachments: _controller.pendingAttachments.isNotEmpty,
+        );
+        final bool slashPanelVisible = slash.showSuggestions && _slashDismissedFor != _input.text;
         return Scaffold(
           backgroundColor: tokens.bg,
           appBar: AppBar(
@@ -613,80 +605,85 @@ class _ChatPageState extends State<ChatPage> {
               const SizedBox(width: 4),
             ],
           ),
-          body: OverlayPortal(
-            controller: _slashSuggestions.portal,
-            overlayChildBuilder: (BuildContext overlayContext) {
-              final SlashParseResult parsed = parseSlashInput(
-                _input.text,
-                hasAttachments: _controller.pendingAttachments.isNotEmpty,
-              );
-              return ZmoSlashSuggestionPanel(
-                suggestions: parsed.suggestions,
-                hasAttachments: parsed.hasAttachments,
-                compactAvailable: _controller.compactAvailable,
-                compactUnavailableReason: _controller.compactUnavailableReason,
-                onSelect: (SlashCommandSpec spec) {
-                  _input.clear();
-                  _slashDismissedFor = null;
-                  _slashSuggestions.hide();
-                  unawaited(_executeSlashSpec(spec, ''));
-                },
-                onDismiss: () {
-                  _slashDismissedFor = _input.text;
-                  _slashSuggestions.hide(dismissed: true);
-                },
-              );
-            },
-            child: SafeArea(
-              top: false,
-              child: Stack(
-                children: <Widget>[
-                  Column(
+          body: SafeArea(
+            top: false,
+            child: Column(
+              children: <Widget>[
+                if (_bannerText() != null) _banner(tokens, _bannerText()!),
+                if (_model.fallbackNotice != null)
+                  ListenableBuilder(
+                    listenable: ZmoFallbackNoticeDismissal.instance,
+                    builder: (BuildContext context, Widget? _) {
+                      if (!ZmoFallbackNoticeDismissal.instance.shouldShow(_model.planStatus)) {
+                        return const SizedBox.shrink();
+                      }
+                      return _modelFallback(tokens, _model.fallbackNotice!);
+                    },
+                  ),
+                Expanded(
+                  child: Stack(
                     children: <Widget>[
-                      if (_bannerText() != null) _banner(tokens, _bannerText()!),
-                      if (_model.fallbackNotice != null)
-                        ListenableBuilder(
-                          listenable: ZmoFallbackNoticeDismissal.instance,
-                          builder: (BuildContext context, Widget? _) {
-                            if (!ZmoFallbackNoticeDismissal.instance.shouldShow(
-                              _model.planStatus,
-                            )) {
-                              return const SizedBox.shrink();
-                            }
-                            return _modelFallback(tokens, _model.fallbackNotice!);
-                          },
-                        ),
-                      Expanded(child: _messageList(tokens)),
-                      if (_controller.pendingApprovalCount > 0) ...<Widget>[
-                        _pendingApprovalBar(tokens, _controller.pendingApprovalCount),
-                        for (final ChatApproval approval in _controller.approvals.where(
-                          (ChatApproval a) => a.actionable,
-                        ))
-                          Padding(
-                            key:
-                                identical(
-                                  approval,
-                                  _controller.approvals.firstWhere(
-                                    (ChatApproval a) => a.actionable,
-                                    orElse: () => approval,
-                                  ),
-                                )
-                                ? _pinnedApprovalKey
-                                : null,
-                            padding: EdgeInsets.fromLTRB(
-                              tokens.pagePadding,
-                              0,
-                              tokens.pagePadding,
-                              4,
-                            ),
-                            child: _approvalView(tokens, approval, pinned: true),
+                      _messageStackContent(tokens),
+                      if (slashPanelVisible)
+                        Positioned(
+                          left: tokens.pagePadding,
+                          right: tokens.pagePadding,
+                          bottom: 8,
+                          child: LayoutBuilder(
+                            builder: (BuildContext context, BoxConstraints constraints) {
+                              // 面板锚 composer 上方：区域底即 composer 顶；
+                              // 高度上限 = min(0.5×屏高, 区域高 − 8)，面板底 ≥ composer 顶 + 8。
+                              final double maxHeight = (MediaQuery.sizeOf(context).height * 0.5)
+                                  .clamp(
+                                    0.0,
+                                    (constraints.maxHeight - 8).clamp(0.0, double.infinity),
+                                  );
+                              return ConstrainedBox(
+                                constraints: BoxConstraints(maxHeight: maxHeight),
+                                child: ZmoSlashSuggestionPanel(
+                                  suggestions: slash.suggestions,
+                                  hasAttachments: slash.hasAttachments,
+                                  compactAvailable: _controller.compactAvailable,
+                                  compactUnavailableReason: _controller.compactUnavailableReason,
+                                  onSelect: (SlashCommandSpec spec) {
+                                    _input.clear();
+                                    _slashDismissedFor = null;
+                                    unawaited(_executeSlashSpec(spec, ''));
+                                  },
+                                  onDismiss: () {
+                                    _slashDismissedFor = _input.text;
+                                    if (mounted) setState(() {});
+                                  },
+                                ),
+                              );
+                            },
                           ),
-                      ],
-                      _composer(tokens, running),
+                        ),
                     ],
                   ),
+                ),
+                if (_controller.pendingApprovalCount > 0) ...<Widget>[
+                  _pendingApprovalBar(tokens, _controller.pendingApprovalCount),
+                  for (final ChatApproval approval in _controller.approvals.where(
+                    (ChatApproval a) => a.actionable,
+                  ))
+                    Padding(
+                      key:
+                          identical(
+                            approval,
+                            _controller.approvals.firstWhere(
+                              (ChatApproval a) => a.actionable,
+                              orElse: () => approval,
+                            ),
+                          )
+                          ? _pinnedApprovalKey
+                          : null,
+                      padding: EdgeInsets.fromLTRB(tokens.pagePadding, 0, tokens.pagePadding, 4),
+                      child: _approvalView(tokens, approval, pinned: true),
+                    ),
                 ],
-              ),
+                _composer(tokens, running),
+              ],
             ),
           ),
         );
@@ -694,52 +691,13 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _messageList(ZmoTokens tokens) {
-    final List<ChatBlock> blocks = _controller.session.blocks;
-    // 待确认审批卡固定在 composer 上方；消息流只保留已处理/失效记录。
-    final List<ChatApproval> approvals = _controller.approvals
-        .where((ChatApproval a) => !a.actionable)
-        .toList(growable: false);
-    final List<Object> items = <Object>[...blocks];
-    final List<TimelineMarker> markers =
-        _controller.timelineMarkers
-            .where((TimelineMarker marker) => marker.renderable)
-            .toList(growable: false)
-          ..sort((TimelineMarker a, TimelineMarker b) => a.rowId.compareTo(b.rowId));
-    for (final TimelineMarker marker in markers) {
-      int insertAt = items.length;
-      for (int i = 0; i < items.length; i++) {
-        final Object item = items[i];
-        if (item is ChatBlock && item.rowId != null && item.rowId! > marker.rowId) {
-          insertAt = i;
-          break;
-        }
-      }
-      items.insert(insertAt, marker);
-    }
-    items.addAll(approvals);
-    final int total = items.length;
-    final bool connecting = _controller.connection == ChatConnectionState.connecting;
+  /// 消息流主体（Stack 内容）：列表/空态/连接骨架 + 回到底部按钮。
+  Widget _messageStackContent(ZmoTokens tokens) {
     return Stack(
+      key: const Key('chat-list-area'),
       children: <Widget>[
-        if (total == 0 && connecting)
-          _connectingSkeleton(tokens)
-        else if (total == 0)
-          _emptyState(tokens)
-        else
-          ListView.builder(
-            key: const Key('chat-list'),
-            controller: _scroll,
-            padding: EdgeInsets.fromLTRB(tokens.pagePadding, 10, tokens.pagePadding, 20),
-            itemCount: total,
-            itemBuilder: (BuildContext context, int index) {
-              final Object item = items[index];
-              if (item is ChatBlock) return _blockView(tokens, item);
-              if (item is TimelineMarker) return _timelineMarkerView(tokens, item);
-              return _approvalView(tokens, item as ChatApproval);
-            },
-          ),
-        if (!_atBottom && total > 0)
+        _messageList(tokens),
+        if (!_atBottom && _controller.session.blocks.isNotEmpty)
           Positioned(
             right: tokens.pagePadding,
             bottom: 12,
@@ -800,6 +758,52 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _messageList(ZmoTokens tokens) {
+    final List<ChatBlock> blocks = _controller.session.blocks;
+    // 待确认审批卡固定在 composer 上方；消息流只保留已处理/失效记录。
+    final List<ChatApproval> approvals = _controller.approvals
+        .where((ChatApproval a) => !a.actionable)
+        .toList(growable: false);
+    final List<Object> items = <Object>[...blocks];
+    final List<TimelineMarker> markers =
+        _controller.timelineMarkers
+            .where((TimelineMarker marker) => marker.renderable)
+            .toList(growable: false)
+          ..sort((TimelineMarker a, TimelineMarker b) => a.rowId.compareTo(b.rowId));
+    for (final TimelineMarker marker in markers) {
+      int insertAt = items.length;
+      for (int i = 0; i < items.length; i++) {
+        final Object item = items[i];
+        if (item is ChatBlock && item.rowId != null && item.rowId! > marker.rowId) {
+          insertAt = i;
+          break;
+        }
+      }
+      items.insert(insertAt, marker);
+    }
+    items.addAll(approvals);
+    final int total = items.length;
+    final bool connecting = _controller.connection == ChatConnectionState.connecting;
+    if (total == 0 && connecting) {
+      return _connectingSkeleton(tokens);
+    }
+    if (total == 0) {
+      return _emptyState(tokens);
+    }
+    return ListView.builder(
+      key: const Key('chat-list'),
+      controller: _scroll,
+      padding: EdgeInsets.fromLTRB(tokens.pagePadding, 10, tokens.pagePadding, 20),
+      itemCount: total,
+      itemBuilder: (BuildContext context, int index) {
+        final Object item = items[index];
+        if (item is ChatBlock) return _blockView(tokens, item);
+        if (item is TimelineMarker) return _timelineMarkerView(tokens, item);
+        return _approvalView(tokens, item as ChatApproval);
+      },
     );
   }
 
