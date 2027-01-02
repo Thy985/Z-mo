@@ -477,4 +477,162 @@ void main() {
     expect(calls, 1);
     expect(resyncs, 0);
   });
+  test('switchCollaborationMode：游标未就绪且无 resync 时明确报错且不发信封', () async {
+    final TurnCursor cursor = TurnCursor();
+    int sends = 0;
+    await expectLater(
+      sendSwitchCollaborationModeWithCursor(
+        cursor: cursor,
+        send: (int revision, String? epoch) async {
+          sends += 1;
+          return <String, Object?>{'status': 'accepted'};
+        },
+      ),
+      throwsA(
+        isA<ChatTransportException>()
+            .having((e) => e.kind, 'kind', ChatTransportErrorKind.cursorUnavailable)
+            .having((e) => e.message, 'message', contains('尚未同步')),
+      ),
+    );
+    expect(sends, 0);
+  });
+
+  test('switchCollaborationMode：游标缺 revision 时先 resync 再带新 baseRevision 发送', () async {
+    final TurnCursor cursor = TurnCursor();
+    final List<int> sentRevisions = <int>[];
+    await sendSwitchCollaborationModeWithCursor(
+      cursor: cursor,
+      resync: () async {
+        cursor.observe(<String, Object?>{
+          'kind': 'snapshot',
+          'snapshot': <String, Object?>{
+            'revision': 11,
+            'logEpoch': 'epoch-new',
+            'rows': <String, Object?>{},
+          },
+        });
+      },
+      send: (int revision, String? epoch) async {
+        sentRevisions.add(revision);
+        return <String, Object?>{'status': 'accepted'};
+      },
+    );
+    expect(sentRevisions, <int>[11]);
+  });
+
+  test('switchCollaborationMode：staleRevision 刷新 snapshot 后重试一次成功', () async {
+    final TurnCursor cursor = _cursorFromSnapshot(revision: 3, epoch: 'e1');
+    int resyncs = 0;
+    final List<int> sentRevisions = <int>[];
+    await sendSwitchCollaborationModeWithCursor(
+      cursor: cursor,
+      resync: () async {
+        resyncs += 1;
+        cursor.observe(<String, Object?>{
+          'kind': 'snapshot',
+          'snapshot': <String, Object?>{
+            'revision': 4,
+            'logEpoch': 'e2',
+            'rows': <String, Object?>{},
+          },
+        });
+      },
+      send: (int revision, String? epoch) async {
+        sentRevisions.add(revision);
+        if (revision == 3) {
+          return <String, Object?>{'status': 'rejected', 'reasonCode': 'proto.staleRevision'};
+        }
+        return <String, Object?>{'status': 'accepted'};
+      },
+    );
+    expect(resyncs, 1);
+    expect(sentRevisions, <int>[3, 4]);
+  });
+
+  test('switchCollaborationMode：staleLogEpoch 同样刷新后重试一次', () async {
+    final TurnCursor cursor = _cursorFromSnapshot(revision: 3, epoch: 'e1');
+    int resyncs = 0;
+    final List<int> sentRevisions = <int>[];
+    await sendSwitchCollaborationModeWithCursor(
+      cursor: cursor,
+      resync: () async {
+        resyncs += 1;
+        cursor.observe(<String, Object?>{
+          'kind': 'snapshot',
+          'snapshot': <String, Object?>{
+            'revision': 5,
+            'logEpoch': 'e2',
+            'rows': <String, Object?>{},
+          },
+        });
+      },
+      send: (int revision, String? epoch) async {
+        sentRevisions.add(revision);
+        if (revision == 3) {
+          return <String, Object?>{'status': 'rejected', 'reasonCode': 'proto.staleLogEpoch'};
+        }
+        return <String, Object?>{'status': 'accepted'};
+      },
+    );
+    expect(resyncs, 1);
+    expect(sentRevisions, <int>[3, 5]);
+  });
+
+  test('switchCollaborationMode：刷新后仍 stale 只重试一次并抛 staleRevision', () async {
+    final TurnCursor cursor = _cursorFromSnapshot(revision: 3, epoch: 'e1');
+    int resyncs = 0;
+    int sends = 0;
+    await expectLater(
+      sendSwitchCollaborationModeWithCursor(
+        cursor: cursor,
+        resync: () async {
+          resyncs += 1;
+          cursor.observe(<String, Object?>{
+            'kind': 'snapshot',
+            'snapshot': <String, Object?>{
+              'revision': 4,
+              'logEpoch': 'e2',
+              'rows': <String, Object?>{},
+            },
+          });
+        },
+        send: (int revision, String? epoch) async {
+          sends += 1;
+          return <String, Object?>{'status': 'rejected', 'reasonCode': 'proto.staleRevision'};
+        },
+      ),
+      throwsA(
+        isA<ChatTransportException>().having(
+          (e) => e.kind,
+          'kind',
+          ChatTransportErrorKind.staleRevision,
+        ),
+      ),
+    );
+    expect(resyncs, 1);
+    expect(sends, 2);
+  });
+
+  test('switchCollaborationMode：非 stale 拒绝不刷新不重试', () async {
+    final TurnCursor cursor = _cursorFromSnapshot(revision: 3, epoch: 'e1');
+    int resyncs = 0;
+    int sends = 0;
+    await expectLater(
+      sendSwitchCollaborationModeWithCursor(
+        cursor: cursor,
+        resync: () async => resyncs += 1,
+        send: (int revision, String? epoch) async {
+          sends += 1;
+          return <String, Object?>{'status': 'rejected', 'reasonCode': 'proto.invalidPayload'};
+        },
+      ),
+      throwsA(
+        isA<ChatTransportException>()
+            .having((e) => e.kind, 'kind', ChatTransportErrorKind.rejected)
+            .having((e) => e.message, 'message', contains('proto.invalidPayload')),
+      ),
+    );
+    expect(resyncs, 0);
+    expect(sends, 1);
+  });
 }

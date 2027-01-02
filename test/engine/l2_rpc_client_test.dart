@@ -94,17 +94,17 @@ void main() {
       );
     }
   });
-  test('switchCollaborationMode 信封：type/payload/sessionId 正确', () {
+  test('switchCollaborationMode 信封：含 baseRevision，payload 只有 mode', () {
     final L2RpcClient client = L2RpcClient(host: '127.0.0.1', port: 1, token: 't');
     final Map<String, Object?> envelope = client.switchCollaborationModeEnvelope(
       sessionId: 'sess_1',
       mode: 'yolo',
+      baseRevision: 7,
     );
     expect(envelope['type'], 'switchCollaborationMode');
     expect(envelope['sessionId'], 'sess_1');
-    final Map<String, Object?> payload = envelope['payload']! as Map<String, Object?>;
-    expect(payload['sessionId'], 'sess_1');
-    expect(payload['mode'], 'yolo');
+    expect(envelope['baseRevision'], 7);
+    expect(envelope['payload'], <String, Object?>{'mode': 'yolo'});
   });
 }
 

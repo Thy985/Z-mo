@@ -476,13 +476,18 @@ class L2RpcClient {
   Map<String, Object?> switchCollaborationModeEnvelope({
     required String sessionId,
     required String mode,
+    required int baseRevision,
+    String? baseLogEpoch,
   }) {
     return <String, Object?>{
       'commandId': _newId('cmd'),
       'clientId': clientId,
       'sessionId': sessionId,
       'type': 'switchCollaborationMode',
-      'payload': <String, Object?>{'sessionId': sessionId, 'mode': mode},
+      // v4 schema：payload 只有 mode；sessionId 在信封顶层。
+      'payload': <String, Object?>{'mode': mode},
+      'baseRevision': baseRevision,
+      'baseLogEpoch': ?baseLogEpoch,
       'issuedAt': DateTime.now().millisecondsSinceEpoch,
     };
   }
@@ -491,10 +496,17 @@ class L2RpcClient {
     required WorkspaceProject workspace,
     required String sessionId,
     required String mode,
+    required int baseRevision,
+    String? baseLogEpoch,
   }) {
     return sendCommand(
       workspace: workspace,
-      envelope: switchCollaborationModeEnvelope(sessionId: sessionId, mode: mode),
+      envelope: switchCollaborationModeEnvelope(
+        sessionId: sessionId,
+        mode: mode,
+        baseRevision: baseRevision,
+        baseLogEpoch: baseLogEpoch,
+      ),
     );
   }
 

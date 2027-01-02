@@ -372,19 +372,19 @@ class _L2ChatTransport implements ChatTransport {
 
   @override
   Future<void> switchCollaborationMode(String mode) async {
-    final Map<String, Object?> ack = await client.sendCommand(
-      workspace: workspace,
-      envelope: client.switchCollaborationModeEnvelope(sessionId: sessionId, mode: mode),
+    await sendSwitchCollaborationModeWithCursor(
+      cursor: cursor,
+      resync: resync,
+      send: (int revision, String? epoch) => client.sendCommand(
+        workspace: workspace,
+        envelope: client.switchCollaborationModeEnvelope(
+          sessionId: sessionId,
+          mode: mode,
+          baseRevision: revision,
+          baseLogEpoch: epoch,
+        ),
+      ),
     );
-    final String status = '${ack['status'] ?? ''}'.toLowerCase();
-    final bool accepted =
-        status.isEmpty || status.contains('accept') || status.contains('duplicate');
-    if (!accepted) {
-      throw ChatTransportException(
-        '切换权限模式被引擎拒绝：${ackReason(ack)}',
-        kind: ChatTransportErrorKind.rejected,
-      );
-    }
     collaborationMode = mode;
   }
 
@@ -795,6 +795,59 @@ Future<void> sendRetryWithCursor({
   }
 }
 
+/// 发送 `switchCollaborationMode`（v4 要求 baseRevision 的 CAS 命令）。
+///
+/// - 游标未就绪（缺 revision）时先 resync；resync 不可用或仍缺则明确报
+///   `cursorUnavailable`，绝不发送缺少 baseRevision 的非法信封。
+/// - 返回 `proto.staleRevision` / `proto.staleLogEpoch` 时刷新 snapshot 后重试一次；
+///   刷新后仍 stale 抛类型化 `staleRevision`，不静默保留旧模式。
+/// - 其它拒绝抛 `rejected`。
+Future<void> sendSwitchCollaborationModeWithCursor({
+  required TurnCursor cursor,
+  required Future<Map<String, Object?>> Function(int revision, String? logEpoch) send,
+  Future<void> Function()? resync,
+}) async {
+  if (cursor.revision == null && resync != null) {
+    try {
+      await resync();
+    } on Object catch (failure) {
+      throw ChatTransportException('刷新会话快照失败：$failure', kind: ChatTransportErrorKind.staleRevision);
+    }
+  }
+  for (int attempt = 0; attempt < 2; attempt++) {
+    final int? revision = cursor.revision;
+    if (revision == null) {
+      throw ChatTransportException('会话尚未同步，稍后再试', kind: ChatTransportErrorKind.cursorUnavailable);
+    }
+    final String? epoch = cursor.logEpoch;
+    final Map<String, Object?> ack = await send(revision, epoch);
+    final String status = '${ack['status'] ?? ''}'.toLowerCase();
+    final bool accepted =
+        status.isEmpty || status.contains('accept') || status.contains('duplicate');
+    if (accepted) return;
+
+    final String reason = ackReason(ack);
+    final bool stale = _isStaleRevision(ack, reason) || _isStaleLogEpoch(ack, reason);
+    if (stale && attempt == 0 && resync != null) {
+      try {
+        await resync();
+      } on Object catch (failure) {
+        throw ChatTransportException(
+          '刷新会话快照失败：$failure',
+          kind: ChatTransportErrorKind.staleRevision,
+        );
+      }
+      if (cursor.revision != null && (cursor.revision != revision || cursor.logEpoch != epoch)) {
+        continue;
+      }
+    }
+    throw ChatTransportException(
+      '切换权限模式被引擎拒绝：$reason',
+      kind: stale ? ChatTransportErrorKind.staleRevision : ChatTransportErrorKind.rejected,
+    );
+  }
+}
+
 /// 只在协议层解析 reasonCode；UI/controller 不再匹配字符串。
 bool _isStaleRevision(Map<String, Object?> ack, String reason) {
   final String code = '${ack['reasonCode'] ?? ''}'.toLowerCase();
@@ -805,6 +858,17 @@ bool _isStaleRevision(Map<String, Object?> ack, String reason) {
     if (errorCode == 'proto.stalerevision' || errorCode.endsWith('stalerevision')) return true;
   }
   return reason.toLowerCase().contains('stalerevision');
+}
+
+bool _isStaleLogEpoch(Map<String, Object?> ack, String reason) {
+  final String code = '${ack['reasonCode'] ?? ''}'.toLowerCase();
+  if (code == 'proto.stalelogepoch' || code.endsWith('stalelogepoch')) return true;
+  final Object? error = ack['error'];
+  if (error is Map) {
+    final String errorCode = '${error['code'] ?? ''}'.toLowerCase();
+    if (errorCode == 'proto.stalelogepoch' || errorCode.endsWith('stalelogepoch')) return true;
+  }
+  return reason.toLowerCase().contains('stalelogepoch');
 }
 
 /// 从 ack 中提取 reasonCode/错误信息（供重试与错误提示复用）。
