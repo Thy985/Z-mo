@@ -160,8 +160,9 @@ class _SlashHelpSheet extends StatelessWidget {
 
 /// `/` 命令建议浮层（非模态）：挂在 composer 上方，不抢焦点、不收键盘。
 ///
-/// 由 [SlashSuggestionController] 管理显隐；面板本身无 barrier、不请求焦点，
-/// 输入框焦点与键盘保持，字符继续进入 controller 并实时过滤。
+/// 显隐由宿主页按输入解析结果控制（无 controller）；面板无 barrier、不请求焦点，
+/// 输入框焦点与键盘保持，字符继续进入 controller 并实时过滤。高度由宿主
+/// ConstrainedBox 限制（min(0.5×屏高, 消息区高−8)），超出时列表内滚。
 class ZmoSlashSuggestionPanel extends StatelessWidget {
   const ZmoSlashSuggestionPanel({
     super.key,
@@ -183,76 +184,64 @@ class ZmoSlashSuggestionPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ZmoTokens tokens = ZmoTokens.of(context);
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Padding(
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          bottom: MediaQuery.viewInsetsOf(context).bottom + 8,
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.5),
-          child: ZmoGlassBox(
-            key: const Key('slash-panel'),
-            role: ZmoGlassRole.sheet,
-            borderRadius: BorderRadius.all(Radius.circular(tokens.radiusLg)),
-            tintColor: tokens.surface,
-            solidColor: tokens.surface,
-            borderColor: tokens.glassBorder,
-            fallbackBorderColor: tokens.lineStrong,
-            drawShadow: true,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: ZmoGlassBox(
+        key: const Key('slash-panel'),
+        role: ZmoGlassRole.sheet,
+        borderRadius: BorderRadius.all(Radius.circular(tokens.radiusLg)),
+        tintColor: tokens.surface,
+        solidColor: tokens.surface,
+        borderColor: tokens.glassBorder,
+        fallbackBorderColor: tokens.lineStrong,
+        drawShadow: true,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
                 children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text('命令', style: ZmoType.title.copyWith(color: tokens.text)),
-                      ),
-                      IconButton(
-                        key: const Key('slash-panel-close'),
-                        onPressed: () {
-                          onDismiss();
-                        },
-                        tooltip: '关闭',
-                        icon: const Icon(Icons.close),
-                      ),
-                    ],
+                  Expanded(
+                    child: Text('命令', style: ZmoType.title.copyWith(color: tokens.text)),
                   ),
-                  if (hasAttachments)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Row(
-                        children: <Widget>[
-                          Icon(Icons.info_outline, size: 15, color: tokens.warning),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              '命令不支持附件，先移除附件或改用普通消息',
-                              style: ZmoType.caption.copyWith(color: tokens.warning),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  Divider(height: 1, color: tokens.line),
-                  Flexible(
-                    child: ListView(
-                      key: const Key('slash-list'),
-                      shrinkWrap: true,
-                      children: <Widget>[
-                        for (final SlashCommandSpec spec in suggestions)
-                          _slashRow(context, tokens, spec),
-                      ],
-                    ),
+                  IconButton(
+                    key: const Key('slash-panel-close'),
+                    onPressed: onDismiss,
+                    tooltip: '关闭',
+                    icon: const Icon(Icons.close),
                   ),
                 ],
               ),
-            ),
+              if (hasAttachments)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(Icons.info_outline, size: 15, color: tokens.warning),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '命令不支持附件，先移除附件或改用普通消息',
+                          style: ZmoType.caption.copyWith(color: tokens.warning),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              Divider(height: 1, color: tokens.line),
+              Flexible(
+                child: ListView(
+                  key: const Key('slash-list'),
+                  shrinkWrap: true,
+                  children: <Widget>[
+                    for (final SlashCommandSpec spec in suggestions)
+                      _slashRow(context, tokens, spec),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

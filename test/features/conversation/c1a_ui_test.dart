@@ -171,25 +171,25 @@ void main() {
     expect(find.byKey(const Key('slash-panel')), findsOneWidget, reason: '键盘弹起面板仍在');
     expect(focus.hasFocus, isTrue);
 
-    // 锚定硬约束（360×640@1.3 键盘 290 实测）：面板底 ≥ composer 顶 + 4dp，
-    // 与输入框/发送键/AppBar hit-test 区域完全分离。
+    // 锚定硬约束（390×844 档）：面板底 ≥ composer 顶 + 4，不盖 AppBar，命中分离。
     final Rect panel = tester.getRect(find.byKey(const Key('slash-panel')));
     final Rect composer = tester.getRect(find.byKey(const Key('chat-composer')));
-    final Rect send = tester.getRect(find.byKey(const Key('chat-send')));
-    final Rect input = tester.getRect(find.byKey(const Key('chat-input')));
     expect(panel.bottom, lessThanOrEqualTo(composer.top - 4), reason: '面板底不压 composer');
     expect(panel.top, greaterThanOrEqualTo(56), reason: '面板不盖 AppBar（顶栏 56dp）');
-    expect(panel.bottom, lessThanOrEqualTo(input.top), reason: '面板在输入框上方');
     expect(
-      panel.bottomRight.dy <= send.top || panel.topLeft.dy >= send.bottom,
-      isTrue,
-      reason: '面板与发送键区域分离',
+      tester
+          .getRect(find.byKey(const Key('slash-panel')))
+          .contains(tester.getRect(find.byKey(const Key('chat-send'))).center),
+      isFalse,
+      reason: '发送键不被面板拦截',
     );
-    // 命中测试：面板打开时 composer 输入框与发送键仍可命中（不被面板拦截）。
-    final Offset sendCenter = send.center;
-    final Offset inputCenter = input.center;
-    expect(tester.getRect(find.byKey(const Key('slash-panel'))).contains(sendCenter), isFalse);
-    expect(tester.getRect(find.byKey(const Key('slash-panel'))).contains(inputCenter), isFalse);
+    expect(
+      tester
+          .getRect(find.byKey(const Key('slash-panel')))
+          .contains(tester.getRect(find.byKey(const Key('chat-input'))).center),
+      isFalse,
+      reason: '输入框不被面板拦截',
+    );
 
     // 连续输入过滤：/hel → /help；面板打开时字符继续进入 controller。
     await tester.enterText(find.byKey(const Key('chat-input')), '/hel');
@@ -540,6 +540,48 @@ void main() {
     expect(find.byKey(const Key('timeline-marker-detail-13')), findsOneWidget);
   });
 
+  testWidgets('360×640@1.3 + 键盘 290：面板不被裁切，标题/关闭键/命令行可见可点，坐标分离', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _pump(tester, size: const Size(360, 640), textScale: 1.3, settle: true);
+    final EditableText editable = tester.widget<EditableText>(
+      find.descendant(of: find.byKey(const Key('chat-input')), matching: find.byType(EditableText)),
+    );
+    await tester.enterText(find.byKey(const Key('chat-input')), '/');
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('slash-panel')), findsOneWidget, reason: '键盘弹起面板仍弹');
+    expect(editable.focusNode.hasFocus, isTrue, reason: '焦点不被抢');
+
+    final Rect panel = tester.getRect(find.byKey(const Key('slash-panel')));
+    final Rect composer = tester.getRect(find.byKey(const Key('chat-composer')));
+    expect(panel.bottom, lessThanOrEqualTo(composer.top - 4), reason: '面板底不压 composer');
+    expect(panel.top, greaterThanOrEqualTo(56), reason: '面板不盖 AppBar（不裁切）');
+    // 标题/关闭键可见可点（此前被裁切的回归点）。
+    final Rect closeBtn = tester.getRect(find.byKey(const Key('slash-panel-close')));
+    expect(panel.contains(closeBtn.center), isTrue, reason: '关闭键在面板内可见可点');
+    expect(find.text('命令'), findsOneWidget);
+    // 命令行在面板内且可滚动到达（compact 行可能需滚动）。
+    final Rect helpRow = tester.getRect(find.byKey(const Key('slash-command-help')));
+    expect(panel.contains(helpRow.center), isTrue);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('slash-command-compact')),
+      40,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('slash-panel')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(find.byKey(const Key('slash-command-compact')), findsOneWidget);
+    // 命中分离。
+    expect(panel.contains(tester.getRect(find.byKey(const Key('chat-send'))).center), isFalse);
+    expect(panel.contains(tester.getRect(find.byKey(const Key('chat-input'))).center), isFalse);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('未知 /xx 按普通文本发送+轻提示；路径与多行不误判、不提示', (WidgetTester tester) async {
     final result = await _pump(tester);
     await tester.enterText(find.byKey(const Key('chat-input')), '/xx');

@@ -621,45 +621,51 @@ class _ChatPageState extends State<ChatPage> {
                     },
                   ),
                 Expanded(
-                  child: Stack(
-                    children: <Widget>[
-                      _messageStackContent(tokens),
-                      if (slashPanelVisible)
-                        Positioned(
-                          left: tokens.pagePadding,
-                          right: tokens.pagePadding,
-                          bottom: 8,
-                          child: LayoutBuilder(
-                            builder: (BuildContext context, BoxConstraints constraints) {
-                              // 面板锚 composer 上方：区域底即 composer 顶；
-                              // 高度上限 = min(0.5×屏高, 区域高 − 8)，面板底 ≥ composer 顶 + 8。
-                              final double maxHeight = (MediaQuery.sizeOf(context).height * 0.5)
-                                  .clamp(
-                                    0.0,
-                                    (constraints.maxHeight - 8).clamp(0.0, double.infinity),
-                                  );
-                              return ConstrainedBox(
-                                constraints: BoxConstraints(maxHeight: maxHeight),
-                                child: ZmoSlashSuggestionPanel(
-                                  suggestions: slash.suggestions,
-                                  hasAttachments: slash.hasAttachments,
-                                  compactAvailable: _controller.compactAvailable,
-                                  compactUnavailableReason: _controller.compactUnavailableReason,
-                                  onSelect: (SlashCommandSpec spec) {
-                                    _input.clear();
-                                    _slashDismissedFor = null;
-                                    unawaited(_executeSlashSpec(spec, ''));
-                                  },
-                                  onDismiss: () {
-                                    _slashDismissedFor = _input.text;
-                                    if (mounted) setState(() {});
-                                  },
+                  child: LayoutBuilder(
+                    builder: (BuildContext context, BoxConstraints area) {
+                      // 消息区高度 = AppBar 底到 composer 顶；面板高度上限 =
+                      // min(0.5×屏高, 区域高 − 8)，面板顶不盖 AppBar、底不压 composer。
+                      final double areaHeight = area.maxHeight.isFinite
+                          ? area.maxHeight
+                          : MediaQuery.sizeOf(context).height;
+                      final double panelMaxHeight = (MediaQuery.sizeOf(context).height * 0.5).clamp(
+                        0.0,
+                        (areaHeight - 8).clamp(0.0, double.infinity),
+                      );
+                      return Stack(
+                        children: <Widget>[
+                          _messageStackContent(tokens),
+                          if (slashPanelVisible)
+                            Positioned(
+                              left: tokens.pagePadding,
+                              right: tokens.pagePadding,
+                              top: 8,
+                              bottom: 8,
+                              child: Align(
+                                alignment: Alignment.bottomCenter,
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(maxHeight: panelMaxHeight),
+                                  child: ZmoSlashSuggestionPanel(
+                                    suggestions: slash.suggestions,
+                                    hasAttachments: slash.hasAttachments,
+                                    compactAvailable: _controller.compactAvailable,
+                                    compactUnavailableReason: _controller.compactUnavailableReason,
+                                    onSelect: (SlashCommandSpec spec) {
+                                      _input.clear();
+                                      _slashDismissedFor = null;
+                                      unawaited(_executeSlashSpec(spec, ''));
+                                    },
+                                    onDismiss: () {
+                                      _slashDismissedFor = _input.text;
+                                      if (mounted) setState(() {});
+                                    },
+                                  ),
                                 ),
-                              );
-                            },
-                          ),
-                        ),
-                    ],
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
                 if (_controller.pendingApprovalCount > 0) ...<Widget>[
