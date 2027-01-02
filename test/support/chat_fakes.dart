@@ -83,6 +83,18 @@ class FakeChatTransport implements ChatTransport {
   @override
   String engineSessionId = 'sess_engine_test';
 
+  @override
+  String? collaborationMode = 'guarded';
+  final List<String> switchedModes = <String>[];
+  bool failModeSwitch = false;
+
+  @override
+  Future<void> switchCollaborationMode(String mode) async {
+    switchedModes.add(mode);
+    if (failModeSwitch) throw ChatTransportException('mode denied');
+    collaborationMode = mode;
+  }
+
   /// 与真实传输同源的游标：snapshot/deltas 解析后供 retry 使用。
   final TurnCursor cursor = TurnCursor();
 

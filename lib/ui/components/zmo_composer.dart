@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/zmo_tokens.dart';
 import '../../core/theme/zmo_type.dart';
-import 'zmo_glass.dart';
+import 'zmo_composer_shell.dart';
 
 /// 首页主位：默认「新会话」，输入域保持不透明 surface，只有整块容器用玻璃。
 ///
@@ -38,13 +38,7 @@ class ZmoHeroComposer extends StatelessWidget {
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool compact = constraints.maxWidth < 400 && textScale >= 1.25;
         final double gap = compact ? 4 : tokens.heroGap;
-        return ZmoGlassBox(
-          role: ZmoGlassRole.composer,
-          borderRadius: BorderRadius.circular(tokens.radiusMd),
-          tintColor: tokens.surface,
-          solidColor: tokens.surface,
-          borderColor: tokens.line,
-          fallbackBorderColor: tokens.line,
+        return ZmoComposerShell(
           padding: EdgeInsets.all(compact ? 9 : tokens.heroPadding),
           child: Column(
             mainAxisSize: MainAxisSize.min,

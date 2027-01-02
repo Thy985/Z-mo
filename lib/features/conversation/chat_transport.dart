@@ -28,6 +28,12 @@ abstract interface class ChatTransport {
 
   Future<void> resolveInteraction({required String interactionId, required String optionId});
 
+  /// 引擎会话当前权限/协作模式（guarded / build / plan / yolo）；未知为 null。
+  String? get collaborationMode;
+
+  /// 切换权限/协作模式（引擎命令 `switchCollaborationMode`）。
+  Future<void> switchCollaborationMode(String mode);
+
   /// 按官方 v4 附件事务分片上传，返回引擎 `ref`；失败抛 [ChatTransportException]。
   Future<String> uploadAttachment(ChatAttachment attachment);
 
@@ -123,12 +129,17 @@ class L2ChatTransportFactory implements ChatTransportFactory {
         session,
       );
       final String sessionId = created.sessionId;
-      await client.subscribeConversation(workspace: workspace, sessionId: sessionId);
+      final Map<String, Object?> subscribeAck = await client.subscribeConversation(
+        workspace: workspace,
+        sessionId: sessionId,
+      );
+      final String? initialMode = _modeFromAck(subscribeAck) ?? _modeFromAck(created.ack);
       return _L2ChatTransport(
         client: client,
         workspace: workspace,
         sessionId: sessionId,
         cursor: cursor,
+        collaborationMode: initialMode,
         onLog: onLog,
         resync: () async {
           // 先装好快照等待器再订阅，避免 snapshot 比 await 先到而漏掉。
@@ -255,6 +266,32 @@ class L2ChatTransportFactory implements ChatTransportFactory {
     return reason.contains('exist') || reason.contains('duplicate');
   }
 
+  /// 从 createSession / subscribe ACK 里读取会话 mode（兼容 result/permission 嵌套）。
+  static String? _modeFromAck(Map<String, Object?> ack) {
+    const Set<String> valid = <String>{'guarded', 'build', 'plan', 'yolo'};
+    String? pick(Object? raw) {
+      if (raw is String && valid.contains(raw)) return raw;
+      if (raw is Map) {
+        for (final String key in const <String>['mode', 'collaborationMode', 'permissionMode']) {
+          final Object? v = raw[key];
+          if (v is String && valid.contains(v)) return v;
+        }
+        for (final String key in const <String>[
+          'permission',
+          'collaboration',
+          'session',
+          'result',
+        ]) {
+          final String? nested = pick(raw[key]);
+          if (nested != null) return nested;
+        }
+      }
+      return null;
+    }
+
+    return pick(ack);
+  }
+
   static String _ackReason(Map<String, Object?> ack) {
     final Object? error = ack['error'];
     if (error is Map) {
@@ -270,6 +307,7 @@ class _L2ChatTransport implements ChatTransport {
     required this.workspace,
     required this.sessionId,
     required this.cursor,
+    this.collaborationMode,
     this.onLog,
     this.resync,
   });
@@ -277,6 +315,8 @@ class _L2ChatTransport implements ChatTransport {
   final L2RpcClient client;
   final WorkspaceProject workspace;
   String sessionId;
+  @override
+  String? collaborationMode;
   final void Function(String line)? onLog;
 
   /// transport 自己持有回合游标：rowId/entityId/revision/logEpoch 只在这里维护。
@@ -328,6 +368,24 @@ class _L2ChatTransport implements ChatTransport {
           },
         )
         .toList(growable: false);
+  }
+
+  @override
+  Future<void> switchCollaborationMode(String mode) async {
+    final Map<String, Object?> ack = await client.sendCommand(
+      workspace: workspace,
+      envelope: client.switchCollaborationModeEnvelope(sessionId: sessionId, mode: mode),
+    );
+    final String status = '${ack['status'] ?? ''}'.toLowerCase();
+    final bool accepted =
+        status.isEmpty || status.contains('accept') || status.contains('duplicate');
+    if (!accepted) {
+      throw ChatTransportException(
+        '切换权限模式被引擎拒绝：${ackReason(ack)}',
+        kind: ChatTransportErrorKind.rejected,
+      );
+    }
+    collaborationMode = mode;
   }
 
   @override

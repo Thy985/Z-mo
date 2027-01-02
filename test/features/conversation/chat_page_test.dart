@@ -23,6 +23,7 @@ import 'package:zcode_mobile/features/settings/auth_channel.dart';
 import 'package:zcode_mobile/features/settings/byok_channel.dart';
 import 'package:zcode_mobile/features/settings/model_facts.dart';
 import 'package:zcode_mobile/features/workspace/workspace_models.dart';
+import 'package:zcode_mobile/ui/components/zmo_composer_shell.dart';
 
 import '../../support/chat_fakes.dart';
 import '../../support/fakes.dart';
@@ -502,6 +503,9 @@ void main() {
     await _pumpChat(tester, attachmentPicker: picker);
     await tester.tap(find.byKey(const Key('attachment-pick')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('attachment-sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('attachment-sheet-file')));
+    await tester.pumpAndSettle();
     expect(picker.pickCalls, 1);
     expect(find.byKey(const Key('attachment-chip-a1')), findsOneWidget);
     expect(find.text('screenshot.png'), findsOneWidget);
@@ -845,8 +849,11 @@ void main() {
     expect(find.byKey(const Key('chat-queued-turn')), findsOneWidget);
     expect(find.byKey(const Key('chat-queue-hint')), findsNothing);
 
-    // 运行中加附件：仍可点 +，选完提示「本回合结束或停止后才能发送」。
+    // 运行中加附件：仍可点 +，经附件 sheet 选择文件后提示「本回合结束或停止后才能发送」。
     await tester.tap(find.byKey(const Key('attachment-pick')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('attachment-sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('attachment-sheet-file')));
     await tester.pumpAndSettle();
     expect(find.text('附件已添加，本回合结束或停止后才能发送'), findsOneWidget);
     expect(find.byKey(const Key('chat-attachment-running-hint')), findsOneWidget);
@@ -854,6 +861,140 @@ void main() {
       find.ancestor(of: find.byKey(const Key('chat-queue-send')), matching: find.byType(Tooltip)),
     );
     expect(tip.message, '回合进行中，排队仅支持文本');
+  });
+
+  testWidgets('胶囊输入壳：对话页使用 ZmoComposerShell，权限 chip 44dp 位于发送键左侧', (WidgetTester tester) async {
+    await _pumpChat(tester);
+    expect(find.byType(ZmoComposerShell), findsOneWidget);
+    expect(find.byKey(const Key('composer-permission-chip')), findsOneWidget);
+    expect(
+      tester.getSize(find.byKey(const Key('composer-permission-chip'))).height,
+      greaterThanOrEqualTo(44),
+    );
+    expect(
+      tester.getSize(find.byKey(const Key('composer-permission-chip'))).width,
+      greaterThanOrEqualTo(44),
+    );
+    expect(find.text('逐步确认'), findsOneWidget);
+  });
+
+  testWidgets('权限模式面板：四行映射/无确认切换/完全权限确认/失败回滚/不自动批准审批', (WidgetTester tester) async {
+    final result = await _pumpChat(tester);
+    result.factory.emitSnapshot(
+      pendingInteractions: <Map<String, Object?>>[permissionInteraction()],
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('approval-int-1')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('composer-permission-chip')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('permission-sheet')), findsOneWidget);
+    for (final String code in <String>['guarded', 'build', 'plan', 'yolo']) {
+      expect(find.byKey(Key('permission-option-$code')), findsOneWidget);
+    }
+    expect(find.text('逐步确认'), findsWidgets);
+    expect(find.text('自动编辑'), findsOneWidget);
+    expect(find.text('只读计划'), findsOneWidget);
+    expect(find.text('完全权限'), findsOneWidget);
+
+    // build：无确认，即时切换。
+    await tester.tap(find.byKey(const Key('permission-option-build')));
+    await tester.pumpAndSettle();
+    expect(result.factory.transport.switchedModes, <String>['build']);
+    expect(find.byKey(const Key('permission-yolo-confirm')), findsNothing);
+    await tester.tap(find.byKey(const Key('permission-sheet-done')));
+    await tester.pumpAndSettle();
+    expect(find.text('自动编辑'), findsOneWidget);
+
+    // yolo：弹确认框，取消不切换。
+    await tester.tap(find.byKey(const Key('composer-permission-chip')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('permission-option-yolo')));
+    await tester.pumpAndSettle();
+    expect(find.text('开启完全权限？'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('permission-yolo-cancel')));
+    await tester.pumpAndSettle();
+    expect(result.factory.transport.switchedModes, <String>['build']);
+
+    // 确认后切换为 yolo，且不自动批准 pending 审批卡。
+    await tester.tap(find.byKey(const Key('permission-option-yolo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('permission-yolo-confirm')));
+    await tester.pumpAndSettle();
+    expect(result.factory.transport.switchedModes, <String>['build', 'yolo']);
+    expect(result.factory.transport.resolved, isEmpty);
+    expect(find.byKey(const Key('approval-int-1')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('permission-sheet-done')));
+    await tester.pumpAndSettle();
+    expect(find.text('完全权限'), findsOneWidget);
+
+    // 失败回滚：transport 拒绝时 chip 保持原模式并提示。
+    result.factory.transport.failModeSwitch = true;
+    await tester.tap(find.byKey(const Key('composer-permission-chip')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('permission-option-plan')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('切换权限模式失败'), findsWidgets);
+    await tester.tap(find.byKey(const Key('permission-sheet-done')));
+    await tester.pumpAndSettle();
+    expect(find.text('完全权限'), findsOneWidget);
+  });
+
+  testWidgets('首帧 snapshot 的 mode 回显到权限 chip', (WidgetTester tester) async {
+    final result = await _pumpChat(tester);
+    result.factory.emitSnapshot(
+      config: <String, Object?>{
+        'permission': <String, Object?>{'mode': 'plan'},
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('只读计划'), findsOneWidget);
+  });
+
+  testWidgets('附件 sheet 四行：相册/拍照置灰 tooltip，文件可用，剪贴板空时粘贴禁用；chip 去 MIME 且 44dp', (
+    WidgetTester tester,
+  ) async {
+    final _FakeAttachmentPicker picker = _FakeAttachmentPicker(<ChatAttachment>[
+      const ChatAttachment(
+        id: 'a1',
+        name: 'attach_test.txt',
+        mime: 'text/plain',
+        sizeBytes: 78,
+        localPath: '/data/files/attachments/a1/attach_test.txt',
+      ),
+    ]);
+    await _pumpChat(tester, attachmentPicker: picker);
+    await tester.tap(find.byKey(const Key('attachment-pick')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('attachment-sheet')), findsOneWidget);
+    for (final String key in <String>[
+      'attachment-sheet-gallery',
+      'attachment-sheet-camera',
+      'attachment-sheet-file',
+      'attachment-sheet-paste',
+    ]) {
+      expect(find.byKey(Key(key)), findsOneWidget);
+    }
+    expect(tester.widget<InkWell>(find.byKey(const Key('attachment-sheet-gallery'))).onTap, isNull);
+    expect(tester.widget<InkWell>(find.byKey(const Key('attachment-sheet-camera'))).onTap, isNull);
+    expect(tester.widget<InkWell>(find.byKey(const Key('attachment-sheet-paste'))).onTap, isNull);
+    expect(tester.widget<InkWell>(find.byKey(const Key('attachment-sheet-file'))).onTap, isNotNull);
+
+    await tester.tap(find.byKey(const Key('attachment-sheet-file')));
+    await tester.pumpAndSettle();
+    expect(picker.pickCalls, 1);
+    expect(find.byKey(const Key('attachment-chip-a1')), findsOneWidget);
+    expect(find.text('attach_test.txt'), findsOneWidget);
+    expect(find.textContaining('78 B'), findsOneWidget);
+    expect(find.textContaining('text/plain'), findsNothing);
+    expect(
+      tester.getSize(find.byKey(const Key('attachment-remove-a1'))).width,
+      greaterThanOrEqualTo(44),
+    );
+    expect(
+      tester.getSize(find.byKey(const Key('attachment-remove-a1'))).height,
+      greaterThanOrEqualTo(44),
+    );
   });
 }
 

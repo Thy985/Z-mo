@@ -65,6 +65,54 @@ class ChatController extends ChangeNotifier {
 
   final List<ChatApproval> approvals = <ChatApproval>[];
 
+  /// 引擎协作/权限模式：guarded（逐步确认，默认）/ build / plan / yolo。
+  String _collaborationMode = 'guarded';
+  String get collaborationMode => _collaborationMode;
+
+  static const List<String> collaborationModes = <String>['guarded', 'build', 'plan', 'yolo'];
+
+  static String? _modeFrom(Object? raw) {
+    if (raw is String && collaborationModes.contains(raw)) return raw;
+    if (raw is Map) {
+      for (final String key in const <String>['mode', 'collaborationMode', 'permissionMode']) {
+        final Object? v = raw[key];
+        if (v is String && collaborationModes.contains(v)) return v;
+      }
+      for (final String key in const <String>['permission', 'collaboration', 'session', 'result']) {
+        final String? nested = _modeFrom(raw[key]);
+        if (nested != null) return nested;
+      }
+    }
+    return null;
+  }
+
+  void _applyCollaborationModeFrom(Object? raw) {
+    final String? mode = _modeFrom(raw);
+    if (mode != null) _collaborationMode = mode;
+  }
+
+  /// 切换权限/协作模式；只发引擎命令，不自动批准任何 pending 审批卡。
+  Future<bool> changeCollaborationMode(String mode) async {
+    if (!collaborationModes.contains(mode)) return false;
+    final ChatTransport? transport = _transport;
+    if (!connected || engine.status.state != EngineState.ready || transport == null) {
+      error = '引擎未就绪，无法切换权限模式';
+      _notify();
+      return false;
+    }
+    try {
+      await transport.switchCollaborationMode(mode);
+      _collaborationMode = mode;
+      error = null;
+      _notify();
+      return true;
+    } on Object catch (failure) {
+      error = '切换权限模式失败：$failure';
+      _notify();
+      return false;
+    }
+  }
+
   /// 待发送附件（未随消息落盘）；发送成功后转写到用户气泡的附件元数据。
   final List<ChatAttachment> pendingAttachments = <ChatAttachment>[];
 
@@ -210,6 +258,7 @@ class ChatController extends ChangeNotifier {
         return;
       }
       _transport = transport;
+      _applyCollaborationModeFrom(transport.collaborationMode);
       bool recreatedEngineSession = false;
       if (transport.engineSessionId.isNotEmpty &&
           session.engineSessionId != transport.engineSessionId) {
@@ -967,10 +1016,15 @@ class ChatController extends ChangeNotifier {
             if (rowActive) activeRow = true;
           }
         }
+        _applyCollaborationModeFrom(snapshot);
         final Object? control = snapshot['control'];
-        if (control is Map) _applyControl(Map<String, Object?>.from(control));
+        if (control is Map) {
+          _applyCollaborationModeFrom(control);
+          _applyControl(Map<String, Object?>.from(control));
+        }
         final Object? config = snapshot['config'];
         if (config is Map) {
+          _applyCollaborationModeFrom(config);
           _applyConfig(
             Map<String, Object?>.from(config),
             fromTurn: activeRow || _enginePhase == 'running',
@@ -1073,10 +1127,15 @@ class ChatController extends ChangeNotifier {
         final Object? patch = delta['patch'];
         if (patch is Map) {
           final Map<String, Object?> map = Map<String, Object?>.from(patch);
+          _applyCollaborationModeFrom(map);
           final Object? control = map['control'];
-          if (control is Map) _applyControl(Map<String, Object?>.from(control));
+          if (control is Map) {
+            _applyCollaborationModeFrom(control);
+            _applyControl(Map<String, Object?>.from(control));
+          }
           final Object? config = map['config'];
           if (config is Map) {
+            _applyCollaborationModeFrom(config);
             final bool fromTurn =
                 _enginePhase == 'running' || session.runState == SessionRunState.running;
             _applyConfig(Map<String, Object?>.from(config), fromTurn: fromTurn);

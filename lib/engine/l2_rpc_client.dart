@@ -472,6 +472,32 @@ class L2RpcClient {
     };
   }
 
+  /// 切换会话权限/协作模式（guarded / build / plan / yolo）。
+  Map<String, Object?> switchCollaborationModeEnvelope({
+    required String sessionId,
+    required String mode,
+  }) {
+    return <String, Object?>{
+      'commandId': _newId('cmd'),
+      'clientId': clientId,
+      'sessionId': sessionId,
+      'type': 'switchCollaborationMode',
+      'payload': <String, Object?>{'sessionId': sessionId, 'mode': mode},
+      'issuedAt': DateTime.now().millisecondsSinceEpoch,
+    };
+  }
+
+  Future<Map<String, Object?>> switchCollaborationMode({
+    required WorkspaceProject workspace,
+    required String sessionId,
+    required String mode,
+  }) {
+    return sendCommand(
+      workspace: workspace,
+      envelope: switchCollaborationModeEnvelope(sessionId: sessionId, mode: mode),
+    );
+  }
+
   /// 生成会话 id；createSession 用自己的 id 预留，命令与订阅必须同一个。
   String newSessionId() => 'sess_${_newId('m')}';
 
