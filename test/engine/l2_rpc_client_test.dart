@@ -106,6 +106,19 @@ void main() {
     expect(envelope['baseRevision'], 7);
     expect(envelope['payload'], <String, Object?>{'mode': 'yolo'});
   });
+
+  test('compact 信封：type/payload 空，无 CAS 字段', () {
+    final L2RpcClient client = L2RpcClient(host: '127.0.0.1', port: 1, token: 't');
+    final Map<String, Object?> envelope = client.compactEnvelope(sessionId: 'sess_1');
+    expect(envelope['type'], 'compact');
+    expect(envelope['sessionId'], 'sess_1');
+    expect(envelope['clientId'], isNotEmpty);
+    expect(envelope['commandId'], isNotEmpty);
+    expect(envelope['issuedAt'], isA<int>());
+    expect(envelope['payload'], <String, Object?>{});
+    expect(envelope.containsKey('baseRevision'), isFalse);
+    expect(envelope.containsKey('baseLogEpoch'), isFalse);
+  });
 }
 
 class _FakeEngineServer {

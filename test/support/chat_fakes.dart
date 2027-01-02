@@ -57,6 +57,8 @@ class FakeChatTransportFactory implements ChatTransportFactory {
     Map<String, Object?>? config,
     Object? modelTransition,
     bool withModelTransition = false,
+    Object? usage,
+    bool withUsage = false,
   }) {
     emit(<String, Object?>{
       'kind': 'snapshot',
@@ -67,6 +69,7 @@ class FakeChatTransportFactory implements ChatTransportFactory {
         'control': <String, Object?>{'phase': phase},
         'config': ?config,
         if (withModelTransition) 'modelTransition': modelTransition,
+        if (withUsage) 'usage': usage,
         'pendingInteractions': pendingInteractions,
       },
     });
@@ -93,6 +96,17 @@ class FakeChatTransport implements ChatTransport {
     switchedModes.add(mode);
     if (failModeSwitch) throw ChatTransportException('mode denied');
     collaborationMode = mode;
+  }
+
+  int compacts = 0;
+  bool failCompact = false;
+  Completer<void>? compactGate;
+
+  @override
+  Future<void> compact() async {
+    compacts += 1;
+    if (compactGate != null) await compactGate!.future;
+    if (failCompact) throw ChatTransportException('compact denied');
   }
 
   /// 与真实传输同源的游标：snapshot/deltas 解析后供 retry 使用。

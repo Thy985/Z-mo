@@ -12,6 +12,7 @@ import '../session/chat_models.dart';
 import '../session/session_repository.dart';
 import '../session/session_summary.dart';
 import 'chat_transport.dart';
+import 'timeline_marker.dart';
 
 enum ChatConnectionState { connecting, ready, offline, failed }
 
@@ -70,6 +71,211 @@ class ChatController extends ChangeNotifier {
   String get collaborationMode => _collaborationMode;
 
   static const List<String> collaborationModes = <String>['guarded', 'build', 'plan', 'yolo'];
+
+  /// 上下文用量（只读，来自 snapshot.usage / state.updated patch.usage 整键替换）。
+  /// 字段缺失或 contextWindow 为 null / maxTokens<=0 时保持 null → UI 整段隐藏，不估算。
+  int? contextUsed;
+  int? contextWindow;
+  int? cumulativeInputTokens;
+  int? cumulativeOutputTokens;
+  int? cumulativeCacheReadTokens;
+  int? cumulativeCacheWriteTokens;
+
+  bool get hasContextUsage => contextUsed != null && contextWindow != null && contextWindow! > 0;
+
+  double? get contextUsageRatio {
+    if (!hasContextUsage) return null;
+    return (contextUsed! / contextWindow!).clamp(0.0, 1.0);
+  }
+
+  /// compact 命令状态（独立于 B2-3 本地 queuedTurn，不新增用户气泡）。
+  bool compactSending = false;
+  bool compactQueued = false;
+  String? compactStatus;
+  String? compactError;
+  bool compactAutoNotice = false;
+  bool compactAvailable = true;
+  String? compactUnavailableReason;
+  Timer? _compactNoticeTimer;
+
+  /// timelineMarker 只读内存列表（不持久化、不进 chat_models schema）。
+  final List<TimelineMarker> timelineMarkers = <TimelineMarker>[];
+
+  /// 发送 `compact`：idle 立即执行；busy/held 由引擎 FIFO 排队（App 不抢发、不双发）。
+  Future<bool> compact() async {
+    if (compactSending || compactQueued || compactStatus == '正在压缩上下文…') return false;
+    final ChatTransport? transport = _transport;
+    if (!connected || engine.status.state != EngineState.ready || transport == null) {
+      compactError = '引擎未就绪，无法压缩上下文';
+      _notify();
+      return false;
+    }
+    if (!compactAvailable) {
+      compactError = '上下文压缩失败：${compactUnavailableReason ?? '当前无法压缩上下文'}';
+      _notify();
+      return false;
+    }
+    final bool busy = turnActive;
+    compactSending = true;
+    compactError = null;
+    compactStatus = null;
+    compactQueued = false;
+    compactAutoNotice = false;
+    _notify();
+    try {
+      await transport.compact();
+      compactSending = false;
+      if (busy) {
+        compactQueued = true;
+        compactStatus = null;
+      } else {
+        compactQueued = false;
+        compactStatus = '正在压缩上下文…';
+      }
+      _notify();
+      return true;
+    } on Object catch (failure) {
+      compactSending = false;
+      compactQueued = false;
+      compactStatus = null;
+      compactError = '上下文压缩失败：$failure';
+      _notify();
+      return false;
+    }
+  }
+
+  void _clearCompactNoticeSoon() {
+    _compactNoticeTimer?.cancel();
+    _compactNoticeTimer = Timer(const Duration(seconds: 2), () {
+      if (_disposed) return;
+      compactStatus = null;
+      compactAutoNotice = false;
+      _notify();
+    });
+  }
+
+  static String _plainCompactReason(String code) {
+    final String lower = code.toLowerCase();
+    if (lower.contains('empty') || lower.contains('short') || lower.contains('notenough')) {
+      return '消息太少，暂时不用压缩';
+    }
+    if (lower.contains('busy') || lower.contains('running')) {
+      return '回合进行中，结束后再试';
+    }
+    return '当前无法压缩上下文';
+  }
+
+  void _applyAvailability(Object? raw) {
+    if (raw is! Map) return;
+    final Object? compact = raw['compact'];
+    if (compact is! Map) return;
+    final bool allowed = compact['allowed'] == true;
+    compactAvailable = allowed;
+    compactUnavailableReason = allowed
+        ? null
+        : _plainCompactReason('${compact['reasonCode'] ?? ''}');
+  }
+
+  void _applyUsage(Object? raw) {
+    if (raw is! Map) {
+      if (raw == null) {
+        contextUsed = null;
+        contextWindow = null;
+      }
+      return;
+    }
+    final Map<String, Object?> map = Map<String, Object?>.from(raw);
+    // 兼容顶层 contextUsed/contextWindow（非 wire 实际形态，仅容错）。
+    if (map.containsKey('contextUsed') || map.containsKey('contextWindow')) {
+      final Object? used = map['contextUsed'];
+      final Object? max = map['contextWindow'];
+      if (used is num && max is num && max > 0 && used >= 0) {
+        contextUsed = used.toInt();
+        contextWindow = max.toInt();
+      } else if (max is! Map) {
+        contextUsed = null;
+        contextWindow = null;
+      }
+    }
+    final Object? cw = map['contextWindow'];
+    if (cw is Map) {
+      final Object? used = cw['usedTokens'];
+      final Object? max = cw['maxTokens'];
+      if (used is num && max is num && max > 0 && used >= 0) {
+        contextUsed = used.toInt();
+        contextWindow = max.toInt();
+      } else {
+        contextUsed = null;
+        contextWindow = null;
+      }
+    } else if (map.containsKey('contextWindow') && cw == null && !map.containsKey('contextUsed')) {
+      contextUsed = null;
+      contextWindow = null;
+    }
+    final Object? cumulative = map['cumulative'];
+    if (cumulative is Map) {
+      final Object? input = cumulative['inputTokens'];
+      final Object? output = cumulative['outputTokens'];
+      final Object? cacheRead = cumulative['cacheReadTokens'];
+      final Object? cacheWrite = cumulative['cacheWriteTokens'];
+      if (input is num) cumulativeInputTokens = input.toInt();
+      if (output is num) cumulativeOutputTokens = output.toInt();
+      if (cacheRead is num) cumulativeCacheReadTokens = cacheRead.toInt();
+      if (cacheWrite is num) cumulativeCacheWriteTokens = cacheWrite.toInt();
+    }
+  }
+
+  void _applyUsageFromState(Map<String, Object?> map) {
+    if (map.containsKey('usage')) _applyUsage(map['usage']);
+    if (map.containsKey('contextUsed') || map.containsKey('contextWindow')) {
+      final Map<String, Object?> direct = <String, Object?>{};
+      if (map.containsKey('contextUsed')) direct['contextUsed'] = map['contextUsed'];
+      if (map.containsKey('contextWindow') && map['contextWindow'] is! Map) {
+        direct['contextWindow'] = map['contextWindow'];
+      }
+      if (direct.isNotEmpty) _applyUsage(direct);
+    }
+  }
+
+  void _observeTimelineMarker(Map<String, Object?> row) {
+    final TimelineMarker? marker = TimelineMarker.fromRow(row);
+    if (marker == null || !marker.isCompact) return;
+    final int index = timelineMarkers.indexWhere((TimelineMarker m) => m.rowId == marker.rowId);
+    if (index >= 0) {
+      timelineMarkers[index] = marker;
+    } else {
+      timelineMarkers.add(marker);
+    }
+    switch (marker.status) {
+      case 'running':
+        compactQueued = false;
+        compactError = null;
+        compactStatus = '正在压缩上下文…';
+      case 'success':
+        compactSending = false;
+        compactQueued = false;
+        compactError = null;
+        if (marker.isAuto) {
+          compactStatus = null;
+          compactAutoNotice = true;
+          _clearCompactNoticeSoon();
+        } else {
+          compactAutoNotice = false;
+          compactStatus = '上下文已压缩';
+          _clearCompactNoticeSoon();
+        }
+      case 'failed':
+        compactSending = false;
+        compactQueued = false;
+        compactStatus = null;
+        compactError = '上下文压缩失败';
+      case 'cancelled':
+      case 'noop':
+        compactSending = false;
+        compactQueued = false;
+        compactStatus = null;
+    }
+  }
 
   static String? _modeFrom(Object? raw) {
     if (raw is String && collaborationModes.contains(raw)) return raw;
@@ -1005,6 +1211,9 @@ class ChatController extends ChangeNotifier {
         if (logEpoch is String && logEpoch.trim().isNotEmpty) {
           _engineEpoch = logEpoch.trim();
         }
+        timelineMarkers.clear();
+        _applyUsageFromState(snapshot);
+        if (snapshot.containsKey('availability')) _applyAvailability(snapshot['availability']);
         bool activeRow = false;
         if (window is List) {
           for (final Object? item in window) {
@@ -1122,6 +1331,7 @@ class ChatController extends ChangeNotifier {
             (ChatBlock block) =>
                 block.rowId != null && block.rowId! >= from && block.kind != ChatBlockKind.summary,
           );
+          timelineMarkers.removeWhere((TimelineMarker marker) => marker.rowId >= from);
         }
       case 'state.updated':
         final Object? patch = delta['patch'];
@@ -1144,6 +1354,8 @@ class ChatController extends ChangeNotifier {
             // 实时 patch 属于当前活跃回合。
             _applyModelTransition(map['modelTransition'], fromTurn: true);
           }
+          _applyUsageFromState(map);
+          if (map.containsKey('availability')) _applyAvailability(map['availability']);
           if (map.containsKey('pendingInteractions')) {
             _syncApprovals(map['pendingInteractions']);
           }
@@ -1269,6 +1481,8 @@ class ChatController extends ChangeNotifier {
           session.pendingApprovals = pendingApprovalCount;
         }
         _awaitingTurn = false;
+      case 'timelineMarker':
+        _observeTimelineMarker(row);
       case 'turnHeader':
         final String state = '${row['state'] ?? ''}';
         final String? finishedTurnId = turnId;
@@ -1848,6 +2062,7 @@ class ChatController extends ChangeNotifier {
     _saveTimer?.cancel();
     _stopWatchdog?.cancel();
     _readyRetryTimer?.cancel();
+    _compactNoticeTimer?.cancel();
     session.refreshPreview();
     unawaited(repository.save(session));
     _disposed = true;

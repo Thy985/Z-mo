@@ -34,6 +34,10 @@ abstract interface class ChatTransport {
   /// 切换权限/协作模式（引擎命令 `switchCollaborationMode`）。
   Future<void> switchCollaborationMode(String mode);
 
+  /// 压缩上下文（引擎命令 `compact`）：idle 立即执行，busy/held 由引擎 FIFO；
+  /// 不碰 TurnCursor/SnapshotGate/retryTurn/附件/会话创建。
+  Future<void> compact();
+
   /// 按官方 v4 附件事务分片上传，返回引擎 `ref`；失败抛 [ChatTransportException]。
   Future<String> uploadAttachment(ChatAttachment attachment);
 
@@ -386,6 +390,23 @@ class _L2ChatTransport implements ChatTransport {
       ),
     );
     collaborationMode = mode;
+  }
+
+  @override
+  Future<void> compact() async {
+    final Map<String, Object?> ack = await client.compact(
+      workspace: workspace,
+      sessionId: sessionId,
+    );
+    final String status = '${ack['status'] ?? ''}'.toLowerCase();
+    final bool accepted =
+        status.isEmpty || status.contains('accept') || status.contains('duplicate');
+    if (!accepted) {
+      throw ChatTransportException(
+        '压缩上下文被引擎拒绝：${ackReason(ack)}',
+        kind: ChatTransportErrorKind.rejected,
+      );
+    }
   }
 
   @override

@@ -510,6 +510,29 @@ class L2RpcClient {
     );
   }
 
+  /// 上下文压缩命令（v4 `compact`）：输入型维护命令，idle 立即执行、busy/held 进引擎 FIFO；
+  /// 不在 COMMANDS_REQUIRING_BASE_REVISION，payload 可空（modelSelection 可选）。
+  Map<String, Object?> compactEnvelope({required String sessionId}) {
+    return <String, Object?>{
+      'commandId': _newId('cmd'),
+      'clientId': clientId,
+      'sessionId': sessionId,
+      'type': 'compact',
+      'payload': <String, Object?>{},
+      'issuedAt': DateTime.now().millisecondsSinceEpoch,
+    };
+  }
+
+  Future<Map<String, Object?>> compact({
+    required WorkspaceProject workspace,
+    required String sessionId,
+  }) {
+    return sendCommand(
+      workspace: workspace,
+      envelope: compactEnvelope(sessionId: sessionId),
+    );
+  }
+
   /// 生成会话 id；createSession 用自己的 id 预留，命令与订阅必须同一个。
   String newSessionId() => 'sess_${_newId('m')}';
 
