@@ -184,6 +184,53 @@ void main() {
     c.dispose();
   });
 
+  test('busy ACK 到 queue 投影到达间连点两次 compact 不双发；队列到达后仍防双发；marker 终态+queue 清空后可再次触发', () async {
+    final result = await _pumpController();
+    final ChatController c = result.controller;
+    result.factory.emitSnapshot(
+      rows: <Map<String, Object?>>[userRow(0, '跑测试'), assistantRow(1, '处理中')],
+    );
+    expect(c.turnActive, isTrue);
+    // 不发 queue 帧：busy ACK 后短闩锁生效。
+    expect(await c.compact(), isTrue);
+    expect(await c.compact(), isFalse, reason: 'ACK 到 queue 投影空窗不得双发');
+    expect(result.factory.transport.compacts, 1);
+    // queue 投影到达：队列含 compact 项仍防双发。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'state.updated',
+        'patch': <String, Object?>{
+          'queue': <String, Object?>{
+            'items': <Map<String, Object?>>[
+              <String, Object?>{'kind': 'compact', 'queueItemId': 'q1'},
+            ],
+            'autoDrain': true,
+          },
+        },
+      },
+    ]);
+    expect(c.compactQueued, isTrue);
+    expect(await c.compact(), isFalse);
+    expect(result.factory.transport.compacts, 1);
+    // marker 终态 + queue 清空 → 闩锁清除，下一次可正常触发。
+    result.factory.emitDeltas(<Map<String, Object?>>[
+      <String, Object?>{
+        'op': 'row.appended',
+        'row': timelineMarkerRow(9, status: 'success', origin: 'manual'),
+      },
+      <String, Object?>{
+        'op': 'state.updated',
+        'patch': <String, Object?>{
+          'queue': <String, Object?>{'items': <Object?>[]},
+        },
+      },
+    ]);
+    expect(c.compactQueued, isFalse);
+    expect(await c.compact(), isTrue);
+    expect(result.factory.transport.compacts, 2);
+    c.dispose();
+  });
+
   test('compact 防双发：sending 期间第二次点击不再发', () async {
     final result = await _pumpController();
     final ChatController c = result.controller;

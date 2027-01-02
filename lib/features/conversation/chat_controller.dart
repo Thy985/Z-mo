@@ -98,8 +98,12 @@ class ChatController extends ChangeNotifier {
   Timer? _compactNoticeTimer;
 
   /// 引擎 queue 投影（state.updated 整键替换）：是否含 compact 项、是否被 stop 暂停。
+  /// snapshot 缺 queue 时复位（全帧权威）；patch 缺 queue 时保持（只整键替换出现的键）。
   bool _compactQueuedInQueue = false;
   bool _queuePaused = false;
+
+  /// busy ACK 到首条 queue 投影到达之间的短闩锁：防止连点两次 compact 发双命令。
+  bool _compactAwaitingQueue = false;
 
   /// 排队中的 compact：由引擎 queue 投影派生（发送后 busy/held 期间 queue 含 compact
   /// 项为 true；被消费/替换/清队列即 false）。marker 终态不再单独决定。
@@ -126,6 +130,7 @@ class ChatController extends ChangeNotifier {
       }
     }
     _compactQueuedInQueue = hasCompact;
+    if (hasCompact) _compactAwaitingQueue = false;
     final Object? autoDrain = map['autoDrain'];
     final Object? pauseReason = map['pauseReason'];
     _queuePaused = autoDrain != true && pauseReason == 'stopped';
@@ -136,7 +141,9 @@ class ChatController extends ChangeNotifier {
 
   /// 发送 `compact`：idle 立即执行；busy/held 由引擎 FIFO 排队（App 不抢发、不双发）。
   Future<bool> compact() async {
-    if (compactSending || compactQueued || compactStatus == '正在压缩上下文…') return false;
+    if (compactSending || compactQueued || _compactAwaitingQueue || compactStatus == '正在压缩上下文…') {
+      return false;
+    }
     final ChatTransport? transport = _transport;
     if (!connected || engine.status.state != EngineState.ready || transport == null) {
       compactError = '引擎未就绪，无法压缩上下文';
@@ -157,6 +164,7 @@ class ChatController extends ChangeNotifier {
     try {
       await transport.compact();
       compactSending = false;
+      if (busy) _compactAwaitingQueue = true;
       // 排队与否由引擎 queue 投影派生（busy FIFO 发出后 state.updated queue 会带
       // compact 项）；idle 立即执行进入运行中状态。
       compactStatus = busy ? null : '正在压缩上下文…';
@@ -164,6 +172,7 @@ class ChatController extends ChangeNotifier {
       return true;
     } on Object catch (failure) {
       compactSending = false;
+      _compactAwaitingQueue = false;
       compactStatus = null;
       compactError = '上下文压缩失败：$failure';
       _notify();
@@ -279,6 +288,7 @@ class ChatController extends ChangeNotifier {
         compactStatus = '正在压缩上下文…';
       case 'success':
         compactSending = false;
+        _compactAwaitingQueue = false;
         compactError = null;
         if (marker.isAuto) {
           compactStatus = null;
@@ -291,11 +301,13 @@ class ChatController extends ChangeNotifier {
         }
       case 'failed':
         compactSending = false;
+        _compactAwaitingQueue = false;
         compactStatus = null;
         compactError = '上下文压缩失败';
       case 'cancelled':
       case 'noop':
         compactSending = false;
+        _compactAwaitingQueue = false;
         compactStatus = null;
     }
   }
